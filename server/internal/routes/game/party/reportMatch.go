@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/luskaner/ageServer/common/game"
 	i "github.com/luskaner/ageServer/server/internal"
 	"github.com/luskaner/ageServer/server/internal/logger"
 	"github.com/luskaner/ageServer/server/internal/models"
@@ -39,6 +40,26 @@ type reportMatchRequest struct {
 }
 
 const maxReportCountersSize = 1 << 20
+
+const (
+	// maxReportPlayersAoE is the largest party in an Age of Empires match.
+	maxReportPlayersAoE = 8
+	// maxReportPlayersAoM is the largest party in Age of Mythology: Retold.
+	maxReportPlayersAoM = 12
+)
+
+// maxReportPlayersForGame returns the largest party a real report can contain.
+// AoE IV's 16-slot advertisement override is lobby display metadata, not a
+// match size: the game itself tops out at 8 players like the other Age titles.
+// The 1 MiB body cap alone still lets an attacker send ~165k entries, which is
+// what the per-player SQLite inserts, notification structures and log line
+// amplify.
+func maxReportPlayersForGame(title string) int {
+	if title == game.AoM {
+		return maxReportPlayersAoM
+	}
+	return maxReportPlayersAoE
+}
 
 // defaultMatchCustomUpdate holds the empty document used for a key the client
 // did not send. Unknown keys are kept as received so client-side data such as
@@ -184,6 +205,19 @@ func applyLobbyMetadata(r *http.Request, result *models.MatchResult) {
 	}
 }
 
+// reportListsWithinLimit rejects reports whose per-player lists are larger
+// than any real match. profile_ids drives the per-player DB inserts,
+// notifications and log line; results and teams are walked separately by
+// winnerTeam and gameResultNotification. The remaining lists are included for
+// consistency with the client protocol, which sends one value per player.
+func reportListsWithinLimit(limit int, profileIDs, results, teams, races, xpGained []int32) bool {
+	return len(profileIDs) <= limit &&
+		len(results) <= limit &&
+		len(teams) <= limit &&
+		len(races) <= limit &&
+		len(xpGained) <= limit
+}
+
 func ReportMatch(w http.ResponseWriter, r *http.Request) {
 	var req reportMatchRequest
 	if err := i.Bind(r, &req); err != nil {
@@ -209,6 +243,16 @@ func ReportMatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(result.Players) == 0 {
 		logger.Printf("party.reportMatch: match=%d has no profile_ids\n", req.MatchID)
+		i.JSON(&w, reportMatchResponse(2, nil))
+		return
+	}
+	limit := maxReportPlayersForGame(models.G(r).Title())
+	if !reportListsWithinLimit(limit, result.Players, result.Results, result.Teams, result.Races, result.XPGained) {
+		logger.Printf(
+			"party.reportMatch: match=%d lists exceed the %d-player limit (profile_ids=%d results=%d teamIDs=%d race_ids=%d xpGained=%d)\n",
+			req.MatchID, limit,
+			len(result.Players), len(result.Results), len(result.Teams), len(result.Races), len(result.XPGained),
+		)
 		i.JSON(&w, reportMatchResponse(2, nil))
 		return
 	}
