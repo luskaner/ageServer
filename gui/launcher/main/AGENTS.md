@@ -251,8 +251,9 @@ what orders the servers, because it is what decides between two of the same LAN.
 repeats until answered, not the fraction of one pass, so each pass continues the bar
 where the last one stopped and it never walks back; `searchProgress` closes the gate
 when the question is answered so a pass that outlives it cannot paint over the run
-that follows. No page draws that fraction any more: the `server` page keeps its
-list and its own "Still looking" line, and the other steps show a spinner.
+that follows. No page draws that fraction any more: every step in progress, the
+`server` one included, shows a spinner, and the server page draws it inside the
+question above the list the search grows.
 
 An answer names a server, not a row: a row answers with the server's id, and the
 hub validates it against the list it is showing and turns it into the address the
@@ -274,9 +275,9 @@ without a click: the only server that answers is used as soon as it answers. The
 answers of that question (own server, host field, another host) are the footer
 of the question, below a server list that scrolls in its own area and above the
 terminal. The list scrolls rather than the page, so the footer never covers its
-last row and the title keeps its place; while a question waits, its own "Still
-looking" line carries the search and the step's activity line is left out to
-keep the list tall. The host field and its `Connect` button are one split
+last row and the title keeps its place; while a question waits, its own spinner
+and "Searching for servers…" line carry the search and the step's activity line
+is left out to keep the list tall. The host field and its `Connect` button are one split
 control: shared 30 px height, a single outer outline and only the outside
 corners rounded. The error outline is painted on the split wrapper, so it
 surrounds both halves, and the reason sits under the split so it cannot move the

@@ -124,8 +124,8 @@ export const LaunchPage: React.FC<LaunchPageProps> = ({
     <Stack gap="sm" className="launcher-launch-page">
       {/* A step in progress says it is working, with a spinner and the run's own
           sentence beside it. None of these steps has a length to report, so a
-          bar here would be an invented one. The server page is the exception:
-          its list and its own searching sentence are the progress there. */}
+          bar here would be an invented one. The server page draws the same
+          spinner inside its question, above the list the search grows. */}
       {running && state === 'active' && id !== 'server' && (
         <div className="launcher-step-running">
           <Loader size={18} aria-label="Working" />
@@ -395,6 +395,17 @@ const Question: React.FC<{
         <Title order={5} size="sm">
           {prompt.text}
         </Title>
+        {/* The search is progress without a length, so it says so the way every
+            other running step does: a spinner and a sentence, above the list it
+            keeps growing. */}
+        {prompt.searching && (
+          <div className="launcher-step-running">
+            <Loader size={18} aria-label="Searching for servers" />
+            <Text size="xs" c="dimmed" className="launcher-step-running-text">
+              Searching for servers…
+            </Text>
+          </div>
+        )}
         {/* Above the breakpoint the rows are a table, because the addresses and
             latencies are compared down a column. Below it the table would cut
             the "Use" column off and make the body scroll sideways, so the same
@@ -489,11 +500,6 @@ const Question: React.FC<{
           )}
         </div>
 
-        {prompt.searching && servers.length > 0 && (
-          <Text size="xs" c="dimmed">
-            Still looking: a server that starts now is added to the list.
-          </Text>
-        )}
         </div>
 
         <div className="launcher-question-actions">
