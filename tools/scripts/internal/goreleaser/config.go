@@ -6,6 +6,11 @@ import (
 	"strings"
 )
 
+// launcherModule is where the launcher's resources live: the window is the
+// launcher now, and its module owns the config.toml, the per-game template and
+// the start scripts the archives ship.
+const launcherModule = `gui/launcher/main`
+
 const configSource = `%s/resources/config.game.toml`
 const serverConfigSource = `%s/resources/config/config.game.toml`
 const scriptSource = `%s/resources/{{.BaseOS}}/%s.{{.SrcScriptExt}}`
@@ -78,18 +83,28 @@ func generate(currentWindowsOS OperatingSystem) error {
 	battleServerManagerArchive.AddMainBinary(battleServerManager)
 	// Launcher archive
 	launcherArchive := NewArchive("launcher", Targets64, overrideWindowsName)
-	launcherArchive.AddSrcDstFile("launcher/resources/config.toml", "resources/config.toml")
+	launcherArchive.AddSrcDstFile(launcherModule+"/resources/config.toml", "resources/config.toml")
 	launcherArchive.AddScriptFiles("", NewTemplate[FileData](baseScriptSource), nil, nil, false, false)
-	launcherArchive.AddScriptFiles("", NewTemplate[FileData](fmt.Sprintf(gameScriptSource, `launcher`)), nil, nil, true, true)
-	launcherArchive.AddConfigFiles("", NewTemplate[FileData](fmt.Sprintf(configSource, `launcher`)), true)
-	launcherArchive.AddDocFiles("docs", nil, nil, "launcher/README.md", "LICENSE")
+	launcherArchive.AddScriptFiles("", NewTemplate[FileData](fmt.Sprintf(gameScriptSource, launcherModule)), nil, nil, true, true)
+	launcherArchive.AddConfigFiles("", NewTemplate[FileData](fmt.Sprintf(configSource, launcherModule)), true)
+	launcherArchive.AddDocFiles("docs", nil, nil, launcherModule+"/docs/README.md", "LICENSE")
 	launcherArchive.AddDocFiles("docs", func(source string) Renders[FileData] {
 		ext := filepath.Ext(source)
 		root := strings.TrimSuffix(source, ext)
 		return LiteralString[FileData](fmt.Sprintf("%s%s%s", root, "-config", ext))
 	}, nil, "launcher-config/README.md")
-	launcher := NewBinary("./launcher", Targets64)
-	launcherArchive.AddMainBinary(launcher)
+	// The window is the launcher: it ships at the archive's root under the name
+	// users already invoke (`launcher.exe`, `launcher`). The explicit destination
+	// is what names it — AddMainBinary would take the last element of the module
+	// path ("main") — and it follows the archive's platforms: the fork's legacy
+	// toolchain builds Windows 7 x86-64, and the Wails CGO-free backend (purego)
+	// makes Linux and macOS cross-compilable without GTK/WebKit or a macOS SDK.
+	guiLauncher := NewBinary("./"+launcherModule, Targets64)
+	guiLauncher.AddTags(OSLinux.Goos(), "purego")
+	guiLauncher.AddTags(OSMacOS.Goos(), "purego")
+	guiLauncher.AddEnv(OSLinux.Goos(), "CGO_ENABLED=0")
+	guiLauncher.AddEnv(OSMacOS.Goos(), "CGO_ENABLED=0")
+	launcherArchive.AddBinaryWithDestination(guiLauncher, "launcher")
 	launcherAgent := NewBinary("./launcher-agent", Targets64)
 	launcherArchive.AddAuxiliarBinary(launcherAgent)
 	launcherConfig := NewBinary("./launcher-config", Targets64)

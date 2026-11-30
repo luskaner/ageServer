@@ -326,7 +326,7 @@ play.
 Afterward, it reverses any changes to allow the official launcher to connect to the official servers.
 </details>
 
-*Note: See the [launcher README](launcher/README.md) for more details.*
+*Note: See the [launcher README](gui/launcher/main/docs/README.md) for more details.*
 
 ## Simplest way to use it
 

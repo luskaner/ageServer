@@ -101,14 +101,12 @@ type Setup struct {
 	// no default beyond discarding, so a frontend that forgets gets silence
 	// rather than lines on a terminal it does not own.
 	Report launcher.Reporter
-	// NewDialog resolves the configured dialog mode to the backend that asks
-	// the questions, and says why it fell back when the configured choice
-	// could not be honoured.
+	// NewDialog is the backend that asks the questions.
 	//
 	// The session installs whatever it returns with launcher.SetDialog before
 	// asking anything, so a test cannot inject a fake backend through the
-	// registry alone: it has to own the whole resolver.
-	NewDialog func(enable bool) launcher.Resolution
+	// registry alone: it has to own the resolver.
+	NewDialog func() launcher.Dialog
 	// Stdin is what a console backend reads its answers from. A frontend that
 	// asks in its own window leaves it nil and its backend ignores it.
 	Stdin io.Reader
@@ -166,15 +164,15 @@ func option(v *string) string {
 	return *v
 }
 
-// dialogNewFn resolves the configured dialog mode. It is a variable rather than
-// a direct call so that a test can own the whole backend: the session installs
+// dialogNewFn asks the frontend for its backend. It is a variable rather than a
+// direct call so that a test can own the whole thing: the session installs
 // whatever this returns, so a fake injected only through launcher.SetDialog would
 // be replaced before the first question.
-var dialogNewFn = func(enable bool) launcher.Resolution {
+var dialogNewFn = func() launcher.Dialog {
 	if setup.NewDialog == nil {
-		return launcher.Resolution{}
+		return nil
 	}
-	return setup.NewDialog(enable)
+	return setup.NewDialog()
 }
 
 // report is the Reporter for the session's own lines, which is the frontend's
@@ -308,6 +306,42 @@ func resolveServerStop(cfgStopIsAuto bool, resolvedStop string, multiGame bool) 
 	}
 }
 
+// resolveConfiguredServerHost turns the configuration's serverHost into the
+// address and id the run will use, and reports the exit code of a host that
+// cannot be used. It is the check of a run that is not starting a server: the
+// address has to be a host or IPv4, and a server has to answer on it. Callers
+// run it as early as the configuration allows, so a typo does not cost the game
+// search, the initial teardown or the setup command.
+func resolveConfiguredServerHost(gameId, serverHost string, serverArgsValues *cmdServer.Values) (serverIP string, safeMode string, exitCode int) {
+	if serverHost == "" {
+		reportOrDiscard().Fail("serverStart is false. serverHost must be fulfilled as it is needed to know which host to connect to.")
+		return "", "", launcher.ErrInvalidServerHost
+	}
+	if addr, localErr := netipParseAddrFn(serverHost); localErr == nil && addr.Is6() {
+		reportOrDiscard().Fail("serverStart is false. serverHost must be fulfilled with a host or Ipv4 address.")
+		return "", "", launcher.ErrInvalidServerHost
+	}
+	id, measuredServerIPAddrs, data := serverFilterServerIPsFn(
+		uuidNilFn(),
+		serverHost,
+		gameId,
+		commonNetIPSliceToNetIPSetFn(commonStringSliceToNetIPSliceFn(commonHostOrIpToIpsFn(serverHost))),
+	)
+	if data == nil {
+		reportOrDiscard().Fail("serverStart is false. Failed to resolve serverHost to a valid and reachable IP.")
+		return "", "", launcher.ErrInvalidServerHost
+	}
+	selected, ok := server.SelectServerIP(gameId, measuredServerIPAddrs, func(message string) {
+		reportOrDiscard().Warn("%s", message)
+	})
+	if !ok {
+		reportOrDiscard().Fail("serverStart is false. Failed to find a usable address of the server.")
+		return "", "", launcher.ErrInvalidServerHost
+	}
+	serverArgsValues.Id = id.String()
+	return selected.Ip.String(), data.Safe, common.ErrSuccess
+}
+
 func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 	// Resolved once, here, and read through for the rest of the run: the options
 	// do not move, but which storage they are in depends on the frontend, and
@@ -330,6 +364,16 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 		return
 	}
 	cfg := initConfigFn(fs)
+	// initConfig swallows the reason and returns nil when the configuration
+	// could not be loaded; everything below would dereference it. The lock is
+	// released here because the deferred teardown that usually does it is
+	// installed further down, and a nil return is not worth a process stuck on
+	// a pid lock nobody will release. The message is short on purpose: the
+	// loader already wrote the real one to the log.
+	if cfg == nil {
+		_ = lock.Unlock()
+		return errors.New("failed to load the configuration"), common.ErrConfigParse
+	}
 	// Everything the run does from here reports through this, so the same session
 	// could be read in a terminal or in a window by installing a different one.
 	config.Report = reportOrDiscard()
@@ -404,8 +448,7 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 		teardown(false)
 		exitCode = int(atomicExitCode.Load())
 	}()
-	dialogResolution := dialogNewFn(cfg.Config.CanUseDialogs)
-	launcher.SetDialog(dialogResolution.Dialog)
+	launcher.SetDialog(dialogNewFn())
 	// Registered after the teardown defer so, by LIFO, it runs before it.
 	defer launcher.ResetDialog()
 	// The console's presenter draws nothing when the console width is unknown, so a
@@ -423,12 +466,6 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 	// markers look like the intended output rather than like what they are.
 	if hint := launcher.ActivePresenter().Hint(); hint != "" {
 		reportOrDiscard().Info("%s", hint)
-	}
-	// The backend in use is not worth a line of its own: a graphical dialog is
-	// visible, and a console one answers on the terminal. Only the fallback is
-	// news, because it means the configured choice was not honoured.
-	if dialogResolution.Reason != "" {
-		reportOrDiscard().Warn("%s", dialogResolution.Reason)
 	}
 	writeFileLogFn(gameId, "start")
 	isAdmin := isAdminFn()
@@ -558,14 +595,7 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 		atomicExitCode.Store(int32(launcher.ErrGameUnsupportedLauncherCombo))
 		return
 	}
-	var clientExecutableOfficial bool
-	if clientExecutable == "auto" || clientExecutable == "steam" {
-		clientExecutableOfficial = true
-	} else if runtime.GOOS == "windows" {
-		clientExecutableOfficial = clientExecutable == "msstore"
-	} else if clientExecutable == "steam_wine" || clientExecutable == "steam_crossover" {
-		clientExecutableOfficial = true
-	}
+	clientExecutableOfficial := ops.OfficialClientLauncher(clientExecutable)
 	var isolateMetadata bool
 	if gameId != game.AoE1 {
 		isolateMetadata = resolveIsolateValueFn(isolateMetadataStr, clientExecutableOfficial)
@@ -651,6 +681,21 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 		gameSearch.Fail("Game not found.")
 		atomicExitCode.Store(int32(launcher.ErrGameLauncherNotFound))
 		return
+	}
+	// The game is found first, and the server it will use is verified next. The
+	// launch asks about a server only once it knows the game is there, so this
+	// check waits for the search. It still runs before the initial teardown
+	// flushes the configuration and before the setup command, so a serverHost
+	// that cannot be resolved or reached costs neither.
+	var serverIP string
+	var serverSafeMode string
+	if serverStart == launcher.ModeFalse {
+		var ec int
+		serverIP, serverSafeMode, ec = resolveConfiguredServerHost(gameId, serverHost, serverArgsValues)
+		if ec != common.ErrSuccess {
+			atomicExitCode.Store(int32(ec))
+			return
+		}
 	}
 	if isolation && isolationPath == "" {
 		if isolationPath = configIsolationPathFn(executer); isolationPath == "" {
@@ -911,8 +956,6 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 		// either, so the client's placeholder has nothing to become.
 		reportOrDiscard().Warn("The client arguments ask for {ApiCertFilePath}, but with the API embedded in the server no separate certificate file is written unless {CertFilePath} is used too; the placeholder is left as-is.")
 	}
-	var serverIP string
-	var serverSafeMode string
 	if serverStart == "auto" {
 		announcePorts := cfg.Server.AnnouncePorts
 		ports := mapset.NewThreadUnsafeSetWithSize[uint16](len(announcePorts))
@@ -968,39 +1011,19 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 			reportOrDiscard().Warn("%s", warning)
 		}
 	}
-	if serverStart == "false" {
-		if serverStop == "true" {
+	if serverStart == launcher.ModeFalse {
+		if serverStop == launcher.ModeTrue {
 			reportOrDiscard().Warn("serverStart is false. Ignoring serverStop being true.")
 		}
+		// The host of an explicit "use that server" was resolved before the game
+		// search. A server found by the discovery carries its address with it, so
+		// this only runs if neither left one, which means there is nothing to
+		// connect to.
 		if serverIP == "" {
-			if serverHost == "" {
-				reportOrDiscard().Fail("serverStart is false. serverHost must be fulfilled as it is needed to know which host to connect to.")
-				atomicExitCode.Store(int32(launcher.ErrInvalidServerHost))
-				return
-			}
-			if addr, localErr := netipParseAddrFn(serverHost); localErr == nil && addr.Is6() {
-				reportOrDiscard().Fail("serverStart is false. serverHost must be fulfilled with a host or Ipv4 address.")
-				atomicExitCode.Store(int32(launcher.ErrInvalidServerHost))
-				return
-			}
-			if id, measuredServerIPAddrs, data := serverFilterServerIPsFn(
-				uuidNilFn(),
-				serverHost,
-				gameId,
-				commonNetIPSliceToNetIPSetFn(commonStringSliceToNetIPSliceFn(commonHostOrIpToIpsFn(serverHost))),
-			); data == nil {
-				reportOrDiscard().Fail("serverStart is false. Failed to resolve serverHost to a valid and reachable IP.")
-				atomicExitCode.Store(int32(launcher.ErrInvalidServerHost))
-				return
-			} else if selected, ok := server.SelectServerIP(gameId, measuredServerIPAddrs, func(message string) {
-				reportOrDiscard().Warn("%s", message)
-			}); ok {
-				serverIP = selected.Ip.String()
-				serverArgsValues.Id = id.String()
-				serverSafeMode = data.Safe
-			} else {
-				reportOrDiscard().Fail("serverStart is false. Failed to find a usable address of the server.")
-				atomicExitCode.Store(int32(launcher.ErrInvalidServerHost))
+			var ec int
+			serverIP, serverSafeMode, ec = resolveConfiguredServerHost(gameId, serverHost, serverArgsValues)
+			if ec != common.ErrSuccess {
+				atomicExitCode.Store(int32(ec))
 				return
 			}
 		}
@@ -1080,8 +1103,11 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 		atomicExitCode.Store(int32(launcher.ErrReadCert))
 		return
 	}
-	if launcher.SafeAppliesToClient(serverSafeMode, clientExecutableOfficial) {
-		launcher.ActiveDialog().Warning(launcher.SafeModeWarning, promptInput())
+	// The mode is news, not a question: Safe mode means nothing is granted, and
+	// anything else means it is. Only the second case is worth a line, and it is
+	// written as one so no frontend has to stop the launch to say it.
+	if !launcher.SafeAppliesToClient(serverSafeMode, clientExecutableOfficial) {
+		reportOrDiscard().Warn("%s", launcher.SafeModeNotice)
 	}
 	// Past this point the run stops hosts, installs certificates and launches the
 	// game, and each of those is something the user would have to undo by hand.

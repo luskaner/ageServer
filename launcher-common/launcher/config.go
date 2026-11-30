@@ -15,7 +15,6 @@ type Config struct {
 	CanAddHost               bool
 	CanBroadcastBattleServer string
 	CanUseInternet           bool
-	CanUseDialogs            bool
 	Log                      bool
 	SetupCommand             []string
 	RevertCommand            []string

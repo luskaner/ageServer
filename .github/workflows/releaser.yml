@@ -27,10 +27,17 @@ jobs:
         with:
           node-version: 'lts/*'
           cache: 'npm'
-          cache-dependency-path: gui/server/config/frontend/package-lock.json
+          cache-dependency-path: |
+            gui/server/config/frontend/package-lock.json
+            gui/launcher/main/frontend/package-lock.json
       - name: Build frontend
         run: |
           cd gui/server/config/frontend
+          npm ci
+          npm run build
+      - name: Build launcher frontend
+        run: |
+          cd gui/launcher/main/frontend
           npm ci
           npm run build
       - name: Set up Go legacy

@@ -93,5 +93,11 @@ func (c *Config) RunBattleServerManager(executable string, flags *pflag.FlagSet,
 }
 
 func (c *Config) gameRequiresBattleServer() bool {
-	return c.gameId == game.AoM || c.gameId == game.AoE4
+	return GameRequiresBattleServer(c.gameId)
+}
+
+// GameRequiresBattleServer says whether a game needs a standalone battle server.
+// It is exported because the window has to say so before a run starts.
+func GameRequiresBattleServer(gameId string) bool {
+	return gameId == game.AoM || gameId == game.AoE4
 }

@@ -7,7 +7,7 @@ checklist that must be satisfied before a change is considered done.
 
 ## Workspace shape
 
-- `go.work` lists 17 modules and the repository root is **not** a module. Run Go
+- `go.work` lists 18 modules and the repository root is **not** a module. Run Go
   commands from a module directory (`server`, `common`, …), never from the root:
   `go build ./...` there fails with "directory prefix . does not contain modules
   listed in go.work".
@@ -17,8 +17,13 @@ checklist that must be satisfied before a change is considered done.
   windows-latest, for `common`, `launcher-common`, `launcher-config-admin`,
   `launcher-config`, `launcher-agent`, `launcher-config-admin-agent`, `server`,
   `battle-server-manager` and `tools/scripts`, it runs `go vet ./...` and
-  `go test ./... -count=1`, plus `-race` for `common` and `server`. Everything
-  below is what those jobs do, so run it locally first.
+  `go test ./... -count=1`, plus `-race` for `common` and `server`. `gui/common`
+  runs in its own job: Windows natively, Ubuntu with `CGO_ENABLED=0` and
+  `-tags purego`, as does `gui/launcher/main`, which builds its frontend before
+  vetting and testing and also cross-vets Darwin and Linux. There is no console
+  launcher: `gui/launcher/main` is the launcher, and it is what the archives ship
+  as `launcher.exe`. Everything below is what those jobs do, so run it locally
+  first.
 - CI pins Go 1.27.4, the same version as `go.work` and every `go.mod`.
 
 ## After every change
@@ -47,9 +52,18 @@ build-tagged tests), type-check the other target as well:
 $env:GOOS='linux'; $env:CGO_ENABLED='0'; go vet ./...
 ```
 
-Two expected exceptions: `gui/server/config` needs CGO for Wails, so skip it in
-that run, and `config-helper` is Windows-only (`main_windows.go` defines `run`,
-which its untagged tests call), so it can only be vetted on Windows.
+Wails compiles on Linux and macOS in two ways: with cgo (GTK3/WebKit2GTK,
+Cocoa; what `wails3 build` uses) and, since v3.1.0, with its experimental
+CGO-free backend behind the `purego` tag. That backend is the cross-check for
+the Wails modules, and it needs neither a C toolchain nor GTK/WebKit:
+
+```text
+$env:GOOS='linux'; $env:CGO_ENABLED='0'; go vet -tags purego ./...
+```
+
+The exception that is left is `config-helper`: it is Windows-only
+(`main_windows.go` defines `run`, which its untagged tests call), so it can only
+be vetted on Windows.
 
 ### Keep the tree modern
 
@@ -89,13 +103,21 @@ minutes under `-race`.
 
 ### GUI configurator
 
-`gui/server/config` is Go + React and has its own instructions in
-`gui/server/config/AGENTS.md`; the minimum after a change there is:
+`gui/server/config` (the configuration editor) and `gui/launcher/main` (the
+launcher window) are Go + React Wails apps, and both build their interface from
+the source kit in `gui/frontend`. Each app has its own `AGENTS.md`; the minimum
+after a change in either is:
 
 ```text
 go test ./...
 cd frontend && npx tsc --noEmit
 ```
+
+A change to `gui/frontend` is a change to both apps: run `npx tsc --noEmit` and
+`npm run build` in each `frontend/`, because Vite resolves the kit's bare
+imports from the app that imports them.
+
+To develop use wails3 dev with env variable WAILS_MCP="1".
 
 ## Inspection reports (`docs/report`)
 
@@ -116,7 +138,7 @@ Treat every finding as a prompt to read the code, not as a defect to silence:
     required — value receivers for the read-only methods, pointer receivers for
     the mutators.
   * `i.A` (which is `[]any`) composite literals cannot elide the element type.
-  * The `CssUnusedSymbol` hits in `gui/server/config/frontend/public/style.css`
+  * The `CssUnusedSymbol` hits in `gui/frontend/src/style.css`
     are class names built at runtime (`app-infobar--${severity}`,
     `winui-nav-item`).
 - `DuplicatedCode` reports need a real extract-method refactor; that is a
@@ -126,8 +148,8 @@ Treat every finding as a prompt to read the code, not as a defect to silence:
 
 - `gofmt -l` on the touched modules prints nothing and the checks above pass.
 - `git status --short` lists only the files you meant to change: build artifacts
-  (`changeme.exe`, `config-helper.exe`, `gui/server/config/bin`) must not be
-  staged.
+  (`changeme.exe`, `config-helper.exe`, `gui/server/config/bin`,
+  `gui/launcher/main/bin`) must not be staged.
 - Commits are GPG-signed in this repository. Create them with `git commit -S`
   (and `commit.gpgsign=true`), then confirm with `git verify-commit HEAD`
   before pushing.

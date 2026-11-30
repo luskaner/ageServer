@@ -13,6 +13,10 @@ import (
 	p "github.com/luskaner/ageServer/common/paths"
 )
 
+// LauncherModule is where the launcher's own resources live. The window is the
+// launcher, so a module path and not an executable name is what names it.
+const LauncherModule = "gui/launcher/main"
+
 func BuildResourcePath(module string) string {
 	return filepath.Join(c.BuildDir, module, p.ResourcesDir)
 }

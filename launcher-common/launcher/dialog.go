@@ -5,22 +5,60 @@ import (
 	"sync/atomic"
 )
 
-// Mode values accepted by Config.CanUseDialogs and --dialog.
+// Mode is the vocabulary of a setting that may be left to the launch, asked
+// for, or refused: "auto", "true" or "false".
 const (
 	ModeAuto  = "auto"
 	ModeTrue  = "true"
 	ModeFalse = "false"
 )
 
+// ServerAddress is one address a server answered from, with the hostnames that
+// resolve to it. It is one line of that server's row: a server with several
+// interfaces is still one entry, and this is how a table shows every face of it
+// without inventing a second server.
+type ServerAddress struct {
+	// Ip is the address.
+	Ip string `json:"ip"`
+	// Hosts are the hostnames that resolve to Ip, sorted.
+	Hosts []string `json:"hosts"`
+}
+
 // ServerCandidate is one discovered server offered to the user.
 type ServerCandidate struct {
 	// Description is the full line, with every discovered IP and hostname. The
 	// console shows it as is.
-	Description string
+	Description string `json:"description"`
 	// Label is a compact summary for backends with little horizontal room.
 	// Graphical backends use this so the decisive part (address, latency,
 	// version) survives instead of being clipped off the end.
-	Label string
+	Label string `json:"label"`
+	// Id is the server's own id, the one it announces. It names the server: the
+	// address below is only the interface the search measured fastest this time,
+	// and a server with several interfaces can answer from a different one on the
+	// next pass. A backend answers a row with this, so a changed address is still
+	// the same server and never becomes a second row.
+	Id string `json:"id"`
+	// Ip is the address the run will connect to: the best measured one of the
+	// server, which is the one Description starts with.
+	Ip string `json:"ip"`
+	// Addresses are every address the server answered from, the preferred one
+	// first, each with its own hostnames. Ip is the one the run will use; the
+	// rest are shown so a person can see the loopback or the other interfaces of
+	// the same server, which is one row and not one row per address. A repeated
+	// search keeps the preferred address while it still answers, so the table
+	// does not follow a latency tie to another interface.
+	Addresses []ServerAddress `json:"addresses"`
+	// Hosts are the hostnames that resolve to Ip, sorted.
+	Hosts []string `json:"hosts"`
+	// Version is the version the server announced.
+	Version string `json:"version"`
+	// LatencyMs is the measured round-trip time to Ip, in milliseconds.
+	LatencyMs int64 `json:"latencyMs"`
+	// Safe is the server's [Safe] mode, empty when it announced none. It is a
+	// property of the server, not of the choice, so a backend shows it as a
+	// fact.
+	Safe string `json:"safe"`
 }
 
 // Dialog is the set of interactive prompts the launcher needs.
@@ -52,22 +90,6 @@ type Dialog interface {
 	// ConfirmStartServer asks whether to go ahead and start the server.
 	// It returns false only when the user actively declined.
 	ConfirmStartServer(text string, stdin io.Reader) bool
-
-	// Warning shows a blocking warning. It returns when the user
-	// acknowledges it; it never asks whether to continue.
-	Warning(text string, stdin io.Reader)
-}
-
-// Resolution is the outcome of resolving the configured mode to a backend.
-type Resolution struct {
-	Dialog Dialog
-	// Name identifies the backend, for the log file and for a frontend that
-	// wants to say which one answered.
-	Name string
-	// Reason is non-empty when the configured mode could not be honoured and
-	// the fallback was used instead. It is meant to be logged: the user asked
-	// for one thing and got another, which they can see happening but not why.
-	Reason string
 }
 
 var (
@@ -75,10 +97,9 @@ var (
 
 	// DefaultDialog answers when nothing has been installed.
 	//
-	// A frontend sets it once at init, because what "no dialog" means depends on
-	// the frontend: for the console launcher it is the console, which is also
-	// what the run falls back to when graphical dialogs turn out to be
-	// unavailable. Until then DefaultsDialog takes every answer on its own.
+	// The window installs its own, because what "no dialog" means depends on the
+	// frontend. Until one is installed, DefaultsDialog takes every answer on its
+	// own.
 	DefaultDialog Dialog = DefaultsDialog{}
 )
 
@@ -119,5 +140,3 @@ func (DefaultsDialog) SelectServer([]ServerCandidate, io.Reader) (int, bool) {
 func (DefaultsDialog) ListCandidates([]ServerCandidate) {}
 
 func (DefaultsDialog) ConfirmStartServer(string, io.Reader) bool { return false }
-
-func (DefaultsDialog) Warning(string, io.Reader) {}

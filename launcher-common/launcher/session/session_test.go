@@ -77,7 +77,6 @@ var _ fileLock.Locker = (*fakePidLocker)(nil)
 type fakeDialog struct {
 	confirmCalls int
 	confirm      bool
-	warnings     []string
 }
 
 func (f *fakeDialog) Name() string { return "fake" }
@@ -91,10 +90,6 @@ func (f *fakeDialog) ListCandidates([]launcher.ServerCandidate) {}
 func (f *fakeDialog) ConfirmStartServer(string, io.Reader) bool {
 	f.confirmCalls++
 	return f.confirm
-}
-
-func (f *fakeDialog) Warning(text string, _ io.Reader) {
-	f.warnings = append(f.warnings, text)
 }
 
 // captureStdout redirects os.Stdout for the duration of fn and returns what was
@@ -191,7 +186,6 @@ func validLauncherConfig() *launcher.Configuration {
 	c := &launcher.Configuration{}
 	c.Config.Certificate.CanTrustInPc = "local"
 	c.Config.CanBroadcastBattleServer = "auto"
-	c.Config.CanUseDialogs = true
 	c.Server.Start = "auto"
 	c.Server.Stop = "auto"
 	c.Server.BattleServerManager.Run = "true"
@@ -660,7 +654,7 @@ type runRootOverrides struct {
 	dnsConnectivityFnVal              func() bool
 	configRunStopAgentFnVal           func() *commonExecutor.Result
 	waitForProcessFnVal               func(context.Context, *os.Process, *time.Duration) bool
-	dialogNewFnVal                    func(bool) launcher.Resolution
+	dialogNewFnVal                    func() launcher.Dialog
 }
 
 func applyOverrides(t *testing.T, o runRootOverrides) func() {
@@ -962,8 +956,8 @@ func applyOverrides(t *testing.T, o runRootOverrides) func() {
 	} else {
 		// Confirm by default so the tests keep reaching the server start path,
 		// which is what they were written for.
-		dialogNewFn = func(bool) launcher.Resolution {
-			return launcher.Resolution{Dialog: &fakeDialog{confirm: true}, Name: "fake"}
+		dialogNewFn = func() launcher.Dialog {
+			return &fakeDialog{confirm: true}
 		}
 	}
 
@@ -1735,45 +1729,6 @@ func (c *countingLocker) Unlock() error {
 
 func (c *countingLocker) calls() int32 { return c.calls32.Load() }
 
-// A "true" mode on a system without graphical dialogs must warn and continue on
-// the console, never abort.
-func TestRunRootUsesConsoleWhenDialogsUnavailable(t *testing.T) {
-	const reason = "Graphical dialogs are not available in this system, using the console instead."
-	restore := applyOverrides(t, runRootOverrides{
-		gameId:        "age2",
-		isAdmin:       false,
-		gameSupported: true,
-		cfg: func() *launcher.Configuration {
-			c := validLauncherConfig()
-			c.Config.CanUseDialogs = true
-			return c
-		},
-		dialogNewFnVal: func(enable bool) launcher.Resolution {
-			if !enable {
-				t.Errorf("dialog.New called with %t, want %t", enable, true)
-			}
-			return launcher.Resolution{Dialog: &fakeDialog{confirm: true}, Name: "console", Reason: reason}
-		},
-	})
-	defer restore()
-	installReporter(t, stdoutReporter{})
-	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
-	out := captureStdout(t, func() {
-		if _, exitCode := Run(context.Background(), fs); exitCode != common.ErrSuccess {
-			t.Errorf("an unavailable dialog must not abort the launch, got %d", exitCode)
-		}
-	})
-	// The backend name is not printed any more: a console dialog is visible, and a
-	// graphical one is too. Only the fallback matters, because it means the
-	// configured choice was not honoured, and it has to reach the user.
-	if strings.Contains(out, "Dialog backend") {
-		t.Errorf("the backend line is gone, got:\n%s", out)
-	}
-	if !strings.Contains(out, reason) {
-		t.Errorf("output missing %q, got:\n%s", reason, out)
-	}
-}
-
 // Regression: the old prompt only had "press enter", so there was no way to
 // decline. A declined confirmation must abort with its own exit code, and
 // nothing may be started on the user's behalf.
@@ -1784,8 +1739,8 @@ func TestRunRootServerStartCanceled(t *testing.T) {
 		gameId:        "age2",
 		isAdmin:       false,
 		gameSupported: true,
-		dialogNewFnVal: func(bool) launcher.Resolution {
-			return launcher.Resolution{Dialog: dlg, Name: "fake"}
+		dialogNewFnVal: func() launcher.Dialog {
+			return dlg
 		},
 		configStartServerFnVal: func(string, *pflag.FlagSet, *cmdServer.Values, bool) (int, string, *commonServer.AnnounceMessageDataSupportedLatest) {
 			startServerCalls++
@@ -1812,8 +1767,8 @@ func TestRunRootServerStartConfirmed(t *testing.T) {
 		gameId:        "age2",
 		isAdmin:       false,
 		gameSupported: true,
-		dialogNewFnVal: func(bool) launcher.Resolution {
-			return launcher.Resolution{Dialog: dlg, Name: "fake"}
+		dialogNewFnVal: func() launcher.Dialog {
+			return dlg
 		},
 		configStartServerFnVal: func(_ string, _ *pflag.FlagSet, v *cmdServer.Values, b bool) (int, string, *commonServer.AnnounceMessageDataSupportedLatest) {
 			gotValues = v
@@ -1849,8 +1804,8 @@ func TestRunRootServerStartWithoutConfirmationSkipsDialog(t *testing.T) {
 			c.Server.StartWithoutConfirmation = true
 			return c
 		},
-		dialogNewFnVal: func(bool) launcher.Resolution {
-			return launcher.Resolution{Dialog: dlg, Name: "fake"}
+		dialogNewFnVal: func() launcher.Dialog {
+			return dlg
 		},
 	})
 	defer restore()
@@ -1872,8 +1827,8 @@ func TestRunRootHeaderHasNoDuplicates(t *testing.T) {
 		gameId:        "age2",
 		isAdmin:       false,
 		gameSupported: true,
-		dialogNewFnVal: func(bool) launcher.Resolution {
-			return launcher.Resolution{Dialog: &fakeDialog{confirm: true}, Name: "console"}
+		dialogNewFnVal: func() launcher.Dialog {
+			return &fakeDialog{confirm: true}
 		},
 	})
 	defer restore()
@@ -2033,10 +1988,11 @@ func TestRunRunsTheRealSetupCommand(t *testing.T) {
 	}
 }
 
-// With a standalone API server the session runs its API pass first — probe,
-// certificate, mapping — and the server's own afterwards, both server passes
-// marked as the split's root half, and the game's bundle receiving both
-// certificates.
+// The game is found first and the server it will use is verified next, before
+// any pass changes the machine. With a standalone API server the session then
+// runs its API pass — probe, certificate, mapping — and the server's own
+// afterwards, both server passes marked as the split's root half, and the game's
+// bundle receiving both certificates.
 func TestRunRootApiSeparateRunsItsPassesFirstAndSplit(t *testing.T) {
 	var order []string
 	record := func(step string) string {
@@ -2109,8 +2065,9 @@ func TestRunRootApiSeparateRunsItsPassesFirstAndSplit(t *testing.T) {
 		t.Fatalf("expected a successful run with a separate API server, got %d", exitCode)
 	}
 	want := []string{
+		"resolve-server",
 		"probe-api", "read-api-cert", "map-api-hosts", "add-api-cert",
-		"resolve-server", "map-hosts", "add-cert", "add-game-ca", "add-game-api-ca", "launch",
+		"map-hosts", "add-cert", "add-game-ca", "add-game-api-ca", "launch",
 	}
 	if len(order) != len(want) {
 		t.Fatalf("the session ran %v, want %v", order, want)
@@ -2123,8 +2080,8 @@ func TestRunRootApiSeparateRunsItsPassesFirstAndSplit(t *testing.T) {
 }
 
 // A probe that does not answer 200 stops the run before anything touches the
-// machine: the API server is the first thing configured and its failure ends
-// the run with the API error.
+// machine: the server the run uses is verified first, and the API server whose
+// failure ends the run is the first thing configured after it.
 func TestRunRootApiProbeFailureRunsNothingElse(t *testing.T) {
 	restore := applyOverrides(t, runRootOverrides{
 		gameId:        "age2",
@@ -2136,6 +2093,9 @@ func TestRunRootApiProbeFailureRunsNothingElse(t *testing.T) {
 			c.Server.Host = "192.168.1.50"
 			c.Server.Api.Host = "10.1.2.3"
 			return c
+		},
+		serverFilterServerIPsFnVal: func(uuid.UUID, string, string, mapset.Set[netip.Addr]) (uuid.UUID, []server.MesuredIpAddress, *commonServer.AnnounceMessageDataSupportedLatest) {
+			return uuid.New(), []server.MesuredIpAddress{{Ip: net.ParseIP("192.168.1.50")}}, &commonServer.AnnounceMessageDataSupportedLatest{}
 		},
 		serverProbeApiFnVal: func(string, bool, *x509.CertPool) (int, error) {
 			return http.StatusServiceUnavailable, nil

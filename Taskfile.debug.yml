@@ -38,16 +38,16 @@ tasks:
     deps:
       - prepare-battle-server-manager
       - build-server
+      - build-launcher
       - build-launcher-agent
       - build-battle-server-manager
       - os:prepare-launcher
     sources:
       - common/**/*
       - launcher-common/**/*
-      - launcher/**/*
+      - gui/launcher/main/resources/**/*
     generates:
       - build/launcher/resources/**/*
-      - build/launcher/launcher{{exeExt}}
     method: checksum
     cmds:
       - task: :tools:run
@@ -103,6 +103,18 @@ tasks:
     method: checksum
     cmds:
       - go build -o build/launcher/bin/config{{exeExt}} ./launcher-config
+  build-launcher:
+    summary: Builds the Wails GUI launcher into the debug layout under the release name
+    sources:
+      - common/**/*
+      - launcher-common/**/*
+      - gui/launcher/main/**/*
+    generates:
+      - build/launcher/launcher{{exeExt}}
+    method: checksum
+    cmds:
+      - task: :build-gui-launcher
+      - cp gui/launcher/main/bin/launcher-gui{{exeExt}} build/launcher/launcher{{exeExt}}
   build-launcher-agent:
     deps:
       - build-config-all

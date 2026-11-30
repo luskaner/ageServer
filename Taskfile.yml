@@ -18,26 +18,37 @@ tasks:
     dir: gui/server/config
     cmds:
       - task build
+  build-gui-launcher:
+    summary: Builds the Wails GUI launcher application
+    dir: gui/launcher/main
+    cmds:
+      - task build
   build:
     deps:
       - build-goreleaser-cfg
       - build-gui-config
+      - build-gui-launcher
     cmds:
       - goreleaser build --clean --snapshot --single-target
   build-all:
     deps:
       - build-goreleaser-cfg-all
       - build-gui-config
+      - build-gui-launcher
     cmds:
       - goreleaser build --clean --snapshot
   release:
     deps:
       - build-goreleaser-cfg-all
+      - build-gui-config
+      - build-gui-launcher
     cmds:
       - goreleaser release --clean --snapshot --fail-fast
   release-no-sign:
     deps:
       - build-goreleaser-cfg-all
+      - build-gui-config
+      - build-gui-launcher
     cmds:
       - goreleaser release --clean --snapshot --fail-fast --skip=sign
 includes:

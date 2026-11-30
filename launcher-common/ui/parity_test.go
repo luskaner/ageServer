@@ -28,7 +28,8 @@ type message struct {
 // rots, so the grepless tests below are the point of the file.
 func catalogue() []message {
 	return []message{
-		// launcher/internal/cmd/root.go
+		// The console launcher's root command. It no longer exists (the window is
+		// the launcher); these stay as the fixtures the renderers are compared on.
 		{today: "Failed to lock pid file. Kill process 'launcher' if it is running in your task manager.", tmpl: Fail("Failed to lock pid file. Kill process launcher if it is running in your task manager."), render: Fail},
 		{today: "Internet usage is disabled via config.", tmpl: Info("Internet usage is disabled via config."), render: Info},
 		{today: "No internet connectivity, some features will fallback gracefully.", tmpl: Warn("No internet connectivity, some features will fallback gracefully."), render: Warn},

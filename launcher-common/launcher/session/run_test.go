@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"crypto/x509"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -16,23 +17,20 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// A run that was asked to stop stops, and stopping it is not the same as
-// failing.
-//
-// This is what a window's Stop button does. It used to be impossible to express:
-// the only way to stop a run was to end the process, so a frontend that kept
-// running had no way to interrupt a session without taking itself down with it.
-func TestRunSessionWarnsInSafeMode(t *testing.T) {
+// safeModeRun performs a run against a server that announces the given [Safe]
+// mode and returns what the run wrote as warnings.
+func safeModeRun(t *testing.T, mode string) []string {
+	t.Helper()
 	dlg := &fakeDialog{confirm: true}
 	restore := applyOverrides(t, runRootOverrides{
 		gameId:        "age2",
 		isAdmin:       false,
 		gameSupported: true,
-		dialogNewFnVal: func(bool) launcher.Resolution {
-			return launcher.Resolution{Dialog: dlg, Name: "fake"}
+		dialogNewFnVal: func() launcher.Dialog {
+			return dlg
 		},
 		configStartServerFnVal: func(string, *pflag.FlagSet, *cmdServer.Values, bool) (int, string, *commonServer.AnnounceMessageDataSupportedLatest) {
-			return common.ErrSuccess, "127.0.0.1", &commonServer.AnnounceMessageDataSupportedLatest{Safe: "true"}
+			return common.ErrSuccess, "127.0.0.1", &commonServer.AnnounceMessageDataSupportedLatest{Safe: mode}
 		},
 		serverReadCACertFnVal: func(string) *x509.Certificate { return &x509.Certificate{} },
 		configLaunchAgentAndGameFnVal: func(base.Executor, custom.Exec, []string, string, string, string) int {
@@ -40,12 +38,28 @@ func TestRunSessionWarnsInSafeMode(t *testing.T) {
 		},
 	})
 	defer restore()
+	rec := &recordingReporter{}
+	installReporter(t, rec)
 	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
 	if _, exitCode := Run(context.Background(), fs); exitCode != common.ErrSuccess {
 		t.Fatalf("got %d, want success", exitCode)
 	}
-	if len(dlg.warnings) != 1 || dlg.warnings[0] != launcher.SafeModeWarning {
-		t.Fatalf("warnings = %v, want one Safe mode warning", dlg.warnings)
+	return rec.warns
+}
+
+// The server's mode is news, not a question, and it is the opposite of what it
+// used to be: Safe mode grants nothing, so a server that is NOT in Safe mode is
+// the one worth a line. Asking for an acknowledgement only delayed a launch
+// nobody had doubted.
+func TestRunSessionReportsUnsafeMode(t *testing.T) {
+	if warns := safeModeRun(t, "false"); !slices.Contains(warns, launcher.SafeModeNotice) {
+		t.Fatalf("warnings = %q, want the Safe mode notice", warns)
+	}
+}
+
+func TestRunSessionSaysNothingInSafeMode(t *testing.T) {
+	if warns := safeModeRun(t, "true"); slices.Contains(warns, launcher.SafeModeNotice) {
+		t.Fatalf("Safe mode reported the notice of the opposite mode: %q", warns)
 	}
 }
 

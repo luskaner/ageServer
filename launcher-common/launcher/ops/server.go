@@ -27,10 +27,16 @@ type processedServer struct {
 	server.MesuredIpAddress
 	id          uuid.UUID
 	safe        string
+	version     string
 	description string
 	// label is a compact version of description, without the alternative IPs and
 	// hostnames, for dialogs with little horizontal room.
 	label string
+	// hosts are the hostnames of the chosen address, sorted.
+	hosts []string
+	// addresses are every measured address with its hostnames, the chosen one
+	// first.
+	addresses []launcher.ServerAddress
 }
 
 func processedServers(gameTitle string, servers map[uuid.UUID]*server.AnnounceMessage) []*processedServer {
@@ -44,26 +50,44 @@ func processedServers(gameTitle string, servers map[uuid.UUID]*server.AnnounceMe
 		if !ok {
 			continue
 		}
-		var bestHostsSlice []string
-		bestHosts := common.IpToHosts(bestAddress.Ip.String())
+		bestIP := bestAddress.Ip.String()
+		bestHosts := common.IpToHosts(bestIP)
+		bestHostsSlice := sortedHosts(bestHosts)
+		// The preferred address first, then every other face of the same server,
+		// each with the hostnames that resolve to it. A server with several
+		// interfaces is one row that lists all of them, so the loopback and the
+		// LAN address of a local server are both visible without becoming two
+		// servers.
+		addresses := []launcher.ServerAddress{{
+			Ip:    bestIP,
+			Hosts: bestHostsSlice,
+		}}
 		var alternativeIpSlice []string
-		var alternativeHostsSlice []string
 		alternativeHosts := mapset.NewThreadUnsafeSet[string]()
 		for _, alternativeAddress := range measuredIPs {
 			if alternativeAddress.Ip.Equal(bestAddress.Ip) {
 				continue
 			}
-			alternativeHosts.Append(common.IpToHosts(alternativeAddress.Ip.String()).Difference(bestHosts).ToSlice()...)
-			alternativeIpSlice = append(alternativeIpSlice, alternativeAddress.Ip.String())
+			alternativeIP := alternativeAddress.Ip.String()
+			alternativeHostsSet := common.IpToHosts(alternativeIP)
+			addresses = append(addresses, launcher.ServerAddress{
+				Ip:    alternativeIP,
+				Hosts: sortedHosts(alternativeHostsSet),
+			})
+			alternativeHosts.Append(alternativeHostsSet.Difference(bestHosts).ToSlice()...)
+			alternativeIpSlice = append(alternativeIpSlice, alternativeIP)
 		}
 		sort.Strings(alternativeIpSlice)
+		// The alternatives are ordered by address, not by the latency of the
+		// pass, so the list does not reorder itself under the reader when the
+		// measurement changes which interface is a millisecond faster.
+		slices.SortFunc(addresses[1:], func(a, b launcher.ServerAddress) int {
+			return strings.Compare(a.Ip, b.Ip)
+		})
+		var alternativeHostsSlice []string
 		if !alternativeHosts.IsEmpty() {
 			alternativeHostsSlice = alternativeHosts.ToSlice()
 			sort.Strings(alternativeHostsSlice)
-		}
-		if !bestHosts.IsEmpty() {
-			bestHostsSlice = bestHosts.ToSlice()
-			sort.Strings(bestHostsSlice)
 		}
 		var sb strings.Builder
 		sb.WriteString(bestAddress.Ip.String())
@@ -89,6 +113,7 @@ func processedServers(gameTitle string, servers map[uuid.UUID]*server.AnnounceMe
 		processed = append(processed, &processedServer{
 			id:               serverId,
 			safe:             internalData.Safe,
+			version:          internalData.Version,
 			MesuredIpAddress: bestAddress,
 			description:      sb.String(),
 			// Only what decides the choice, in an order that survives a narrow
@@ -96,12 +121,68 @@ func processedServers(gameTitle string, servers map[uuid.UUID]*server.AnnounceMe
 			label: fmt.Sprintf("%s - %d ms (%s)",
 				bestAddress.Ip.String(), latencyMs, internalData.Version,
 			),
+			hosts:     bestHostsSlice,
+			addresses: addresses,
 		})
 	}
 	slices.SortStableFunc(processed, func(a, b *processedServer) int {
 		return int(a.Latency - b.Latency)
 	})
 	return processed
+}
+
+// sortedHosts returns the hostnames of a set, sorted, or nil when there is none.
+func sortedHosts(hosts mapset.Set[string]) []string {
+	if hosts.IsEmpty() {
+		return nil
+	}
+	sorted := hosts.ToSlice()
+	sort.Strings(sorted)
+	return sorted
+}
+
+// candidates turns the processed servers into what a dialog offers, in the same
+// order: the fastest first.
+func candidates(procServers []*processedServer) []launcher.ServerCandidate {
+	candidatesToOffer := make([]launcher.ServerCandidate, len(procServers))
+	for i, procServer := range procServers {
+		candidatesToOffer[i] = launcher.ServerCandidate{
+			Description: procServer.description,
+			Label:       procServer.label,
+			Id:          procServer.id.String(),
+			Ip:          procServer.Ip.String(),
+			Addresses:   procServer.addresses,
+			Hosts:       procServer.hosts,
+			Version:     procServer.version,
+			LatencyMs:   procServer.Latency.Truncate(time.Millisecond).Milliseconds(),
+			Safe:        procServer.safe,
+		}
+	}
+	return candidatesToOffer
+}
+
+// SearchServers performs one discovery round and returns the servers that
+// answered, fastest first.
+//
+// It says nothing and asks nothing: the narration of a search belongs to whoever
+// is drawing it, and a window that keeps searching while it asks calls this in a
+// loop, where a spinner per round would be noise. DiscoverServersAndSelectBestIpAddr
+// is the same search followed by a question, for a frontend that asks once.
+func SearchServers(gameTitle string, multicastGroups mapset.Set[netip.Addr], targetPorts mapset.Set[uint16]) []launcher.ServerCandidate {
+	return SearchServersWithProgress(gameTitle, multicastGroups, targetPorts, nil)
+}
+
+// SearchServersWithProgress is SearchServers with its rounds reported as they
+// happen, so a window that searches while it asks can draw the bar of that
+// phase. progress may be called from several goroutines at once; nil disables
+// it, which is what SearchServers passes.
+func SearchServersWithProgress(gameTitle string, multicastGroups mapset.Set[netip.Addr], targetPorts mapset.Set[uint16], progress server.Progress) []launcher.ServerCandidate {
+	servers := make(map[uuid.UUID]*server.AnnounceMessage)
+	server.QueryServersWithProgress(multicastGroups, targetPorts, servers, progress)
+	if len(servers) == 0 {
+		return nil
+	}
+	return candidates(processedServers(gameTitle, servers))
 }
 
 func DiscoverServersAndSelectBestIpAddr(r launcher.Reporter, stdin io.Reader, gameTitle string, singleAutoSelect bool, multicastGroups mapset.Set[netip.Addr], targetPorts mapset.Set[uint16]) (id uuid.UUID, ip net.IP, safe string, canceled bool) {
@@ -151,25 +232,19 @@ func DiscoverServersAndSelectBestIpAddr(r launcher.Reporter, stdin io.Reader, ga
 // returns the 0-based index into procServers and false when the user declined
 // to pick one, in which case the caller falls back to starting its own server.
 func selectDiscoveredServer(r launcher.Reporter, procServers []*processedServer, singleAutoSelect bool, stdin io.Reader) (int, bool) {
-	candidates := make([]launcher.ServerCandidate, len(procServers))
-	for i, procServer := range procServers {
-		candidates[i] = launcher.ServerCandidate{
-			Description: procServer.description,
-			Label:       procServer.label,
-		}
-	}
+	candidatesToOffer := candidates(procServers)
 	if singleAutoSelect && len(procServers) == 1 {
 		// Auto-selecting still lists the candidate first: that is what the
 		// console has always done before this shortcut, and the backend that
 		// would have rendered the list is not rendering anything now.
-		launcher.ActiveDialog().ListCandidates(candidates)
+		launcher.ActiveDialog().ListCandidates(candidatesToOffer)
 		// Left undecorated on purpose: select_server_test.go pins this line byte
 		// for byte, and a marker there would buy nothing the numbered list above
 		// does not already give.
 		r.Println("Auto-selecting the only found server.")
 		return 0, true
 	}
-	return launcher.ActiveDialog().SelectServer(candidates, stdin)
+	return launcher.ActiveDialog().SelectServer(candidatesToOffer, stdin)
 }
 
 // usableServerIndex turns the dialog answer into a safe index into procServers.

@@ -26,10 +26,9 @@ func ConfigPaths() []string { return []string{paths.ResourcesDir, "."} }
 // Values are the options the shared launcher reads by name.
 //
 // They are pointers rather than fields because a flag set can only write into
-// storage the caller owns. Each frontend owns its own: the console launcher
-// points these at its flag variables, a graphical one at whatever holds the
-// values its controls edited, and neither has to know how the other stores
-// them.
+// storage the caller owns: the window points these at its flag variables, and a
+// second frontend would point them at whatever holds the values its controls
+// edited.
 //
 // Everything else is read back out of the flag set by name when the
 // configuration is loaded, so a frontend that wants a value does not need it
@@ -44,10 +43,10 @@ type Values struct {
 // BindFlags registers every launcher option on fs, writing into v.
 //
 // The option names, shorthands, defaults and help text live here rather than in
-// the console launcher so that the two cannot drift: a graphical frontend
-// registering the same options on a flag set of its own gets the same
-// configuration out of the same files, and a renamed option changes in one
-// place.
+// the frontend, so that the console launcher that came before this one and the
+// window cannot drift: a frontend registering the same options on a flag set of
+// its own gets the same configuration out of the same files, and a renamed
+// option changes in one place.
 //
 // A nil target is rejected rather than ignored. A frontend that left one out
 // would get a flag that parses into nothing, which fails later and further from
@@ -67,7 +66,6 @@ func BindFlags(fs *pflag.FlagSet, v Values) error {
 	configPaths := ConfigPaths()
 	fs.StringVar(v.ConfigFile, "config", "", fmt.Sprintf(`config file (default config.toml in %s directories)`, strings.Join(configPaths, ", ")))
 	fs.StringVar(v.GameConfigFile, "gameConfig", "", fmt.Sprintf(`Game config file (default config.game.toml in %s directories)`, strings.Join(configPaths, ", ")))
-	fs.BoolP("canUseDialogs", "d", true, `Whether to ask the interactive questions (which server to use, and whether to start one) in a graphical window instead of in the console, "false" always asks in the console. It always falls back to the console if graphical dialogs are unavailable.`)
 	fs.StringVar(v.Output, "output", autoValue, `How much to decorate the console output with, "auto" picks whatever the terminal can show without turning characters into boxes, "color" asks for colour but still degrades to plain text if the console cannot do it, "ascii" guarantees plain ASCII text. It also reads the AGE_LANSERVER_OUTPUT environment variable.`)
 	fs.Bool("log", false, "Whether to log more info to a file. Enable it for errors.")
 	fs.Bool("internet", true, "Whether or not the launcher may use the internet to look up official domains. If false, only the statically known domains will be used for the hosts file, certificates and logs. If true and there is no internet connectivity the launcher will still work with the statically known domains.")
@@ -130,6 +128,8 @@ func BindFlags(fs *pflag.FlagSet, v Values) error {
 	clientExeTip += " to use the default launcher."
 	fs.StringP("clientExe", "l", autoValue, clientExeTip)
 	fs.StringP("clientExeArgs", "i", "", "The arguments to pass to the client launcher if it is custom. You may use environment variables and '{HostFilePath}'/'{CertFilePath}'/'{ApiCertFilePath}'/'{SigKeyFilePath}' replacement variables."+pathNamesInfo)
+	fs.String("clientPath", autoValue, fmt.Sprint(`The path of the client installation folder, which is what a custom client executable gets pointed at. "auto" derives it from the client executable when it is needed.`)+pathNamesInfo)
+	fs.String("isolationPath", "", fmt.Sprint(`The folder where the isolated profile and metadata of the game are kept. Empty (the default) resolves to the working directory, "auto" derives it from the client launcher. Only used when the profile or the metadata is isolated.`)+pathNamesInfo)
 
 	return nil
 }
@@ -141,7 +141,6 @@ func BindFlags(fs *pflag.FlagSet, v Values) error {
 // configuration instead of an empty struct full of zero values.
 func defaultLayers() map[string]any {
 	defaults := map[string]any{
-		"Config.CanUseDialogs":                      true,
 		"Config.CanAddHost":                         "true",
 		"Config.Certificate.CanTrustInPc":           "local",
 		"Config.Certificate.CanTrustInGame":         true,
@@ -184,7 +183,6 @@ func defaultLayers() map[string]any {
 // until a run behaves differently from what the help promised.
 func flagBindings() map[string]string {
 	return map[string]string{
-		"canUseDialogs":                 "Config.CanUseDialogs",
 		"canAddHost":                    "Config.CanAddHost",
 		"canTrustCertificate":           "Config.Certificate.CanTrustInPc",
 		"canBroadcastBattleServer":      "Config.CanBroadcastBattleServer",
@@ -205,5 +203,7 @@ func flagBindings() map[string]string {
 		"serverPathArgs":                "Server.ExecutableArgs",
 		"clientExe":                     "Client.Executable",
 		"clientExeArgs":                 "Client.ExecutableArgs",
+		"clientPath":                    "Client.Path",
+		"isolationPath":                 "Client.Isolation.Path",
 	}
 }

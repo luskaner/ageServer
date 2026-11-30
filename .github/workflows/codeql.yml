@@ -40,7 +40,7 @@ jobs:
           targets=(
             "./server|server/server"
             "./server-genCert|server/bin/genCert"
-            "./launcher|launcher/launcher"
+            "./gui/launcher/main|launcher/launcher"
             "./launcher-agent|launcher/agent"
             "./launcher-config|launcher/bin/config"
             "./launcher-config-admin|launcher/bin/config-admin"

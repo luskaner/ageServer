@@ -2,6 +2,7 @@ package ops
 
 import (
 	"io"
+	"runtime"
 	"strings"
 
 	"github.com/luskaner/ageServer/common"
@@ -10,6 +11,17 @@ import (
 	"github.com/luskaner/ageServer/launcher-common/launcher"
 	"github.com/luskaner/ageServer/launcher-common/launcher/executor"
 )
+
+// OfficialClientLauncher says whether a client executable keyword means the game's
+// own launcher, which is what decides "required" isolation and which launcher
+// combination the game supports.
+func OfficialClientLauncher(executable string) bool {
+	if executable == launcher.ModeAuto || executable == "steam" ||
+		executable == "steam_wine" || executable == "steam_crossover" {
+		return true
+	}
+	return runtime.GOOS == "windows" && executable == "msstore"
+}
 
 func ResolveIsolateValue(value string, officialLauncher bool) bool {
 	switch value {

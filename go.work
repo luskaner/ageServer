@@ -15,8 +15,8 @@ use (
 	battle-server-manager
 	common
 	gui/common
+	gui/launcher/main
 	gui/server/config
-	launcher
 	launcher-agent
 	launcher-common
 	launcher-config

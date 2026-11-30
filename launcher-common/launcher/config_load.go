@@ -25,7 +25,7 @@ import (
 // the error lets the console exit with exactly what it exited with before and a
 // window decide for itself what to show and what to do next.
 type ExitError struct {
-	// Code is the process exit code the console launcher used.
+	// Code is the process exit code a launcher exits with.
 	Code int
 	// Err is what went wrong.
 	Err error
@@ -65,10 +65,11 @@ type Loaded struct {
 
 // LoadConfig resolves the configuration for a run.
 //
-// It is the same resolution the console launcher has always done, in the same
-// order: built-in defaults, then the environment, then the first config file
-// that exists, then the flags. Those layers are why a config file and a flag can
-// disagree and both be right.
+// It is the same resolution the launcher has always done, in the conventional
+// order of every other project: built-in defaults, then the first config file
+// that exists, then the environment, then the flags. Those layers are why a
+// config file, a variable and a flag can disagree and all be right: the more
+// specific one for this invocation wins.
 //
 // v carries the options this function needs to resolve which files to read, and
 // fs supplies the rest by name. r receives the two things worth saying out loud

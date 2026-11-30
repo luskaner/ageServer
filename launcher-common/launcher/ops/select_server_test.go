@@ -57,8 +57,6 @@ func (f *fakeDialog) ListCandidates(servers []launcher.ServerCandidate) {
 
 func (f *fakeDialog) ConfirmStartServer(string, io.Reader) bool { return true }
 
-func (f *fakeDialog) Warning(string, io.Reader) {}
-
 func installFakeDialog(t *testing.T, d launcher.Dialog) {
 	t.Helper()
 	launcher.ResetDialog()
@@ -205,7 +203,8 @@ func TestUsableServerIndexRejectsOutOfRangeIndex(t *testing.T) {
 
 // stubConsole is the console backend as far as these tests are concerned: it
 // prints the same lines to the same place. The real backend is a console
-// frontend and lives in the console launcher's dialog package, where its own
+// frontend and used to live in the console launcher's dialog package, where its
+// own
 // formatting is covered; what matters here is that the run and the backend agree on
 // the order of the output, which is a promise made on both sides.
 type stubConsole struct{}
@@ -233,10 +232,8 @@ func (stubConsole) SelectServer(servers []launcher.ServerCandidate, stdin io.Rea
 
 func (stubConsole) ConfirmStartServer(string, io.Reader) bool { return true }
 
-func (stubConsole) Warning(string, io.Reader) {}
-
 // installStubConsole makes a console backend the default for the duration of a
-// test, which is what the console launcher does at init.
+// test, which is what a frontend does at init.
 func installStubConsole(t *testing.T) {
 	t.Helper()
 	orig := launcher.DefaultDialog
@@ -248,7 +245,7 @@ func installStubConsole(t *testing.T) {
 	})
 }
 
-// With nothing installed the run still has to ask someone. The console launcher
+// With nothing installed the run still has to ask someone. The launcher
 // makes the console the default, and the run must work with whatever is there
 // rather than assuming a window.
 func TestSelectDiscoveredServerFallsBackToDefaultDialog(t *testing.T) {

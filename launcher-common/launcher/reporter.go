@@ -2,10 +2,10 @@ package launcher
 
 // Reporter is how the shared launcher logic talks to whoever started it.
 //
-// The console launcher prints and exits. A graphical one has to show the same
-// lines live and let the user watch a session that has not finished yet. Neither
-// of those belongs in the logic itself, so every message goes through here
-// instead of straight to a logger.
+// The launcher runs in a window: it cannot end the process on a failure, and it
+// has to show the same lines live so the user can watch a session that has not
+// finished yet. Neither of those belongs in the logic itself, so every message
+// goes through here instead of straight to a logger.
 //
 // The signatures are printf-style on purpose: the existing logger already has
 // them, so the console side needs an adapter rather than a rewrite, and the level
