@@ -120,6 +120,25 @@ func TestSaveDocumentCreatesFromTemplate(t *testing.T) {
 	}
 }
 
+func TestSaveDocumentUsesSiblingGameTemplate(t *testing.T) {
+	directory := t.TempDir()
+	writeTestFile(t, filepath.Join(directory, "config.game.toml"), "# sibling template\n[Client]\nExecutable = 'auto'\n[Client.Isolation]\nPath = 'auto'\nMetadata = 'required'\nProfiles = 'required'\n")
+	path := filepath.Join(directory, "config.age2.toml")
+	initial := Configuration{}
+	values := initial
+	values.Client.Executable.Path = "steam"
+	if err := SaveDocument(path, values, initial, DocumentKindGame, "age2", false); err != nil {
+		t.Fatalf("SaveDocument() error = %v", err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "# sibling template") {
+		t.Fatalf("SaveDocument() did not use the sibling template:\n%s", content)
+	}
+}
+
 func TestTemplateDocumentUsesGeneratedGameFile(t *testing.T) {
 	directory := t.TempDir()
 	writeTestFile(t, filepath.Join(directory, "resources", "config.age2.toml"), "# generated game template\n[Client]\nExecutable = 'steam'\n")

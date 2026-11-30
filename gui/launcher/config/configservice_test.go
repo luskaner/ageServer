@@ -113,6 +113,44 @@ func TestOpenGameDraftUsesGameTemplate(t *testing.T) {
 	}
 }
 
+func TestOpenGameTemplateCreatesGameDocument(t *testing.T) {
+	directory := t.TempDir()
+	mainPath := filepath.Join(directory, "config.toml")
+	testFile(t, mainPath, "[Server]\nStart = 'auto'\n")
+	templatePath := filepath.Join(directory, "config.game.toml")
+	testFile(t, templatePath, "[Client]\nExecutable = 'steam'\n[Client.Isolation]\nMetadata = 'required'\nProfiles = 'required'\nPath = 'auto'\n")
+	document, err := (&ConfigService{}).OpenGameTemplate(templatePath, "age2")
+	if err != nil {
+		t.Fatalf("OpenGameTemplate() error = %v", err)
+	}
+	if document.Game != "age2" || document.Kind != "game" || !document.New {
+		t.Fatalf("OpenGameTemplate() document = %+v", document)
+	}
+	if document.Path != filepath.Join(directory, "config.age2.toml") {
+		t.Fatalf("OpenGameTemplate() path = %q", document.Path)
+	}
+	if document.GameForm == nil || document.GameForm.Client.Executable != "steam" {
+		t.Fatalf("OpenGameTemplate() form = %+v", document.GameForm)
+	}
+}
+
+func TestOpenGameTemplateOpensExistingGameDocument(t *testing.T) {
+	directory := t.TempDir()
+	templatePath := filepath.Join(directory, "config.game.toml")
+	testFile(t, templatePath, "[Client]\nExecutable = 'steam'\n")
+	testFile(t, filepath.Join(directory, "config.age2.toml"), "[Client]\nExecutable = 'auto'\n[Client.Isolation]\nMetadata = 'required'\nProfiles = 'required'\nPath = 'auto'\n")
+	document, err := (&ConfigService{}).OpenGameTemplate(templatePath, "age2")
+	if err != nil {
+		t.Fatalf("OpenGameTemplate() error = %v", err)
+	}
+	if document.New {
+		t.Fatal("OpenGameTemplate() did not open the existing game document")
+	}
+	if document.GameForm == nil || document.GameForm.Client.Executable != "auto" {
+		t.Fatalf("OpenGameTemplate() form = %+v, want the existing document", document.GameForm)
+	}
+}
+
 func TestSaveGameValidatesAgainstMainServerGames(t *testing.T) {
 	directory := t.TempDir()
 	mainPath := filepath.Join(directory, "config.toml")

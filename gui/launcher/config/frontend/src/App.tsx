@@ -114,6 +114,10 @@ function failureText(failure: unknown): string {
   return String(failure)
 }
 
+function isGameTemplate(path: string): boolean {
+  return path.split(/[\\/]/).pop()?.toLowerCase() === 'config.game.toml'
+}
+
 export default function App() {
   const [games, setGames] = useState<Info[]>([])
   const [document, setDocument] = useState<Document | null>(null)
@@ -124,6 +128,7 @@ export default function App() {
   const [issues, setIssues] = useState<ValidationError[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [gameTemplate, setGameTemplate] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [pending, setPending] = useState<{ run: () => void } | null>(null)
   const [closePrompt, setClosePrompt] = useState(false)
@@ -231,7 +236,23 @@ export default function App() {
     else action()
   }
 
+  const backToLoad = () => {
+    setDocument(null)
+    setMain(null)
+    setGame(null)
+    setIssues([])
+    setInitial('')
+    setError(null)
+    setGlobalSection('general')
+    setGameTemplate(null)
+  }
+
   const openPath = async (path: string) => {
+    if (isGameTemplate(path)) {
+      backToLoad()
+      setGameTemplate(path)
+      return
+    }
     try {
       await loadDocument(await ConfigService.OpenPath(path))
     } catch (failure) {
@@ -242,8 +263,8 @@ export default function App() {
 
   const browseFile = async () => {
     try {
-      const opened = await ConfigService.SelectFile()
-      if (opened) await loadDocument(opened)
+      const path = await ConfigService.SelectFile()
+      if (path) await openPath(path)
     } catch (failure) {
       setError(failureText(failure))
     }
@@ -266,15 +287,50 @@ export default function App() {
     }
   }
 
-  const backToLoad = () => {
-    setDocument(null)
-    setMain(null)
-    setGame(null)
-    setIssues([])
-    setInitial('')
-    setError(null)
-    setGlobalSection('general')
+  const openGameTemplate = async (gameID: string) => {
+    if (!gameTemplate) return
+    try {
+      const opened = await ConfigService.OpenGameTemplate(gameTemplate, gameID)
+      setGameTemplate(null)
+      await loadDocument(opened)
+    } catch (failure) {
+      setGameTemplate(null)
+      setError(failureText(failure))
+    }
   }
+
+  const gameTemplateDialog = (
+    <Modal
+      opened={gameTemplate !== null}
+      onClose={() => setGameTemplate(null)}
+      title="Choose a game for config.game.toml"
+      centered
+      size="sm"
+      classNames={DIALOG_CLASS_NAMES}
+      overlayProps={DIALOG_OVERLAY_PROPS}
+    >
+      <Stack gap="md">
+        <Text size="sm">
+          Choose the game this template configures. It will be saved next to the template with
+          the name <Code style={{ whiteSpace: "nowrap" }}>config.&lt;game&gt;.toml</Code>
+        </Text>
+        <Stack gap={6}>
+          {games.map((entry) => (
+            <Button
+              key={entry.id}
+              variant="default"
+              fullWidth
+              justify="flex-start"
+              leftSection={<IconDeviceGamepad2 size={16} />}
+              onClick={() => void openGameTemplate(entry.id)}
+            >
+              {entry.name}
+            </Button>
+          ))}
+        </Stack>
+      </Stack>
+    </Modal>
+  )
 
   const reload = () => {
     if (!document) return
@@ -380,76 +436,79 @@ export default function App() {
 
   if (!document || !form) {
     return (
-      <ScrollArea h="100vh" type="auto">
-        <Center mih="100vh" p="md">
-          <Stack w="100%" maw={520} gap="sm">
-            <Stack gap={6} align="center">
-              <IconFileText size={48} stroke={1.4} className="hero-icon" />
-              <Title order={2} ta="center">
-                Load launcher configuration
-              </Title>
-              <Text size="sm" c="dimmed" ta="center">
-                Select the launcher's <Code>config.toml</Code> file to see and edit
-              </Text>
-            </Stack>
-
-            <Paper
-              id="config-dropzone"
-              data-file-drop-target
-              withBorder
-              radius="md"
-              p="lg"
-              className="dropzone"
-              onClick={() => void browseFile()}
-            >
-              <Stack align="center" gap="sm">
-                <IconFileUpload size={34} stroke={1.4} className="dropzone-icon" />
-                <Text fw={600}>Drag your config.toml file here</Text>
-                <Text size="sm" c="dimmed">
-                  or browse your files to select it
+      <>
+        <ScrollArea h="100vh" type="auto">
+          <Center mih="100vh" p="md">
+            <Stack w="100%" maw={520} gap="sm">
+              <Stack gap={6} align="center">
+                <IconFileText size={48} stroke={1.4} className="hero-icon" />
+                <Title order={2} ta="center">
+                  Load launcher configuration
+                </Title>
+                <Text size="sm" c="dimmed" ta="center">
+                  Select the launcher's <Code>config.toml</Code> file to see and edit
                 </Text>
-                <Button
-                  variant="default"
-                  leftSection={<IconFolderOpen size={16} />}
-                  mt="xs"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    void browseFile()
-                  }}
-                >
-                  Browse file
-                </Button>
               </Stack>
-            </Paper>
 
-            <Button size="md" leftSection={<IconFilePlus size={16} />} onClick={() => guard(() => void createMain())}>
-              Create new configuration
-            </Button>
-            <Menu position="bottom" width={240}>
-              <Menu.Target>
-                <Button
-                  size="md"
-                  variant="default"
-                  leftSection={<IconDeviceGamepad2 size={16} />}
-                  rightSection={<IconChevronDown size={16} />}
-                  disabled={games.length === 0}
-                >
-                  Create a game configuration file
-                </Button>
-              </Menu.Target>
-              <Menu.Dropdown>
-                {games.map((entry) => (
-                  <Menu.Item key={entry.id} onClick={() => void createGame(entry.id)}>
-                    {entry.name}
-                  </Menu.Item>
-                ))}
-              </Menu.Dropdown>
-            </Menu>
+              <Paper
+                id="config-dropzone"
+                data-file-drop-target
+                withBorder
+                radius="md"
+                p="lg"
+                className="dropzone"
+                onClick={() => void browseFile()}
+              >
+                <Stack align="center" gap="sm">
+                  <IconFileUpload size={34} stroke={1.4} className="dropzone-icon" />
+                  <Text fw={600}>Drag your config.toml file here</Text>
+                  <Text size="sm" c="dimmed">
+                    or browse your files to select it
+                  </Text>
+                  <Button
+                    variant="default"
+                    leftSection={<IconFolderOpen size={16} />}
+                    mt="xs"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      void browseFile()
+                    }}
+                  >
+                    Browse file
+                  </Button>
+                </Stack>
+              </Paper>
 
-            {error && <InfoBar severity="error">{error}</InfoBar>}
-          </Stack>
-        </Center>
-      </ScrollArea>
+              <Button size="md" leftSection={<IconFilePlus size={16} />} onClick={() => guard(() => void createMain())}>
+                Create new configuration
+              </Button>
+              <Menu position="bottom" width={240}>
+                <Menu.Target>
+                  <Button
+                    size="md"
+                    variant="default"
+                    leftSection={<IconDeviceGamepad2 size={16} />}
+                    rightSection={<IconChevronDown size={16} />}
+                    disabled={games.length === 0}
+                  >
+                    Create a game configuration file
+                  </Button>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  {games.map((entry) => (
+                    <Menu.Item key={entry.id} onClick={() => void createGame(entry.id)}>
+                      {entry.name}
+                    </Menu.Item>
+                  ))}
+                </Menu.Dropdown>
+              </Menu>
+
+              {error && <InfoBar severity="error">{error}</InfoBar>}
+            </Stack>
+          </Center>
+        </ScrollArea>
+        {gameTemplateDialog}
+      </>
     )
   }
 
@@ -679,6 +738,8 @@ export default function App() {
           </Stack>
         </AppShell.Main>
       </AppShell>
+
+      {gameTemplateDialog}
 
       <Modal
         opened={pending !== null}

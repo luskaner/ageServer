@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -82,6 +83,23 @@ func documentFields(kind DocumentKind) []configField {
 	}
 }
 
+// saveTemplate starts a missing destination from the template beside it when
+// there is one, so a config.game.toml selected outside resources can be saved
+// next to itself as config.<game>.toml. It falls back to the shipped template.
+func saveTemplate(path string, kind DocumentKind, gameID string) ([]byte, error) {
+	if kind == DocumentKindGame {
+		sibling := filepath.Join(filepath.Dir(path), "config.game.toml")
+		content, err := os.ReadFile(sibling)
+		if err == nil {
+			return content, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("read game template %s: %w", sibling, err)
+		}
+	}
+	return TemplateDocument(kind, gameID)
+}
+
 // SaveDocument writes only the keys whose submitted value differs from the
 // initial one. Comments, unknown keys, ordering and untouched values stay as they
 // were; an unchanged existing document is left alone.
@@ -106,7 +124,7 @@ func SaveDocument(path string, values Configuration, initial Configuration, kind
 	content, err := os.ReadFile(path)
 	exists := err == nil
 	if errors.Is(err, os.ErrNotExist) {
-		content, err = TemplateDocument(kind, gameID)
+		content, err = saveTemplate(path, kind, gameID)
 		if err != nil {
 			return err
 		}

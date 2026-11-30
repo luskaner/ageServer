@@ -73,6 +73,15 @@ export function OpenGame(mainPath: string, gameID: string): $CancellablePromise<
 }
 
 /**
+ * OpenGameTemplate loads the shared config.game.toml for a game chosen by the
+ * caller. It opens the sibling config.<game>.toml when that file exists;
+ * otherwise the template becomes a new document saved under that name.
+ */
+export function OpenGameTemplate(path: string, gameID: string): $CancellablePromise<$models.Document | null> {
+    return $Call.ByID(3335646011, path, gameID);
+}
+
+/**
  * OpenPath loads a document by path, as the file drop and the pickers do.
  */
 export function OpenPath(path: string): $CancellablePromise<$models.Document | null> {
@@ -102,9 +111,11 @@ export function SelectExecutable(): $CancellablePromise<string> {
 }
 
 /**
- * SelectFile opens the native TOML picker. Closing it is a normal answer.
+ * SelectFile opens the native TOML picker and returns the chosen path. Closing
+ * it is a normal answer. The caller opens the path so it can offer a game for
+ * the shared config.game.toml template before loading it.
  */
-export function SelectFile(): $CancellablePromise<$models.Document | null> {
+export function SelectFile(): $CancellablePromise<string> {
     return $Call.ByID(930295517);
 }
 

@@ -71,8 +71,10 @@ func (s *ConfigService) OpenDefault() (*Document, error) {
 	return nil, fmt.Errorf("no launcher configuration found; tried %s", strings.Join(paths, ", "))
 }
 
-// SelectFile opens the native TOML picker. Closing it is a normal answer.
-func (s *ConfigService) SelectFile() (*Document, error) {
+// SelectFile opens the native TOML picker and returns the chosen path. Closing
+// it is a normal answer. The caller opens the path so it can offer a game for
+// the shared config.game.toml template before loading it.
+func (s *ConfigService) SelectFile() (string, error) {
 	path, err := application.Get().Dialog.OpenFile().
 		SetTitle("Select launcher configuration").
 		CanChooseFiles(true).
@@ -80,12 +82,9 @@ func (s *ConfigService) SelectFile() (*Document, error) {
 		AddFilter("TOML files", "*.toml").
 		PromptForSingleSelection()
 	if err != nil {
-		return nil, fmt.Errorf("open configuration picker: %w", err)
+		return "", fmt.Errorf("open configuration picker: %w", err)
 	}
-	if path == "" {
-		return nil, nil
-	}
-	return s.OpenPath(path)
+	return path, nil
 }
 
 // OpenPath loads a document by path, as the file drop and the pickers do.
@@ -105,6 +104,40 @@ func (s *ConfigService) OpenPath(path string) (*Document, error) {
 		return s.readDocument(filepath.Join(filepath.Dir(path), "config.toml"), path, launcher.DocumentKindGame, gameID, false)
 	}
 	return nil, fmt.Errorf("%s is not a launcher configuration file", filepath.Base(path))
+}
+
+// OpenGameTemplate loads the shared config.game.toml for a game chosen by the
+// caller. It opens the sibling config.<game>.toml when that file exists;
+// otherwise the template becomes a new document saved under that name.
+func (s *ConfigService) OpenGameTemplate(path string, gameID string) (*Document, error) {
+	if _, ok := game.InfoFor(gameID); !ok {
+		return nil, fmt.Errorf("unsupported game %q", gameID)
+	}
+	if !strings.EqualFold(filepath.Base(path), "config.game.toml") {
+		return nil, fmt.Errorf("%s is not the shared game template", filepath.Base(path))
+	}
+	mainPath := filepath.Join(filepath.Dir(path), "config.toml")
+	configuration, _, sources, err := launcher.ReadDocument(mainPath, path)
+	if err != nil {
+		return nil, err
+	}
+	target := filepath.Join(filepath.Dir(path), launcher.GameDocumentName(gameID))
+	if _, err := os.Stat(target); err == nil {
+		return s.readDocument(mainPath, target, launcher.DocumentKindGame, gameID, false)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("check game configuration %s: %w", target, err)
+	}
+	return &Document{
+		Path:             target,
+		MainPath:         mainPath,
+		Kind:             string(launcher.DocumentKindGame),
+		Game:             gameID,
+		SuggestedName:    filepath.Base(target),
+		New:              true,
+		GameForm:         new(gameFormOf(configuration)),
+		Sources:          sourceStrings(sources),
+		ValidationErrors: validationIssues(launcher.DocumentKindGame, gameID, configuration, sources),
+	}, nil
 }
 
 // OpenGame opens or drafts the per-game document next to the global one.
