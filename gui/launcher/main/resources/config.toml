@@ -24,7 +24,8 @@ CanUseInternet = true
 # If using '{CertFilePath}' in 'Client.ExecutableArgs', this will be ignored.
 CanTrustInPc = 'auto'
 # Whether to trust the certificate of the server in the game's certificate store.
-# Required for all games except AoE I: DE and AoE IV: AE.
+# Default for the games that have one; a config.<game>.toml can override it.
+# AoE I: DE and AoE IV: AE have no game certificate store and ignore it.
 # false: do not trust the certificate. You will have to trust it manually if the game needs it.
 # true: trust the certificate in the game's certificate store.
 # Requires 'Client.Path' to be resolved properly.

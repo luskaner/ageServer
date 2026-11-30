@@ -135,8 +135,9 @@ launch, and the server question is where that decision is taken.
 
 The plan follows the game and the launcher, because most of the configuration
 only means something for some of them: a row a game never reads is not a row
-(metadata isolation on AoE: DE, the battle server broadcast outside Windows and
-on AoE IV and AoM, the manager's program when the manager will not run) and a
+(metadata isolation on AoE: DE, the game certificate trust on AoE I: DE and
+AoE IV: AE, the battle server broadcast outside Windows and on AoE IV and AoM,
+the manager's program when the manager will not run) and a
 setting whose "auto" the game already answers is shown as the answer
 (`Client.Isolation.*` from `required` to yes or no, `Server.BattleServerManager.Run`
 to yes or no per game). Those rules are not restated here: they are the answers

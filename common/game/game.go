@@ -18,12 +18,16 @@ var SupportedGames = mapset.NewThreadUnsafeSet[string](AoE1, AoE2, AoE3, AoE4, A
 var AllGames = SupportedGames
 
 // Info is one supported game as the interfaces name it: the identifier the
-// configuration uses, the name a person reads, and the short code the tables
-// show.
+// configuration uses, the name a person reads, the short code the tables show,
+// and the capabilities the launcher and the server have to account for.
 type Info struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Code string `json:"code"`
+	// HasCertificateStore reports whether the game keeps a cacert.pem the
+	// launcher can trust the server certificate in. AoE I: DE and AoE IV: AE do
+	// not, so their game documents have no certificate settings.
+	HasCertificateStore bool `json:"hasCertificateStore"`
 }
 
 // Catalog lists every supported game in the order the interfaces show it.
@@ -34,10 +38,10 @@ type Info struct {
 // iteration over it.
 var Catalog = []Info{
 	{ID: AoE1, Name: "Age of Empires: DE", Code: "AoE: DE"},
-	{ID: AoE2, Name: "Age of Empires II: DE", Code: "AoE II: DE"},
-	{ID: AoE3, Name: "Age of Empires III: DE", Code: "AoE III: DE"},
+	{ID: AoE2, Name: "Age of Empires II: DE", Code: "AoE II: DE", HasCertificateStore: true},
+	{ID: AoE3, Name: "Age of Empires III: DE", Code: "AoE III: DE", HasCertificateStore: true},
 	{ID: AoE4, Name: "Age of Empires IV: AE", Code: "AoE IV: AE"},
-	{ID: AoM, Name: "Age of Mythology: Retold", Code: "AoM: RT"},
+	{ID: AoM, Name: "Age of Mythology: Retold", Code: "AoM: RT", HasCertificateStore: true},
 }
 
 // InfoFor returns the catalog entry of a game identifier.

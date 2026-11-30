@@ -24,7 +24,8 @@ func NewCA(gameId string, gamePath string) (ok bool, ca CA) {
 }
 
 func HasCA(gameId string) bool {
-	return gameId != game.AoE1 && gameId != game.AoE4
+	info, ok := game.InfoFor(gameId)
+	return ok && info.HasCertificateStore
 }
 
 func (c CA) name() string {

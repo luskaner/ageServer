@@ -74,10 +74,18 @@ type BattleServerManagerForm struct {
 
 // GameForm is the editable shape of one config.<game>.toml.
 type GameForm struct {
-	SetupCommand  []string       `json:"setupCommand"`
-	RevertCommand []string       `json:"revertCommand"`
-	Client        GameClientForm `json:"client"`
-	Isolation     IsolationForm  `json:"isolation"`
+	SetupCommand  []string            `json:"setupCommand"`
+	RevertCommand []string            `json:"revertCommand"`
+	Client        GameClientForm      `json:"client"`
+	Isolation     IsolationForm       `json:"isolation"`
+	Certificate   GameCertificateForm `json:"certificate"`
+}
+
+// GameCertificateForm is the per-game override of the certificate settings.
+// CanTrustInPc is a machine setting and stays global; only the game's own
+// certificate store can differ between titles.
+type GameCertificateForm struct {
+	CanTrustInGame bool `json:"canTrustInGame"`
 }
 
 type GameClientForm struct {
@@ -162,6 +170,9 @@ func gameFormOf(configuration *launcher.Configuration) GameForm {
 			Profiles: configuration.Client.Isolation.Profiles,
 			Path:     configuration.Client.Isolation.Path,
 		},
+		Certificate: GameCertificateForm{
+			CanTrustInGame: configuration.Config.Certificate.CanTrustInGame,
+		},
 	}
 }
 
@@ -174,4 +185,5 @@ func (form GameForm) apply(configuration *launcher.Configuration) {
 	configuration.Client.Isolation.Metadata = form.Isolation.Metadata
 	configuration.Client.Isolation.Profiles = form.Isolation.Profiles
 	configuration.Client.Isolation.Path = form.Isolation.Path
+	configuration.Config.Certificate.CanTrustInGame = form.Certificate.CanTrustInGame
 }

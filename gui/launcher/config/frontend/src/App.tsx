@@ -514,10 +514,13 @@ export default function App() {
 
   const activeSection = GLOBAL_SECTION_INFO[globalSection]
   const title = document.kind === 'main' ? activeSection.title : gameName(games, document.game)
+  const hasCertificateStore = games.find((entry) => entry.id === document.game)?.hasCertificateStore ?? true
   const subtitle =
     document.kind === 'main'
       ? activeSection.subtitle
-      : 'Commands, client and isolation for this game.'
+      : hasCertificateStore
+        ? 'Commands, client, certificates and isolation for this game.'
+        : 'Commands, client and isolation for this game.'
   const fileName = document.path.split(/[\\/]/).pop() || document.suggestedName
 
   return (
@@ -715,6 +718,7 @@ export default function App() {
               <GamePage
                 form={game as GameForm}
                 gameID={document.game}
+                hasCertificateStore={hasCertificateStore}
                 issues={issues}
                 sources={document.sources ?? {}}
                 onChange={setGame}

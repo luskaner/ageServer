@@ -52,6 +52,7 @@ func gameDocumentFields() []configField {
 	return []configField{
 		{"Config", "SetupCommand", func(c *Configuration) any { return c.Config.SetupCommand }},
 		{"Config", "RevertCommand", func(c *Configuration) any { return c.Config.RevertCommand }},
+		{"Config.Certificate", "CanTrustInGame", func(c *Configuration) any { return c.Config.Certificate.CanTrustInGame }},
 		{"Client", "Executable", func(c *Configuration) any { return c.Client.Executable.Path }},
 		{"Client", "ExecutableArgs", func(c *Configuration) any { return c.Client.Executable.Args }},
 		{"Client", "Path", func(c *Configuration) any { return c.Client.Path }},

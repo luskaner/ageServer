@@ -1,8 +1,9 @@
 import React from "react";
-import { ActionIcon, Group, SegmentedControl, Select, Stack, TextInput } from "@mantine/core";
+import { ActionIcon, Group, SegmentedControl, Select, Stack, Text, TextInput } from "@mantine/core";
 import { IconFolderOpen } from "@tabler/icons-react";
 import {
   ArgumentsField,
+  CheckboxField,
   Field,
   PathField,
   SectionCard,
@@ -15,6 +16,7 @@ import { clone, isMac, isWindows } from "../types";
 interface Props {
   form: GameForm;
   gameID: string;
+  hasCertificateStore: boolean;
   issues: ValidationError[];
   sources: Record<string, string | undefined>;
   onChange: (form: GameForm) => void;
@@ -38,6 +40,7 @@ function officialOptions(gameID: string): string[] {
 export const GamePage: React.FC<Props> = ({
   form,
   gameID,
+  hasCertificateStore,
   issues,
   sources,
   onChange,
@@ -85,7 +88,14 @@ export const GamePage: React.FC<Props> = ({
         />
       </SectionCard>
 
-      <SectionCard title="Game client" description="Which launcher starts the game and where it is installed.">
+      <SectionCard
+        title="Game client"
+        description={
+          hasCertificateStore
+            ? "Which launcher starts the game and where it is installed."
+            : "Which launcher starts the game."
+        }
+      >
         <Field
           label="Client executable"
           description="'auto' uses the official launcher available on this platform; a custom executable must be an absolute path."
@@ -140,16 +150,49 @@ export const GamePage: React.FC<Props> = ({
           error={error("Client.ExecutableArgs")}
           warning={warning("Client.ExecutableArgs")}
         />
-        <PathField
-          label="Game installation path"
-          description="'auto' derives it from an official launcher. A custom launcher needs it when the game has a certificate store."
-          source={source("Client.Path")}
-          value={form.client.path}
-          onChange={(value) => update((draft) => (draft.client.path = value))}
-          onBrowse={onBrowseClientPath}
-          error={error("Client.Path")}
-          warning={warning("Client.Path")}
-        />
+        {hasCertificateStore && (
+          <PathField
+            label="Game installation path"
+            description="'auto' derives it from an official launcher. A custom launcher needs it because the game has a certificate store."
+            source={source("Client.Path")}
+            value={form.client.path}
+            onChange={(value) => update((draft) => (draft.client.path = value))}
+            onBrowse={onBrowseClientPath}
+            error={error("Client.Path")}
+            warning={warning("Client.Path")}
+          />
+        )}
+      </SectionCard>
+
+      <SectionCard
+        title="Certificates"
+        description={
+          hasCertificateStore
+            ? "The server certificate this game trusts from its own store."
+            : "This game has no certificate store, so there is nothing to trust in it."
+        }
+      >
+        {hasCertificateStore ? (
+          <CheckboxField
+            label="Trust the server certificate in the game"
+            description="Overrides the global setting for this game only; leave the global value as the default for the others."
+            source={source("Config.Certificate.CanTrustInGame")}
+            checked={form.certificate.canTrustInGame}
+            onChange={(checked) => update((draft) => (draft.certificate.canTrustInGame = checked))}
+            error={error("Config.Certificate.CanTrustInGame")}
+            warning={warning("Config.Certificate.CanTrustInGame")}
+          />
+        ) : (
+          <Field
+            label="Trust the server certificate in the game"
+            description="AoE I: DE and AoE IV: AE do not keep a game certificate store; the launcher never adds the server certificate to them."
+            control={
+              <Text size="sm" c="dimmed" fw={600}>
+                Not applicable
+              </Text>
+            }
+          />
+        )}
       </SectionCard>
 
       <SectionCard title="Isolation" description="Keeps profiles and metadata apart per launcher and game.">

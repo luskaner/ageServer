@@ -132,6 +132,9 @@ func TestOpenGameTemplateCreatesGameDocument(t *testing.T) {
 	if document.GameForm == nil || document.GameForm.Client.Executable != "steam" {
 		t.Fatalf("OpenGameTemplate() form = %+v", document.GameForm)
 	}
+	if !document.GameForm.Certificate.CanTrustInGame {
+		t.Fatal("OpenGameTemplate() did not inherit the global certificate setting")
+	}
 }
 
 func TestOpenGameTemplateOpensExistingGameDocument(t *testing.T) {
@@ -253,7 +256,7 @@ func TestSaveGameWritesOnlyChangedKey(t *testing.T) {
 func TestGameInheritsMainClientWithoutWritingIt(t *testing.T) {
 	directory := t.TempDir()
 	mainPath := filepath.Join(directory, "config.toml")
-	testFile(t, mainPath, "[Server]\nStart = 'auto'\n[Client]\nExecutable = 'steam'\n[Client.Isolation]\nMetadata = 'required'\nProfiles = 'required'\nPath = 'auto'\n")
+	testFile(t, mainPath, "[Server]\nStart = 'auto'\n[Config.Certificate]\nCanTrustInGame = true\n[Client]\nExecutable = 'steam'\n[Client.Isolation]\nMetadata = 'required'\nProfiles = 'required'\nPath = 'auto'\n")
 	path := filepath.Join(directory, "config.age2.toml")
 	testFile(t, path, "[Config]\nSetupCommand = []\n")
 	service := &ConfigService{}
@@ -266,6 +269,9 @@ func TestGameInheritsMainClientWithoutWritingIt(t *testing.T) {
 	}
 	if document.Sources["Client.Executable"] != "global" {
 		t.Fatalf("Client.Executable source = %q, want global", document.Sources["Client.Executable"])
+	}
+	if document.Sources["Config.Certificate.CanTrustInGame"] != "global" {
+		t.Fatalf("certificate source = %q, want global", document.Sources["Config.Certificate.CanTrustInGame"])
 	}
 	before, err := os.ReadFile(path)
 	if err != nil {
@@ -281,6 +287,32 @@ func TestGameInheritsMainClientWithoutWritingIt(t *testing.T) {
 	}
 	if string(before) != string(after) {
 		t.Fatalf("a no-op game save wrote inherited values:\n%s", after)
+	}
+}
+
+func TestSaveGameWritesCertificateOverride(t *testing.T) {
+	directory := t.TempDir()
+	mainPath := filepath.Join(directory, "config.toml")
+	testFile(t, mainPath, "[Server]\nStart = 'auto'\n[Config.Certificate]\nCanTrustInGame = true\n")
+	path := filepath.Join(directory, "config.age2.toml")
+	testFile(t, path, "[Client]\nExecutable = 'auto'\n[Client.Isolation]\nMetadata = 'required'\nProfiles = 'required'\nPath = 'auto'\n")
+	service := &ConfigService{}
+	document, err := service.OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := *document.GameForm
+	initial := form
+	form.Certificate.CanTrustInGame = false
+	if _, err := service.SaveGame(path, "age2", form, initial, true); err != nil {
+		t.Fatalf("SaveGame() error = %v", err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "[Config.Certificate]") || !strings.Contains(string(content), "CanTrustInGame = false") {
+		t.Fatalf("SaveGame() did not write the per-game certificate override:\n%s", content)
 	}
 }
 

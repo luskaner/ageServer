@@ -62,6 +62,15 @@ export interface Document {
     "validationErrors": launcher$0.ValidationError[] | null;
 }
 
+/**
+ * GameCertificateForm is the per-game override of the certificate settings.
+ * CanTrustInPc is a machine setting and stays global; only the game's own
+ * certificate store can differ between titles.
+ */
+export interface GameCertificateForm {
+    "canTrustInGame": boolean;
+}
+
 export interface GameClientForm {
     "executable": string;
     "executableArgs": string[] | null;
@@ -76,6 +85,7 @@ export interface GameForm {
     "revertCommand": string[] | null;
     "client": GameClientForm;
     "isolation": IsolationForm;
+    "certificate": GameCertificateForm;
 }
 
 export interface IsolationForm {

@@ -120,6 +120,27 @@ func TestSaveDocumentCreatesFromTemplate(t *testing.T) {
 	}
 }
 
+func TestSaveDocumentWritesGameCertificateOverride(t *testing.T) {
+	useTemplates(t)
+	path := filepath.Join(t.TempDir(), "config.age2.toml")
+	initial, _, _, err := ReadDocument("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := *initial
+	values.Config.Certificate.CanTrustInGame = false
+	if err := SaveDocument(path, values, *initial, DocumentKindGame, "age2", false); err != nil {
+		t.Fatalf("SaveDocument() error = %v", err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "[Config.Certificate]") || !strings.Contains(string(content), "CanTrustInGame = false") {
+		t.Fatalf("SaveDocument() did not write the per-game certificate override:\n%s", content)
+	}
+}
+
 func TestSaveDocumentUsesSiblingGameTemplate(t *testing.T) {
 	directory := t.TempDir()
 	writeTestFile(t, filepath.Join(directory, "config.game.toml"), "# sibling template\n[Client]\nExecutable = 'auto'\n[Client.Isolation]\nPath = 'auto'\nMetadata = 'required'\nProfiles = 'required'\n")

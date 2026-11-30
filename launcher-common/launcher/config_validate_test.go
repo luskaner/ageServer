@@ -140,6 +140,18 @@ func TestValidateGameCustomLauncherNeedsClientPathForCA(t *testing.T) {
 	}
 }
 
+func TestValidateGameWithoutCertificateStoreDoesNotRequireClientPath(t *testing.T) {
+	configuration := validGameConfiguration()
+	configuration.Client.Executable.Path = "/opt/game/launcher"
+	configuration.Client.Path = ModeAuto
+	configuration.Client.Isolation.Metadata = ModeFalse
+	configuration.Client.Isolation.Profiles = ModeFalse
+	issues := ValidateGame(configuration, ValidationContext{GameID: game.AoE4, GOOS: "windows"})
+	if hasIssue(issues, "Client.Path", SeverityError) {
+		t.Fatalf("ValidateGame() required a client path for a game without a certificate store: %+v", issues)
+	}
+}
+
 func TestValidateGameEmptyCommandArgument(t *testing.T) {
 	configuration := validGameConfiguration()
 	configuration.Config.SetupCommand = []string{"cmd", ""}

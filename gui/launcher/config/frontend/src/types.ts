@@ -62,11 +62,16 @@ export interface IsolationForm {
   path: string;
 }
 
+export interface GameCertificateForm {
+  canTrustInGame: boolean;
+}
+
 export interface GameForm {
   setupCommand: string[];
   revertCommand: string[];
   client: GameClientForm;
   isolation: IsolationForm;
+  certificate: GameCertificateForm;
 }
 
 export function emptyMain(): MainForm {
@@ -116,6 +121,9 @@ export function emptyGame(): GameForm {
       profiles: "required",
       path: "auto",
     },
+    certificate: {
+      canTrustInGame: true,
+    },
   };
 }
 
@@ -154,6 +162,7 @@ export function normalizeGame(form: any | null | undefined): GameForm {
       executableArgs: form.client?.executableArgs ?? [],
     },
     isolation: { ...base.isolation, ...form.isolation },
+    certificate: { ...base.certificate, ...form.certificate },
   };
 }
 

@@ -3,11 +3,18 @@
 
 /**
  * Info is one supported game as the interfaces name it: the identifier the
- * configuration uses, the name a person reads, and the short code the tables
- * show.
+ * configuration uses, the name a person reads, the short code the tables show,
+ * and the capabilities the launcher and the server have to account for.
  */
 export interface Info {
     "id": string;
     "name": string;
     "code": string;
+
+    /**
+     * HasCertificateStore reports whether the game keeps a cacert.pem the
+     * launcher can trust the server certificate in. AoE I: DE and AoE IV: AE do
+     * not, so their game documents have no certificate settings.
+     */
+    "hasCertificateStore": boolean;
 }

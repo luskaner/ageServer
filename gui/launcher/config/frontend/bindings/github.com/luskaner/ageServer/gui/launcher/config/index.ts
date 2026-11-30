@@ -13,6 +13,7 @@ export type {
     BattleServerManagerForm,
     CertificateForm,
     Document,
+    GameCertificateForm,
     GameClientForm,
     GameForm,
     IsolationForm,

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/luskaner/ageServer/common/game"
+	"github.com/luskaner/ageServer/common/game/cert"
 	"github.com/luskaner/ageServer/launcher-common/launcher"
 	"github.com/luskaner/ageServer/launcher-common/launcher/ops"
 )
@@ -153,12 +154,19 @@ func settingsSections(gameID string, cfg *launcher.Configuration, loaded launche
 	}
 	section(generalTitle, iconGeneral, general)
 
-	section(certificatesTitle, iconCertificates, []setting{
+	certificates := []setting{
 		{"Config.Certificate.CanTrustInPc", "Trust the certificate in the system store",
 			func(c *launcher.Configuration) answer { return trustStore(c.Config.Certificate.CanTrustInPc) }},
-		{"Config.Certificate.CanTrustInGame", "Trust the certificate in the game",
-			func(c *launcher.Configuration) answer { return yesNo(c.Config.Certificate.CanTrustInGame) }},
-	})
+	}
+	// Only a game with its own certificate store has something to trust there;
+	// the value may come from the global document or this game's override.
+	if cert.HasCA(gameID) {
+		certificates = append(certificates, setting{
+			"Config.Certificate.CanTrustInGame", "Trust the certificate in the game",
+			func(c *launcher.Configuration) answer { return yesNo(c.Config.Certificate.CanTrustInGame) },
+		})
+	}
+	section(certificatesTitle, iconCertificates, certificates)
 
 	section(serverTitle, iconServer, []setting{
 		{"Server.Start", "Start a server",

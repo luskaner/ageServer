@@ -14,6 +14,10 @@
   with no edits is a no-op.
 - `Server.Games` is removed when cleared, restoring "serve the launched game".
   Other empty lists are written as `[]`.
+- `common/game.Info.HasCertificateStore` is the capability that decides whether
+  a game document exposes `Client.Path` and `Config.Certificate.CanTrustInGame`.
+  AoE I: DE and AoE IV: AE have none and say "Not applicable" instead; the other
+  games inherit the global value and can override it per document.
 - Validation is Go-only: the window calls `ValidateMain`/`ValidateGame` for live
   feedback and the save methods validate again. Warnings do not block; a TOML
   syntax error prevents opening the editor.

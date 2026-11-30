@@ -9,6 +9,12 @@ SetupCommand = []
 # Note: You may use environment variables.
 RevertCommand = []
 
+# A game with its own certificate store can override the global
+# Config.Certificate.CanTrustInGame setting here. Games without one (AoE I: DE
+# and AoE IV: AE) ignore this table.
+# [Config.Certificate]
+# CanTrustInGame = false
+
 [Client]
 # The path to the game launcher, the type (as seen next) or, if 'auto', then this priority applies:
 # Windows:

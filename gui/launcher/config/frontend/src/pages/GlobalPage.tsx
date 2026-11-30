@@ -106,7 +106,7 @@ export const GlobalPage: React.FC<Props> = ({
         />
         <CheckboxField
           label="Trust the certificate in the game"
-          description="Uses the game's own certificate store when it has one."
+          description="Default for games with their own certificate store; each game document can override it. AoE I: DE and AoE IV: AE have no game certificate store."
           source={source("Config.Certificate.CanTrustInGame")}
           checked={form.certificate.canTrustInGame}
           onChange={(checked) => update((draft) => (draft.certificate.canTrustInGame = checked))}

@@ -332,6 +332,9 @@ func TestResolveLeavesOutWhatTheGameDoesNotRead(t *testing.T) {
 	if !hasRow(age1, "Isolate the profiles") {
 		t.Error("age1 lost its profile isolation")
 	}
+	if hasRow(age1, "Trust the certificate in the game") {
+		t.Error("age1 shows a game certificate trust it does not have")
+	}
 
 	// A "required" manager follows the game: AoE IV needs a standalone battle
 	// server, so the manager runs and the program it runs is worth a row.
@@ -347,12 +350,18 @@ func TestResolveLeavesOutWhatTheGameDoesNotRead(t *testing.T) {
 	if !hasRow(age4, "Manager program") {
 		t.Error("age4 does not say which battle server manager it runs")
 	}
+	if hasRow(age4, "Trust the certificate in the game") {
+		t.Error("age4 shows a game certificate trust it does not have")
+	}
 
 	// AoE II does not need one, so neither the manager nor its program is left
 	// to review. On macOS which build was found only decides that later.
 	age2, err := service.Resolve("age2")
 	if err != nil {
 		t.Fatalf("resolve age2: %v", err)
+	}
+	if !hasRow(age2, "Trust the certificate in the game") {
+		t.Error("age2 lost the game certificate trust it reads")
 	}
 	if runtime.GOOS == "darwin" {
 		if got := rowValue(age2, "Battle server manager"); got != "Only when the game needs it" {

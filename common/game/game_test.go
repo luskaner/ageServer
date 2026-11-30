@@ -41,6 +41,21 @@ func TestCatalogOrder(t *testing.T) {
 	}
 }
 
+func TestCatalogCertificateStores(t *testing.T) {
+	want := map[string]bool{
+		AoE1: false,
+		AoE2: true,
+		AoE3: true,
+		AoE4: false,
+		AoM:  true,
+	}
+	for _, info := range Catalog {
+		if info.HasCertificateStore != want[info.ID] {
+			t.Errorf("game %q HasCertificateStore = %v, want %v", info.ID, info.HasCertificateStore, want[info.ID])
+		}
+	}
+}
+
 func TestInfoFor(t *testing.T) {
 	info, ok := InfoFor(AoE2)
 	if !ok || info.Name != "Age of Empires II: DE" || info.Code != "AoE II: DE" {

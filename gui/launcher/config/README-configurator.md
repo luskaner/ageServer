@@ -3,7 +3,9 @@ ageServer Launcher Configurator
 
 `config` is the graphical editor for the launcher configuration. It edits
 `resources/config.toml` (global settings) and one `resources/config.<game>.toml`
-at a time (commands, game client and isolation).
+at a time (commands, game client, certificates and isolation). Games with a
+certificate store can override the global in-game certificate trust; AoE I: DE
+and AoE IV: AE have none and do not expose that setting.
 
 Start it from this folder. It opens `resources/config.toml` automatically when it
 exists; otherwise use **Open default configuration**, **Browse** or **Create new
