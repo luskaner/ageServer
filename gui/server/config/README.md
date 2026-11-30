@@ -2,7 +2,7 @@
 
 The GUI loads and edits the official `config.toml` contract. It can also create a new configuration from the server template without maintaining a second template copy.
 
-The load screen accepts files dragged from the operating system. Wails supplies the native path to Go, where the file is parsed and validated before it reaches the editor. On startup the app tries the default configuration paths; when none exists it stays on the load screen and does not open the picker automatically.
+The load screen accepts files dragged from the operating system. Wails supplies the native path to Go, where the file is parsed and validated before it reaches the editor. When a file name does not identify a game (for example after renaming a per-game configuration), the editor asks which game it belongs to and keeps the original path. On startup the app tries the default configuration paths; when none exists it stays on the load screen and does not open the picker automatically.
 
 A `config.toml` document holds the global settings, including the global **Listeners**. Each `config.<game>.toml` is a document of its own with a single page: a **Battle servers** section with a **Standalone** card (the servers that document announces) and an **Embedded** card (the battle server that runs inside the age server process). The page notes that the server also uses the battle servers the battle-server-manager finds on the PC. **Replays** configures the uploads of the replays the game records after a match.
 

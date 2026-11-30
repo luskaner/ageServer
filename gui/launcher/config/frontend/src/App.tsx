@@ -159,6 +159,12 @@ function isGameTemplate(path: string): boolean {
   return path.split(/[\\/]/).pop()?.toLowerCase() === 'config.game.toml'
 }
 
+function isIdentifiedConfigPath(path: string, games: Info[]): boolean {
+  const base = path.split(/[\\/]/).pop()?.toLowerCase() ?? ''
+  if (base === 'config.toml' || base === 'config.game.toml') return true
+  return games.some((entry) => base === `config.${entry.id}.toml`)
+}
+
 export default function App() {
   const [games, setGames] = useState<Info[]>([])
   const [document, setDocument] = useState<Document | null>(null)
@@ -171,6 +177,7 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [gameTemplate, setGameTemplate] = useState<string | null>(null)
+  const [pendingGamePath, setPendingGamePath] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [pending, setPending] = useState<{ run: () => void } | null>(null)
   const [closePrompt, setClosePrompt] = useState(false)
@@ -297,8 +304,25 @@ export default function App() {
       setGameTemplate(path)
       return
     }
+    if (!isIdentifiedConfigPath(path, games)) {
+      setError(null)
+      setPendingGamePath(path)
+      return
+    }
     try {
       await loadDocument(await ConfigService.OpenPath(path))
+    } catch (failure) {
+      setError(failureText(failure))
+      setDocument(null)
+    }
+  }
+
+  const openAsGame = async (gameID: string) => {
+    if (!pendingGamePath) return
+    const path = pendingGamePath
+    setPendingGamePath(null)
+    try {
+      await loadDocument(await ConfigService.OpenPathAsGame(path, gameID))
     } catch (failure) {
       setError(failureText(failure))
       setDocument(null)
@@ -376,6 +400,44 @@ export default function App() {
     </Modal>
   )
 
+  const gameSelectionDialog = (
+    <Modal
+      opened={pendingGamePath !== null}
+      onClose={() => setPendingGamePath(null)}
+      title="Choose the game for this configuration"
+      centered
+      size="sm"
+      classNames={DIALOG_CLASS_NAMES}
+      overlayProps={DIALOG_OVERLAY_PROPS}
+    >
+      <Stack gap="md">
+        <Text size="sm">
+          The file name{' '}
+          <Code style={{ whiteSpace: "nowrap" }}>
+            {pendingGamePath?.split(/[\\/]/).pop() ?? ''}
+          </Code>{' '}
+          does not identify a game. Choose the game this configuration belongs to; the file will
+          keep its current name and path.
+        </Text>
+        <Stack gap={4}>
+          {games.map((entry) => (
+            <Button
+              key={entry.id}
+              size="sm"
+              variant="default"
+              fullWidth
+              justify="flex-start"
+              leftSection={<IconDeviceGamepad2 size={16} />}
+              onClick={() => void openAsGame(entry.id)}
+            >
+              {entry.name}
+            </Button>
+          ))}
+        </Stack>
+      </Stack>
+    </Modal>
+  )
+
   const reload = () => {
     if (!document) return
     guard(() => {
@@ -385,6 +447,8 @@ export default function App() {
             await loadDocument(await ConfigService.CreateMain())
           } else if (document.kind === 'game' && document.new) {
             await loadDocument(await ConfigService.CreateGame(document.game))
+          } else if (document.kind === 'game') {
+            await loadDocument(await ConfigService.OpenPathAsGame(document.path, document.game))
           } else {
             await loadDocument(await ConfigService.OpenPath(document.path))
           }
@@ -490,7 +554,7 @@ export default function App() {
                   Load launcher configuration
                 </Title>
                 <Text size="sm" c="dimmed" ta="center">
-                  Select the launcher's <Code>config.toml</Code> file to see and edit
+                  Select a launcher or per-game configuration file to see and edit
                 </Text>
               </Stack>
 
@@ -505,7 +569,7 @@ export default function App() {
               >
                 <Stack align="center" gap="sm">
                   <IconFileUpload size={34} stroke={1.4} className="dropzone-icon" />
-                  <Text fw={600}>Drag your config.toml file here</Text>
+                  <Text fw={600}>Drag your configuration file here</Text>
                   <Text size="sm" c="dimmed">
                     or browse your files to select it
                   </Text>
@@ -552,6 +616,7 @@ export default function App() {
           </Center>
         </ScrollArea>
         {gameTemplateDialog}
+        {gameSelectionDialog}
       </>
     )
   }
@@ -808,6 +873,7 @@ export default function App() {
       </AppShell>
 
       {gameTemplateDialog}
+      {gameSelectionDialog}
 
       <Modal
         opened={pending !== null}

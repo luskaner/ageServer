@@ -89,7 +89,17 @@ export function OpenPath(path: string): $CancellablePromise<$models.Document | n
 }
 
 /**
- * SaveGame validates and saves a per-game document.
+ * OpenPathAsGame loads a per-game document whose file name does not identify
+ * its game. The window asks the user to choose the game after a drop or picker,
+ * so the document can keep the name it has on disk.
+ */
+export function OpenPathAsGame(path: string, gameID: string): $CancellablePromise<$models.Document | null> {
+    return $Call.ByID(2576260106, path, gameID);
+}
+
+/**
+ * SaveGame validates and saves a per-game document. The game is explicit, so
+ * the destination keeps any name the user chose for it.
  */
 export function SaveGame(path: string, gameID: string, form: $models.GameForm, initial: $models.GameForm, overwrite: boolean): $CancellablePromise<$models.Document | null> {
     return $Call.ByID(3667141828, path, gameID, form, initial, overwrite);

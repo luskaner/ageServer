@@ -34,7 +34,8 @@ export interface Document {
     "mainPath": string;
 
     /**
-     * Kind is "main" for config.toml and "game" for a per-game document.
+     * Kind is "main" for config.toml and "game" for a per-game document. A
+     * renamed per-game file keeps its game once the user has chosen it on load.
      */
     "kind": string;
 

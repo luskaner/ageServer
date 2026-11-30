@@ -101,9 +101,27 @@ func (s *ConfigService) OpenPath(path string) (*Document, error) {
 		if _, ok := game.InfoFor(gameID); !ok {
 			return nil, fmt.Errorf("%s is not a supported game configuration", filepath.Base(path))
 		}
-		return s.readDocument(filepath.Join(filepath.Dir(path), "config.toml"), path, launcher.DocumentKindGame, gameID, false)
+		return s.readGamePath(path, gameID)
 	}
 	return nil, fmt.Errorf("%s is not a launcher configuration file", filepath.Base(path))
+}
+
+// OpenPathAsGame loads a per-game document whose file name does not identify
+// its game. The window asks the user to choose the game after a drop or picker,
+// so the document can keep the name it has on disk.
+func (s *ConfigService) OpenPathAsGame(path string, gameID string) (*Document, error) {
+	if path == "" {
+		return nil, errors.New("configuration path is empty")
+	}
+	if _, ok := game.InfoFor(gameID); !ok {
+		return nil, fmt.Errorf("unsupported game %q", gameID)
+	}
+	return s.readGamePath(path, gameID)
+}
+
+// readGamePath reads path as one game's document, whatever its file is called.
+func (s *ConfigService) readGamePath(path string, gameID string) (*Document, error) {
+	return s.readDocument(filepath.Join(filepath.Dir(path), "config.toml"), path, launcher.DocumentKindGame, gameID, false)
 }
 
 // OpenGameTemplate loads the shared config.game.toml for a game chosen by the
@@ -221,13 +239,11 @@ func (s *ConfigService) SaveMain(path string, form MainForm, initial MainForm, o
 	return s.OpenPath(path)
 }
 
-// SaveGame validates and saves a per-game document.
+// SaveGame validates and saves a per-game document. The game is explicit, so
+// the destination keeps any name the user chose for it.
 func (s *ConfigService) SaveGame(path string, gameID string, form GameForm, initial GameForm, overwrite bool) (*Document, error) {
 	if _, ok := game.InfoFor(gameID); !ok {
 		return nil, fmt.Errorf("unsupported game %q", gameID)
-	}
-	if strings.ToLower(filepath.Base(path)) != strings.ToLower(launcher.GameDocumentName(gameID)) {
-		return nil, fmt.Errorf("the configuration for %s must be named %s", gameID, launcher.GameDocumentName(gameID))
 	}
 	mainPath := filepath.Join(filepath.Dir(path), "config.toml")
 	values, err := mergeGame(mainPath, form)
@@ -242,7 +258,7 @@ func (s *ConfigService) SaveGame(path string, gameID string, form GameForm, init
 	if err := launcher.SaveDocument(path, values, before, launcher.DocumentKindGame, gameID, overwrite); err != nil {
 		return nil, err
 	}
-	return s.OpenPath(path)
+	return s.readGamePath(path, gameID)
 }
 
 // ValidateMain is the live validation of the global form.

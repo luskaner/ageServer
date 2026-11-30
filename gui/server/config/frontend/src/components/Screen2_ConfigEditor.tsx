@@ -481,11 +481,35 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
     // before it exists.
     const knownDestination = isNew ? fileName : '';
     const needsDestination = isNew && !knownDestination;
+    const gameDocument = isGameDocument ? documentGame : undefined;
+    // The game is passed explicitly, so a document keeps its game when neither
+    // its current file nor a new destination follows the config.<game>.toml
+    // convention.
+    const createAt = (destination: string, overwrite: boolean) => {
+        const configuration = toServiceConfiguration(form.values);
+        return gameDocument
+            ? ConfigService.SaveGameConfigurationAs('', destination, gameDocument, configuration, overwrite)
+            : ConfigService.CreateConfigFile(destination, configuration, overwrite);
+    };
+    const saveAsAt = (destination: string, overwrite: boolean) => {
+        const configuration = toServiceConfiguration(form.values);
+        return gameDocument
+            ? ConfigService.SaveGameConfigurationAs(fileName, destination, gameDocument, configuration, overwrite)
+            : ConfigService.SaveConfigurationAs(fileName, destination, configuration, overwrite);
+    };
     const handleSave = async () => {
         if (hasErrors) return;
         try {
             if (!isNew) {
-                await ConfigService.SaveConfiguration(fileName, toServiceConfiguration(form.values));
+                if (gameDocument) {
+                    await ConfigService.SaveGameConfiguration(
+                        fileName,
+                        gameDocument,
+                        toServiceConfiguration(form.values),
+                    );
+                } else {
+                    await ConfigService.SaveConfiguration(fileName, toServiceConfiguration(form.values));
+                }
                 showSuccessToast('Configuration saved successfully.');
                 return;
             }
@@ -494,11 +518,7 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                 (await ConfigService.SelectConfigSaveAsDestination(suggestedName || 'config.toml'));
             if (!destination) return;
             try {
-                const created = await ConfigService.CreateConfigFile(
-                    destination,
-                    toServiceConfiguration(form.values),
-                    false,
-                );
+                const created = await createAt(destination, false);
                 if (!created) throw new Error('The created configuration was not returned.');
                 onSaved(created);
                 showSuccessToast('Configuration created successfully.');
@@ -506,11 +526,7 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                 if (!errorMessage(error).includes('confirmation required')) throw error;
                 // Declining the overwrite is a decision, not a failure.
                 if (!(await askConfirmation('The selected file already exists. Overwrite it?'))) return;
-                const created = await ConfigService.CreateConfigFile(
-                    destination,
-                    toServiceConfiguration(form.values),
-                    true,
-                );
+                const created = await createAt(destination, true);
                 if (!created) throw new Error('The overwritten configuration was not returned.');
                 onSaved(created);
                 showSuccessToast('Configuration overwritten successfully.');
@@ -525,12 +541,7 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
             const destination = await ConfigService.SelectConfigSaveAsDestination(fileName);
             if (!destination) return;
             try {
-                const saved = await ConfigService.SaveConfigurationAs(
-                    fileName,
-                    destination,
-                    toServiceConfiguration(form.values),
-                    false,
-                );
+                const saved = await saveAsAt(destination, false);
                 if (!saved) throw new Error('The saved configuration was not returned.');
                 onSaved(saved);
                 showSuccessToast('Configuration saved successfully to the new location.');
@@ -538,12 +549,7 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                 if (!errorMessage(error).includes('confirmation required')) throw error;
                 // Declining the overwrite is a decision, not a failure.
                 if (!(await askConfirmation('The selected file already exists. Overwrite it?'))) return;
-                const saved = await ConfigService.SaveConfigurationAs(
-                    fileName,
-                    destination,
-                    toServiceConfiguration(form.values),
-                    true,
-                );
+                const saved = await saveAsAt(destination, true);
                 if (!saved) throw new Error('The overwritten configuration was not returned.');
                 onSaved(saved);
                 showSuccessToast('Configuration overwritten successfully.');

@@ -175,6 +175,45 @@ func TestSaveGameValidatesAgainstMainServerGames(t *testing.T) {
 	}
 }
 
+func TestOpenPathAsGameAcceptsRenamedFile(t *testing.T) {
+	directory := t.TempDir()
+	mainPath := filepath.Join(directory, "config.toml")
+	testFile(t, mainPath, "[Server]\nStart = 'auto'\n")
+	path := filepath.Join(directory, "my-age2.toml")
+	testFile(t, path, "[Client]\nExecutable = 'steam'\nExecutableArgs = ['-old']\nPath = 'auto'\n[Client.Isolation]\nMetadata = 'required'\nProfiles = 'required'\nPath = 'auto'\n")
+	service := &ConfigService{}
+	if _, err := service.OpenPath(path); err == nil {
+		t.Fatal("OpenPath() accepted a file name that does not identify its game")
+	}
+	document, err := service.OpenPathAsGame(path, "age2")
+	if err != nil {
+		t.Fatalf("OpenPathAsGame() error = %v", err)
+	}
+	if document.Kind != "game" || document.Game != "age2" || document.Path != path {
+		t.Fatalf("unexpected renamed document: %+v", document)
+	}
+	if document.GameForm == nil {
+		t.Fatal("OpenPathAsGame() did not return a game form")
+	}
+	initial := *document.GameForm
+	form := initial
+	form.Client.ExecutableArgs = []string{"-renamed"}
+	saved, err := service.SaveGame(path, "age2", form, initial, true)
+	if err != nil {
+		t.Fatalf("SaveGame() error = %v", err)
+	}
+	if saved.Path != path || saved.Kind != "game" || saved.Game != "age2" {
+		t.Fatalf("SaveGame() changed the renamed document: %+v", saved)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "-renamed") {
+		t.Fatalf("the renamed document was not saved:\n%s", content)
+	}
+}
+
 func TestOpenPathRejectsInvalidTOML(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	testFile(t, path, "[Server\nStart = 'auto'\n")

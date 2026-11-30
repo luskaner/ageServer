@@ -38,7 +38,7 @@ export const Screen1_FileLoad: React.FC<Screen1Props> = ({
                         Load configuration file
                     </Title>
                     <Text size="sm" c="dimmed" ta="center">
-                        Select the server's <Code>config.toml</Code> file to see and edit
+                        Select the server's <Code>config.toml</Code> or a per-game configuration file
                     </Text>
                 </Stack>
 
@@ -53,7 +53,7 @@ export const Screen1_FileLoad: React.FC<Screen1Props> = ({
                 >
                     <Stack align="center" gap="sm">
                         <IconFileUpload size={34} stroke={1.4} className="dropzone-icon" />
-                        <Text fw={600}>Drag your config.toml file here</Text>
+                        <Text fw={600}>Drag your configuration file here</Text>
                         <Text size="sm" c="dimmed">
                             or browse your files to select it
                         </Text>

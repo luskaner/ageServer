@@ -85,6 +85,17 @@ func (s *ConfigService) OpenConfigFile() (*ConfigFile, error) {
 // explicitly wants a configuration. Closing the picker is a normal answer: the
 // load screen stays as it is.
 func (s *ConfigService) SelectConfigFile() (*ConfigFile, error) {
+	path, err := s.SelectConfigFilePath()
+	if err != nil || path == "" {
+		return nil, err
+	}
+	return s.readConfigFile(path)
+}
+
+// SelectConfigFilePath opens the native picker and returns the chosen path. The
+// window needs the path before loading it, because a file whose name does not
+// identify a game must ask the user which game it belongs to.
+func (s *ConfigService) SelectConfigFilePath() (string, error) {
 	path, err := application.Get().Dialog.OpenFile().
 		SetTitle("Select configuration file").
 		CanChooseFiles(true).
@@ -92,12 +103,9 @@ func (s *ConfigService) SelectConfigFile() (*ConfigFile, error) {
 		AddFilter("TOML files", "*.toml").
 		PromptForSingleSelection()
 	if err != nil {
-		return nil, fmt.Errorf("open configuration picker: %w", err)
+		return "", fmt.Errorf("open configuration picker: %w", err)
 	}
-	if path == "" {
-		return nil, nil
-	}
-	return s.readConfigFile(path)
+	return path, nil
 }
 
 // OpenConfigFileAtPath loads a configuration dropped onto the application window.
@@ -106,6 +114,19 @@ func (s *ConfigService) OpenConfigFileAtPath(path string) (*ConfigFile, error) {
 		return nil, errors.New("dropped configuration path is empty")
 	}
 	return s.readConfigFile(path)
+}
+
+// OpenConfigFileAsGame loads a configuration whose file name does not identify
+// its game. The window asks for the game first, then the file keeps the name it
+// has on disk.
+func (s *ConfigService) OpenConfigFileAsGame(path string, gameID string) (*ConfigFile, error) {
+	if path == "" {
+		return nil, errors.New("configuration path is empty")
+	}
+	if !slices.Contains(supportedGameIDs(), gameID) {
+		return nil, fmt.Errorf("unknown game %q", gameID)
+	}
+	return s.readGameConfigFile(path, gameID)
 }
 
 // OpenTemplate loads the official server template as a new, unsaved document.
@@ -297,22 +318,14 @@ func (s *ConfigService) CreateConfigFile(path string, configuration Configuratio
 	if err := writeDocument(path, updated, overwrite); err != nil {
 		return nil, err
 	}
-	return s.readConfigFile(path)
+	return s.readMainConfigFile(path)
 }
 
 // SaveConfiguration validates and saves the loaded document. It writes exactly
 // one file: the per-game document the path names, or the global configuration.
 func (s *ConfigService) SaveConfiguration(path string, configuration Configuration) error {
 	if gameID, isGame := documentGameID(path); isGame {
-		existing, err := os.ReadFile(path)
-		if err != nil {
-			return fmt.Errorf("read configuration file %q: %w", path, err)
-		}
-		document, err := gameDocumentContent(path, gameID, existing, &configuration)
-		if err != nil {
-			return fmt.Errorf("edit configuration file %q: %w", path, err)
-		}
-		return writeConfigFile(path, document)
+		return s.saveGameConfiguration(path, gameID, configuration)
 	}
 	content, err := os.ReadFile(path)
 	if err != nil {
@@ -327,6 +340,55 @@ func (s *ConfigService) SaveConfiguration(path string, configuration Configurati
 		return fmt.Errorf("edit configuration file %q: %w", path, err)
 	}
 	return writeConfigFile(path, updated)
+}
+
+// SaveGameConfiguration validates and saves one game's loaded document. The
+// game is explicit because the file name may no longer identify it.
+func (s *ConfigService) SaveGameConfiguration(path string, gameID string, configuration Configuration) error {
+	if !slices.Contains(supportedGameIDs(), gameID) {
+		return fmt.Errorf("unknown game %q", gameID)
+	}
+	return s.saveGameConfiguration(path, gameID, configuration)
+}
+
+func (s *ConfigService) saveGameConfiguration(path string, gameID string, configuration Configuration) error {
+	existing, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read configuration file %q: %w", path, err)
+	}
+	document, err := gameDocumentContent(path, gameID, existing, &configuration)
+	if err != nil {
+		return fmt.Errorf("edit configuration file %q: %w", path, err)
+	}
+	return writeConfigFile(path, document)
+}
+
+// SaveGameConfigurationAs writes an edited game document to a new path. An
+// empty source starts a new document; otherwise its comments are preserved. The
+// game is explicit, so neither file name has to follow the conventional names.
+func (s *ConfigService) SaveGameConfigurationAs(sourcePath string, destination string, gameID string, configuration Configuration, overwrite bool) (*ConfigFile, error) {
+	if destination == "" {
+		return nil, errors.New("configuration destination is required")
+	}
+	if !slices.Contains(supportedGameIDs(), gameID) {
+		return nil, fmt.Errorf("unknown game %q", gameID)
+	}
+	var base []byte
+	if sourcePath != "" {
+		content, err := os.ReadFile(sourcePath)
+		if err != nil {
+			return nil, fmt.Errorf("read configuration file %q: %w", sourcePath, err)
+		}
+		base = content
+	}
+	document, err := gameDocumentContent(destination, gameID, base, &configuration)
+	if err != nil {
+		return nil, fmt.Errorf("edit configuration file %q: %w", sourcePath, err)
+	}
+	if err := writeDocument(destination, document, overwrite); err != nil {
+		return nil, err
+	}
+	return s.readGameConfigFile(destination, gameID)
 }
 
 // SaveConfigurationAs validates and saves an edited document to a new path.
@@ -371,7 +433,7 @@ func (s *ConfigService) SaveConfigurationAs(sourcePath string, destination strin
 	if err := writeDocument(destination, updated, overwrite); err != nil {
 		return nil, err
 	}
-	return s.readConfigFile(destination)
+	return s.readMainConfigFile(destination)
 }
 
 // gameDocumentContent validates the per-game part of the model and builds the
@@ -731,16 +793,25 @@ func tomlArray(values []string) string {
 	return "[" + strings.Join(quoted, ", ") + "]"
 }
 
-// readConfigFile reads, parses and validates one document from disk. The file
-// name decides what it is: config.<game>.toml is a per-game document, anything
-// else is the global configuration.
+// readConfigFile reads, parses and validates one document from disk. Only
+// config.toml is loaded as the global configuration; a per-game file with a
+// conventional name is read as that game. Any other name needs a game first.
 func (s *ConfigService) readConfigFile(path string) (*ConfigFile, error) {
+	if !strings.EqualFold(filepath.Base(path), configFileName) {
+		if gameID, isGame := documentGameID(path); isGame {
+			return s.readGameConfigFile(path, gameID)
+		}
+		return nil, fmt.Errorf("configuration file %q does not identify a game; choose the game it belongs to", filepath.Base(path))
+	}
+	return s.readMainConfigFile(path)
+}
+
+// readMainConfigFile reads a global document whatever its file is called. It is
+// used for the result of a save-as, whose destination name the user chose.
+func (s *ConfigService) readMainConfigFile(path string) (*ConfigFile, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read configuration file %q: %w", path, err)
-	}
-	if gameID, isGame := documentGameID(path); isGame {
-		return readGameDocument(path, content, gameID)
 	}
 	config, err := parseConfiguration(content)
 	if err != nil {
@@ -772,7 +843,18 @@ func (s *ConfigService) readConfigFile(path string) (*ConfigFile, error) {
 	}, nil
 }
 
-// readGameDocument reads one config.<game>.toml. Its battle servers and embedded
+// readGameConfigFile reads a game document by path and known game. The name is
+// only a hint used to detect conventional files; an opened document can keep
+// any name once the user has chosen its game.
+func (s *ConfigService) readGameConfigFile(path string, gameID string) (*ConfigFile, error) {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read configuration file %q: %w", path, err)
+	}
+	return readGameDocument(path, content, gameID)
+}
+
+// readGameDocument reads one per-game document. Its battle servers and embedded
 // battle server start from the server defaults, then inherit field by field from
 // the config.toml next to it and finally take the keys the file assigns.
 func readGameDocument(path string, content []byte, gameID string) (*ConfigFile, error) {

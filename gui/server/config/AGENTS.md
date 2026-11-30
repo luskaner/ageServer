@@ -9,10 +9,11 @@ with the same defaults, that `server/internal/config.go` and
 ## One document per load
 
 `ConfigFile.Kind` says what the loaded file is: `main` for `config.toml`, `game`
-for `config.<game>.toml` (`ConfigFile.Game` names the game, and the file name —
-`documentGameID` — is what decides it when a file is opened or created). Saving
-writes that one document and nothing else, so the editor never holds two files
-at once:
+for `config.<game>.toml` (`ConfigFile.Game` names the game). The file name is a
+hint, not a requirement: when it does not identify a game, the load screen asks
+the user which game it belongs to and `OpenConfigFileAsGame` loads it under its
+current name. Saving writes that one document and nothing else, so the editor
+never holds two files at once:
 
 - a `main` document edits only the global settings and `[Hosts]`; it has no
   game page, because every game is a document of its own. The per-game files
@@ -27,8 +28,11 @@ at once:
   (`inheritedEmbedded`), which it never writes. `validateGameDocument` keeps
   only the `Games.*` issues;
 - a new document comes from `OpenTemplate` (main) or `OpenGameTemplate`/
-  `OpenGameDocument` (game, `New` with the proposed `SuggestedName`), and
-  `CreateConfigFile`/`SaveConfigurationAs` write it where its name says.
+  `OpenGameDocument` (game, `New` with the proposed `SuggestedName`).
+  `CreateConfigFile`/`SaveConfigurationAs` write the main document, while
+  `SaveGameConfiguration`/`SaveGameConfigurationAs` write a game document with
+  its game passed explicitly. A renamed game document therefore keeps its game
+  both when saving in place and when using save-as.
 
 
 ## Configuration contract

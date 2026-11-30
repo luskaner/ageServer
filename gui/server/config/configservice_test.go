@@ -156,6 +156,84 @@ func TestReadConfigFileAcceptsInvalidKnownValues(t *testing.T) {
 	}
 }
 
+func TestOpenConfigFileAsGameKeepsRenamedDocument(t *testing.T) {
+	directory := t.TempDir()
+	mainPath := filepath.Join(directory, "config.toml")
+	renamedPath := filepath.Join(directory, "my-age2.toml")
+	if err := os.WriteFile(mainPath, []byte("Authentication = 'disabled'\n\n[Games]\nEnabled = ['age2']\n"), 0600); err != nil {
+		t.Fatalf("create main configuration: %v", err)
+	}
+	gameContent := []byte("[Game]\n\n[[Game.BattleServers]]\nRegion = 'lan'\nIPv4 = 'auto'\nBsPort = 30003\nWebSocketPort = 30004\nOutOfBandPort = 30005\n")
+	if err := os.WriteFile(renamedPath, gameContent, 0600); err != nil {
+		t.Fatalf("create renamed game configuration: %v", err)
+	}
+	service := &ConfigService{}
+	if _, err := service.readConfigFile(renamedPath); err == nil {
+		t.Fatal("readConfigFile accepted a file name that does not identify its game")
+	}
+	document, err := service.OpenConfigFileAsGame(renamedPath, "age2")
+	if err != nil {
+		t.Fatalf("OpenConfigFileAsGame returned an error: %v", err)
+	}
+	if document.Kind != documentGame || document.Game != "age2" || document.Path != renamedPath {
+		t.Fatalf("unexpected renamed document: %+v", document)
+	}
+	if document.SuggestedName != "config.age2.toml" {
+		t.Fatalf("unexpected suggested name: %q", document.SuggestedName)
+	}
+
+	configuration := *document.Config
+	configuration.Games.Age2.BattleServers = append(configuration.Games.Age2.BattleServers, BattleServerConfig{
+		Region: "extra", IPv4: "auto", BsPort: 30103, WebSocketPort: 30104, OutOfBandPort: 30105,
+	})
+	if err := service.SaveGameConfiguration(renamedPath, "age2", configuration); err != nil {
+		t.Fatalf("SaveGameConfiguration returned an error: %v", err)
+	}
+	saved, err := os.ReadFile(renamedPath)
+	if err != nil {
+		t.Fatalf("read renamed configuration: %v", err)
+	}
+	if !strings.Contains(string(saved), "Region = 'extra'") || !strings.HasPrefix(string(saved), "[Game]") {
+		t.Fatalf("the renamed document was not saved as a game document:\n%s", saved)
+	}
+
+	copyPath := filepath.Join(directory, "copy.toml")
+	copied, err := service.SaveGameConfigurationAs(renamedPath, copyPath, "age2", configuration, false)
+	if err != nil {
+		t.Fatalf("SaveGameConfigurationAs returned an error: %v", err)
+	}
+	if copied.Kind != documentGame || copied.Game != "age2" || copied.Path != copyPath {
+		t.Fatalf("unexpected copied document: %+v", copied)
+	}
+}
+
+func TestSaveGameConfigurationAsStartsRenamedDocument(t *testing.T) {
+	directory := t.TempDir()
+	mainPath := filepath.Join(directory, "config.toml")
+	if err := os.WriteFile(mainPath, []byte("Authentication = 'disabled'\n\n[Games]\nEnabled = ['age2']\n"), 0600); err != nil {
+		t.Fatalf("create main configuration: %v", err)
+	}
+	configuration, err := newGameDocumentConfiguration("age2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination := filepath.Join(directory, "custom-name.toml")
+	document, err := (&ConfigService{}).SaveGameConfigurationAs("", destination, "age2", *configuration, false)
+	if err != nil {
+		t.Fatalf("SaveGameConfigurationAs returned an error: %v", err)
+	}
+	if document.Kind != documentGame || document.Game != "age2" || document.Path != destination {
+		t.Fatalf("unexpected new game document: %+v", document)
+	}
+	content, err := os.ReadFile(destination)
+	if err != nil {
+		t.Fatalf("read new game configuration: %v", err)
+	}
+	if !strings.Contains(string(content), "[Game]") {
+		t.Fatalf("the new document was not written as a game document:\n%s", content)
+	}
+}
+
 func TestReadConfigFileRejectsUnrelatedTOML(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	if err := os.WriteFile(path, []byte("[other]\nValue = true\n"), 0600); err != nil {
@@ -918,7 +996,7 @@ func TestSaveConfigurationReportsMissingPath(t *testing.T) {
 
 func TestSaveConfigurationAsPreservesSourceAndRequiresOverwriteConfirmation(t *testing.T) {
 	directory := t.TempDir()
-	sourcePath := filepath.Join(directory, "source.toml")
+	sourcePath := filepath.Join(directory, "config.toml")
 	destinationPath := filepath.Join(directory, "destination.toml")
 	original := []byte(`# Preserve this comment.
 	Log = false
@@ -1533,7 +1611,7 @@ MulticastGroup = '239.31.97.8'
 // per-game files are not copied along with it.
 func TestSaveConfigurationAsWritesOnlyTheDestination(t *testing.T) {
 	directory := t.TempDir()
-	sourcePath := filepath.Join(directory, "source.toml")
+	sourcePath := filepath.Join(directory, "config.toml")
 	destinationPath := filepath.Join(directory, "destination.toml")
 	mainContent := []byte(`Authentication = 'disabled'
 

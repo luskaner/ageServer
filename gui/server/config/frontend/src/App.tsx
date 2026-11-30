@@ -3,13 +3,24 @@ import { Events } from '@wailsio/runtime';
 import { ConfigFile, ConfigService, Configuration } from '../bindings/changeme';
 import {
     AppConfig,
+    AVAILABLE_GAMES,
     BattleServerConfig,
     EmbeddedBattleServerConfig,
     EmbeddedBattleServerDefaults,
     errorMessage,
 } from './types';
+import { GameDocumentDialog } from './components/GameDocumentDialog';
 import { Screen1_FileLoad } from './components/Screen1_FileLoad';
 import { Screen2_ConfigEditor } from './components/Screen2_ConfigEditor';
+
+// A file name identifies a document only while it is config.toml or a
+// conventional config.<game>.toml. Anything else is loaded after the user
+// chooses its game.
+function isIdentifiedConfigPath(path: string): boolean {
+    const name = path.split(/[\\/]/).pop()?.toLowerCase() ?? '';
+    if (name === 'config.toml') return true;
+    return AVAILABLE_GAMES.some((game) => name === `config.${game.id}.toml`);
+}
 
 /**
  * The embedded battle server as the engine should hold it. The document may
@@ -96,6 +107,7 @@ function toEditorSize(size: string): string {
 
 export function App() {
     const [loadedFile, setLoadedFile] = useState<ConfigFile | null>(null);
+    const [pendingGamePath, setPendingGamePath] = useState<string | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     // The editor keeps its form state from the moment it mounts, so loading a
     // different document while it is open has to remount it: the key changes on
@@ -137,9 +149,32 @@ export function App() {
             .catch((error: unknown) => setErrorMsg(errorMessage(error)));
     };
 
+    const openConfigPath = (path: string) => {
+        setErrorMsg(null);
+        if (!isIdentifiedConfigPath(path)) {
+            setPendingGamePath(path);
+            return;
+        }
+        ConfigService.OpenConfigFileAtPath(path)
+            .then(showLoadedFile)
+            .catch((error: unknown) => setErrorMsg(errorMessage(error)));
+    };
+
     const selectConfigFile = () => {
         setErrorMsg(null);
-        ConfigService.SelectConfigFile()
+        ConfigService.SelectConfigFilePath()
+            .then((path) => {
+                if (path) openConfigPath(path);
+            })
+            .catch((error: unknown) => setErrorMsg(errorMessage(error)));
+    };
+
+    const openAsGame = (gameId: string) => {
+        if (!pendingGamePath) return;
+        const path = pendingGamePath;
+        setPendingGamePath(null);
+        setErrorMsg(null);
+        ConfigService.OpenConfigFileAsGame(path, gameId)
             .then(showLoadedFile)
             .catch((error: unknown) => setErrorMsg(errorMessage(error)));
     };
@@ -176,35 +211,42 @@ export function App() {
                 setErrorMsg('No file path was received from the dropped item.');
                 return;
             }
-            setErrorMsg(null);
-            ConfigService.OpenConfigFileAtPath(droppedPath)
-                .then(showLoadedFile)
-                .catch((error: unknown) => setErrorMsg(errorMessage(error)));
+            openConfigPath(droppedPath);
         });
     }, []);
 
-    return loadedFile ? (
-        <Screen2_ConfigEditor
-            key={loadKey}
-            initialConfig={toEditorConfig(loadedFile.config!)}
-            backendValidationErrors={loadedFile.validationErrors ?? []}
-            embeddedDefaults={embeddedDefaults}
-            fileName={loadedFile.path}
-            isNew={loadedFile.new ?? !loadedFile.path}
-            documentKind={loadedFile.kind === 'game' ? 'game' : 'main'}
-            documentGame={loadedFile.game || undefined}
-            suggestedName={loadedFile.suggestedName || undefined}
-            onSaved={showLoadedFile}
-            onBack={() => setLoadedFile(null)}
-        />
-    ) : (
-        <Screen1_FileLoad
-            onSelectConfig={selectConfigFile}
-            onCreateConfig={createConfigFile}
-            onCreateGameConfig={createGameConfigFile}
-            errorMsg={errorMsg || undefined}
-            validationErrors={[]}
-        />
+    return (
+        <>
+            {loadedFile ? (
+                <Screen2_ConfigEditor
+                    key={loadKey}
+                    initialConfig={toEditorConfig(loadedFile.config!)}
+                    backendValidationErrors={loadedFile.validationErrors ?? []}
+                    embeddedDefaults={embeddedDefaults}
+                    fileName={loadedFile.path}
+                    isNew={loadedFile.new ?? !loadedFile.path}
+                    documentKind={loadedFile.kind === 'game' ? 'game' : 'main'}
+                    documentGame={loadedFile.game || undefined}
+                    suggestedName={loadedFile.suggestedName || undefined}
+                    onSaved={showLoadedFile}
+                    onBack={() => setLoadedFile(null)}
+                />
+            ) : (
+                <Screen1_FileLoad
+                    onSelectConfig={selectConfigFile}
+                    onCreateConfig={createConfigFile}
+                    onCreateGameConfig={createGameConfigFile}
+                    errorMsg={errorMsg || undefined}
+                    validationErrors={[]}
+                />
+            )}
+            <GameDocumentDialog
+                opened={pendingGamePath !== null}
+                path={pendingGamePath ?? ''}
+                onSelect={openAsGame}
+                onClose={() => setPendingGamePath(null)}
+            />
+        </>
     );
 }
 

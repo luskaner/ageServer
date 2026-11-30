@@ -6,6 +6,11 @@
 - The loader is `launcher.ReadDocument`, not `launcher.LoadConfig`: it applies
   defaults, the main file and the game file, and reads no environment variables
   or flags. A transient shell variable must never become permanent configuration.
+- File names are only hints. The conventional `config.<game>.toml` opens
+  directly; any other name opens a game picker, and `OpenPathAsGame` loads the
+  file as the selected game. The document keeps its path, and `SaveGame` carries
+  the game explicitly instead of requiring the conventional name. The same
+  applies to save-as: a renamed game document stays a game document.
 - A new document starts from `resources/config.toml` or
   `resources/config.game.toml`, so its comments survive the first save.
 - Saving compares the submitted form with the initial one and writes only changed

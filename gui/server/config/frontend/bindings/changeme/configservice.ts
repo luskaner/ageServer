@@ -55,6 +55,15 @@ export function OpenConfigFile(): $CancellablePromise<$models.ConfigFile | null>
 }
 
 /**
+ * OpenConfigFileAsGame loads a configuration whose file name does not identify
+ * its game. The window asks for the game first, then the file keeps the name it
+ * has on disk.
+ */
+export function OpenConfigFileAsGame(path: string, gameID: string): $CancellablePromise<$models.ConfigFile | null> {
+    return $Call.ByID(2826206717, path, gameID);
+}
+
+/**
  * OpenConfigFileAtPath loads a configuration dropped onto the application window.
  */
 export function OpenConfigFileAtPath(path: string): $CancellablePromise<$models.ConfigFile | null> {
@@ -104,6 +113,23 @@ export function SaveConfigurationAs(sourcePath: string, destination: string, con
 }
 
 /**
+ * SaveGameConfiguration validates and saves one game's loaded document. The
+ * game is explicit because the file name may no longer identify it.
+ */
+export function SaveGameConfiguration(path: string, gameID: string, configuration: $models.Configuration): $CancellablePromise<void> {
+    return $Call.ByID(1377666126, path, gameID, configuration);
+}
+
+/**
+ * SaveGameConfigurationAs writes an edited game document to a new path. An
+ * empty source starts a new document; otherwise its comments are preserved. The
+ * game is explicit, so neither file name has to follow the conventional names.
+ */
+export function SaveGameConfigurationAs(sourcePath: string, destination: string, gameID: string, configuration: $models.Configuration, overwrite: boolean): $CancellablePromise<$models.ConfigFile | null> {
+    return $Call.ByID(1378406314, sourcePath, destination, gameID, configuration, overwrite);
+}
+
+/**
  * SelectConfigDestination opens the native dialog used for a new configuration.
  */
 export function SelectConfigDestination(): $CancellablePromise<string> {
@@ -117,6 +143,15 @@ export function SelectConfigDestination(): $CancellablePromise<string> {
  */
 export function SelectConfigFile(): $CancellablePromise<$models.ConfigFile | null> {
     return $Call.ByID(962140871);
+}
+
+/**
+ * SelectConfigFilePath opens the native picker and returns the chosen path. The
+ * window needs the path before loading it, because a file whose name does not
+ * identify a game must ask the user which game it belongs to.
+ */
+export function SelectConfigFilePath(): $CancellablePromise<string> {
+    return $Call.ByID(3161923856);
 }
 
 /**

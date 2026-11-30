@@ -5,7 +5,9 @@ package main
 type ConfigFile struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`
-	// Kind is "main" for config.toml and "game" for a config.<game>.toml.
+	// Kind is "main" for config.toml and "game" for a per-game document,
+	// normally config.<game>.toml. A renamed per-game file keeps its game once
+	// the user has chosen it on load.
 	Kind string `json:"kind"`
 	// Game is the game a "game" document belongs to (empty for "main").
 	Game string `json:"game"`
