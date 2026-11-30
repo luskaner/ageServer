@@ -34,9 +34,10 @@ export function CloseWindow(): $CancellablePromise<void> {
 /**
  * OpenConfiguration starts the launcher configuration editor next to this
  * window. configPath is the global file the launcher is using; gameID selects
- * one config.<game>.toml, or is empty for config.toml itself. The editor runs
- * on its own so its window outlives the launcher one.
+ * one config.<game>.toml, or is empty for config.toml itself. highlight names
+ * the setting to select and mark, or is empty for the document's first section.
+ * The editor runs on its own so its window outlives the launcher one.
  */
-export function OpenConfiguration(configPath: string, gameID: string): $CancellablePromise<void> {
-    return $Call.ByID(127672442, configPath, gameID);
+export function OpenConfiguration(configPath: string, gameID: string, highlight: string): $CancellablePromise<void> {
+    return $Call.ByID(127672442, configPath, gameID, highlight);
 }

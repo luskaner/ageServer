@@ -42,6 +42,17 @@ export interface AnswerResult {
 }
 
 /**
+ * ConfigurationTarget is the document and setting a failure asks a person to
+ * fix. Document is "main" for config.toml and "game" for the selected game's
+ * document; Field is the configuration key, or empty when the document itself
+ * is what has to be opened.
+ */
+export interface ConfigurationTarget {
+    "document": string;
+    "field": string;
+}
+
+/**
  * GameView is one game as the first screen paints it: the catalog entry and the
  * configuration files that exist for it, so the screen names the file it found
  * instead of only saying that it found one.
@@ -211,6 +222,13 @@ export interface StartOutcome {
     "path": string;
     "canceled": boolean;
     "missing": Missing[] | null;
+
+    /**
+     * Configuration is where this failure can be corrected, when it is a
+     * configuration failure. The result screen offers the editor only then: an
+     * error about the machine has no setting to point at.
+     */
+    "configuration": ConfigurationTarget | null;
 
     /**
      * Recovery is what a person can undo from the result screen for this failure,

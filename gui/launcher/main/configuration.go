@@ -7,15 +7,17 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/luskaner/ageServer/common/game"
 )
 
 // OpenConfiguration starts the launcher configuration editor next to this
 // window. configPath is the global file the launcher is using; gameID selects
-// one config.<game>.toml, or is empty for config.toml itself. The editor runs
-// on its own so its window outlives the launcher one.
-func (s *SystemService) OpenConfiguration(configPath string, gameID string) error {
+// one config.<game>.toml, or is empty for config.toml itself. highlight names
+// the setting to select and mark, or is empty for the document's first section.
+// The editor runs on its own so its window outlives the launcher one.
+func (s *SystemService) OpenConfiguration(configPath string, gameID string, highlight string) error {
 	if gameID != "" {
 		if _, ok := game.InfoFor(gameID); !ok {
 			return fmt.Errorf("unsupported game %q", gameID)
@@ -35,8 +37,12 @@ func (s *SystemService) OpenConfiguration(configPath string, gameID string) erro
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(editor, configurationArguments(configPath, gameID)...)
+	cmd := exec.Command(editor, configurationArguments(configPath, gameID, highlight)...)
 	cmd.Dir = filepath.Dir(editor)
+	// A development build of both windows has an MCP server each. The editor
+	// must not inherit the launcher's port: it would try to bind the one the
+	// launcher already owns and exit before its window appears.
+	cmd.Env = configurationEnvironment(os.Environ())
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start configuration editor: %w", err)
 	}
@@ -77,13 +83,31 @@ func configurationEditorName(goos string) string {
 	return "config"
 }
 
-func configurationArguments(configPath string, gameID string) []string {
+func configurationEnvironment(environment []string) []string {
+	filtered := make([]string, 0, len(environment))
+	for _, entry := range environment {
+		name := entry
+		if index := strings.IndexByte(entry, '='); index >= 0 {
+			name = entry[:index]
+		}
+		if name == "WAILS_MCP" || name == "WAILS_MCP_PORT" {
+			continue
+		}
+		filtered = append(filtered, entry)
+	}
+	return filtered
+}
+
+func configurationArguments(configPath string, gameID string, highlight string) []string {
 	var args []string
 	if configPath != "" {
 		args = append(args, "--config", configPath)
 	}
 	if gameID != "" {
 		args = append(args, "--game", gameID)
+	}
+	if highlight != "" {
+		args = append(args, "--highlight", highlight)
 	}
 	return args
 }

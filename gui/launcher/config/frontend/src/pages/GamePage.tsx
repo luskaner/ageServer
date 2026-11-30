@@ -80,6 +80,8 @@ export const GamePage: React.FC<Props> = ({
           label="Setup command"
           description="Runs before anything is configured. It must exit with 0 for the launch to continue."
           source={source("Config.SetupCommand")}
+
+          field="Config.SetupCommand"
           value={form.setupCommand}
           onChange={(value) => update((draft) => (draft.setupCommand = value))}
           error={error("Config.SetupCommand")}
@@ -89,6 +91,8 @@ export const GamePage: React.FC<Props> = ({
           label="Revert command"
           description="Runs after the game exits and everything has been reverted, or earlier on an error."
           source={source("Config.RevertCommand")}
+
+          field="Config.RevertCommand"
           value={form.revertCommand}
           onChange={(value) => update((draft) => (draft.revertCommand = value))}
           error={error("Config.RevertCommand")}
@@ -109,6 +113,8 @@ export const GamePage: React.FC<Props> = ({
           label="Client executable"
           description="'auto' uses the official launcher available on this platform; a custom executable must be an absolute path."
           source={source("Client.Executable")}
+
+          field="Client.Executable"
           error={error("Client.Executable")}
           warning={warning("Client.Executable")}
           stack
@@ -154,6 +160,8 @@ export const GamePage: React.FC<Props> = ({
           label="Client arguments"
           description="Used with a custom launcher. {HostFilePath}, {CertFilePath}, {ApiCertFilePath} and {SigKeyFilePath} are replaced by the launcher."
           source={source("Client.ExecutableArgs")}
+
+          field="Client.ExecutableArgs"
           value={form.client.executableArgs}
           onChange={(value) => update((draft) => (draft.client.executableArgs = value))}
           error={error("Client.ExecutableArgs")}
@@ -164,6 +172,8 @@ export const GamePage: React.FC<Props> = ({
             label="Game installation path"
             description="'auto' derives it from an official launcher. A custom launcher needs it because the game has a certificate store."
             source={source("Client.Path")}
+
+            field="Client.Path"
             value={form.client.path}
             onChange={(value) => update((draft) => (draft.client.path = value))}
             onBrowse={onBrowseClientPath}
@@ -183,6 +193,8 @@ export const GamePage: React.FC<Props> = ({
             label="Trust the server certificate in the game"
             description="Overrides the global setting for this game only; leave the global value as the default for the others."
             source={source("Config.Certificate.CanTrustInGame")}
+
+            field="Config.Certificate.CanTrustInGame"
             checked={form.certificate.canTrustInGame}
             onChange={(checked) => update((draft) => (draft.certificate.canTrustInGame = checked))}
             error={error("Config.Certificate.CanTrustInGame")}
@@ -205,6 +217,8 @@ export const GamePage: React.FC<Props> = ({
             label="Isolate metadata"
             description="'required' resolves to true with an official launcher and false otherwise."
             source={source("Client.Isolation.Metadata")}
+
+            field="Client.Isolation.Metadata"
             value={form.isolation.metadata}
             options={["required", "true", "false"]}
             onChange={(value) => update((draft) => (draft.isolation.metadata = value))}
@@ -216,6 +230,8 @@ export const GamePage: React.FC<Props> = ({
           label="Isolate profiles"
           description="May conflict with cloud saves; disable cloud sync in the game launcher when enabling it."
           source={source("Client.Isolation.Profiles")}
+
+          field="Client.Isolation.Profiles"
           value={form.isolation.profiles}
           options={["required", "true", "false"]}
           onChange={(value) => update((draft) => (draft.isolation.profiles = value))}
@@ -226,6 +242,8 @@ export const GamePage: React.FC<Props> = ({
           label="Isolation path"
           description="Where isolated data is kept. On Linux and macOS a custom launcher with isolation needs a real path; 'auto' derives it from an official launcher."
           source={source("Client.Isolation.Path")}
+
+          field="Client.Isolation.Path"
           value={form.isolation.path}
           onChange={(value) => update((draft) => (draft.isolation.path = value))}
           onBrowse={onBrowseIsolationPath}

@@ -37,8 +37,11 @@ destination is `config` at the launcher archive root (and `launcher/config` in
 the full archive).
 
 The launcher opens the editor directly with `--config <config.toml>` and, for a
-game document, `--game <id>`. Both flags are optional; with no arguments the
-editor opens `resources/config.toml` or shows its load screen.
+game document, `--game <id>`. A launcher failure can add `--highlight <field>`
+to open the section that holds that setting and mark it; the field is a
+configuration key such as `Server.Host` or `Client.Path`. All three flags are
+optional; with no arguments the editor opens `resources/config.toml` or shows
+its load screen.
 
 ## Files
 

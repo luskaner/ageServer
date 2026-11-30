@@ -43,6 +43,26 @@ func TestParseStartupTargetGameUsesDefaultMain(t *testing.T) {
 	}
 }
 
+func TestParseStartupTargetHighlight(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	target, err := parseStartupTarget([]string{
+		"--config", path, "--game", "age2", "--highlight", "Client.Path",
+	})
+	if err != nil {
+		t.Fatalf("parseStartupTarget() error = %v", err)
+	}
+	if target.Game != "age2" {
+		t.Fatalf("game = %q, want age2", target.Game)
+	}
+	if target.Highlight != "Client.Path" {
+		t.Fatalf("highlight = %q, want Client.Path", target.Highlight)
+	}
+	service := &ConfigService{startup: target}
+	if got := service.StartupFocus(); got != "Client.Path" {
+		t.Fatalf("StartupFocus() = %q, want Client.Path", got)
+	}
+}
+
 func TestParseStartupTargetRejectsUnsupportedGame(t *testing.T) {
 	if _, err := parseStartupTarget([]string{"--game", "nope"}); err == nil {
 		t.Fatal("parseStartupTarget() accepted an unsupported game")

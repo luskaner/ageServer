@@ -47,6 +47,16 @@ export function Cancel(): $CancellablePromise<void> {
 }
 
 /**
+ * ConfigurationTargetFor reports where a game whose Resolve failed has to be
+ * corrected. Resolve returns the error itself, which Wails cannot carry fields
+ * through, so the picker asks this after a failure. It returns nil when the
+ * failure is not about the configuration.
+ */
+export function ConfigurationTargetFor(gameID: string): $CancellablePromise<$models.ConfigurationTarget | null> {
+    return $Call.ByID(3194756686, gameID);
+}
+
+/**
  * Games returns the catalog with the configuration files that exist for each
  * game. It deliberately does not call LoadConfig: that writes the resolved game
  * file back into the storage, which would leave the storage of the last game

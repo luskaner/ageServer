@@ -37,7 +37,7 @@ export const ConfigurationMenu: React.FC<ConfigurationMenuProps> = ({ games, gam
 
   const open = async (configPath: string, gameID: string) => {
     try {
-      await SystemService.OpenConfiguration(configPath, gameID)
+      await SystemService.OpenConfiguration(configPath, gameID, '')
     } catch (failure) {
       setError(failureText(failure))
     }

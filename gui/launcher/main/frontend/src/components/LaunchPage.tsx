@@ -87,6 +87,8 @@ interface LaunchPageProps {
   outcome: StartOutcome | null
   running: boolean
   onRecover?: (action: RecoverAction) => void
+  /** Opens the configuration editor at the setting the failure names. */
+  onConfigure?: () => void
   onRevert?: (kind: RevertKind) => void
   revert?: RevertOutcome | null
   reverting?: boolean
@@ -113,6 +115,7 @@ export const LaunchPage: React.FC<LaunchPageProps> = ({
   outcome,
   running,
   onRecover,
+  onConfigure,
   onRevert,
   revert,
   reverting,
@@ -178,6 +181,7 @@ export const LaunchPage: React.FC<LaunchPageProps> = ({
           <FailureActions
             outcome={failure}
             onRecover={onRecover}
+            onConfigure={onConfigure}
             onRevert={onRevert}
             reverting={reverting}
           />
@@ -198,9 +202,10 @@ export const LaunchPage: React.FC<LaunchPageProps> = ({
 const FailureActions: React.FC<{
   outcome: StartOutcome
   onRecover?: (action: RecoverAction) => void
+  onConfigure?: () => void
   onRevert?: (kind: RevertKind) => void
   reverting?: boolean
-}> = ({ outcome, onRecover, onRevert, reverting }) => {
+}> = ({ outcome, onRecover, onConfigure, onRevert, reverting }) => {
   const missing = outcome.missing?.[0] ?? null
   return (
     <Stack gap="xs">
@@ -222,6 +227,11 @@ const FailureActions: React.FC<{
         {missing?.kind === MissingKind.MissingServer && (
           <Button variant="light" onClick={() => onRecover?.('server')}>
             Start a server for this run
+          </Button>
+        )}
+        {outcome.configuration && onConfigure && (
+          <Button variant="light" onClick={onConfigure}>
+            Open configuration
           </Button>
         )}
         {missing?.kind === MissingKind.MissingServerHost && (

@@ -26,6 +26,8 @@ export interface FieldProps {
   label: string;
   description?: string;
   source?: string;
+  /** The configuration key this row edits, when an error can point at it. */
+  field?: string;
   error?: string;
   warning?: string;
   control?: React.ReactNode;
@@ -33,64 +35,90 @@ export interface FieldProps {
   children?: React.ReactNode;
 }
 
+/** The field a launcher error asked the editor to show, or null. */
+export const HighlightedFieldContext = React.createContext<string | null>(null)
+
 /** One setting row: title, control and the messages for the field. */
 export const Field: React.FC<FieldProps> = ({
   label,
   description,
+  field,
   error,
   warning,
   control,
   stack = false,
   children,
-}) => (
-  <Card
-    withBorder
-    radius="md"
-    p="md"
-    className="app-card config-field-card"
-    style={{ borderColor: error ? "var(--mantine-color-error)" : "var(--app-card-border)" }}
-  >
-    <Group
-      className="config-field-row"
-      justify="space-between"
-      align={stack ? "stretch" : "center"}
-      wrap={stack ? "wrap" : "nowrap"}
-      gap="md"
+}) => {
+  const highlightedField = React.useContext(HighlightedFieldContext)
+  const highlighted = field !== undefined && highlightedField === field
+  const ref = React.useRef<HTMLDivElement>(null)
+
+  // The section is painted before this effect runs, so the row can scroll itself
+  // into view once the launcher has selected the section that holds it.
+  React.useEffect(() => {
+    if (!highlighted) return
+    const frame = window.requestAnimationFrame(() =>
+      ref.current?.scrollIntoView({ block: "center", behavior: "smooth" }),
+    )
+    return () => window.cancelAnimationFrame(frame)
+  }, [highlighted])
+
+  return (
+    <Card
+      ref={ref}
+      withBorder
+      radius="md"
+      p="md"
+      data-config-field={field}
+      className={
+        highlighted
+          ? "app-card config-field-card config-field-card--highlight"
+          : "app-card config-field-card"
+      }
+      style={{ borderColor: error ? "var(--mantine-color-error)" : "var(--app-card-border)" }}
     >
-      <Box className="config-field-label" style={{ flex: 1, minWidth: 220 }}>
-        <Text size="sm" fw={600}>
-          {label}
-        </Text>
-        {description && (
-          <Text size="xs" c="dimmed" mt={2}>
-            {description}
-          </Text>
-        )}
-      </Box>
-      <Box
-        className="config-field-control"
-        style={
-          stack
-            ? { width: "100%" }
-            : { flexShrink: 0, minWidth: 220, display: "flex", justifyContent: "flex-end" }
-        }
+      <Group
+        className="config-field-row"
+        justify="space-between"
+        align={stack ? "stretch" : "center"}
+        wrap={stack ? "wrap" : "nowrap"}
+        gap="md"
       >
-        {control}
-      </Box>
-    </Group>
-    {children}
-    {error && (
-      <Text size="xs" c="red" mt={6}>
-        {error}
-      </Text>
-    )}
-    {warning && (
-      <Text size="xs" mt={6} style={{ color: "var(--mantine-color-warning)" }}>
-        {warning}
-      </Text>
-    )}
-  </Card>
-);
+        <Box className="config-field-label" style={{ flex: 1, minWidth: 220 }}>
+          <Text size="sm" fw={600}>
+            {label}
+          </Text>
+          {description && (
+            <Text size="xs" c="dimmed" mt={2}>
+              {description}
+            </Text>
+          )}
+        </Box>
+        <Box
+          className="config-field-control"
+          style={
+            stack
+              ? { width: "100%" }
+              : { flexShrink: 0, minWidth: 220, display: "flex", justifyContent: "flex-end" }
+          }
+        >
+          {control}
+        </Box>
+      </Group>
+      {children}
+      {error && (
+        <Text size="xs" c="red" mt={6}>
+          {error}
+        </Text>
+      )}
+      {warning && (
+        <Text size="xs" mt={6} style={{ color: "var(--mantine-color-warning)" }}>
+          {warning}
+        </Text>
+      )}
+    </Card>
+  )
+}
 
 export const SectionCard: React.FC<{
   title?: string;
@@ -119,15 +147,17 @@ export const CheckboxField: React.FC<{
   label: string;
   description?: string;
   source?: string;
+  field?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   error?: string;
   warning?: string;
-}> = ({ label, description, source, checked, onChange, error, warning }) => (
+}> = ({ label, description, source, field, checked, onChange, error, warning }) => (
   <Field
     label={label}
     description={description}
     source={source}
+    field={field}
     error={error}
     warning={warning}
     control={
@@ -147,16 +177,18 @@ export const SelectField: React.FC<{
   label: string;
   description?: string;
   source?: string;
+  field?: string;
   value: string;
   options: string[];
   onChange: (value: string) => void;
   error?: string;
   warning?: string;
-}> = ({ label, description, source, value, options, onChange, error, warning }) => (
+}> = ({ label, description, source, field, value, options, onChange, error, warning }) => (
   <Field
     label={label}
     description={description}
     source={source}
+    field={field}
     error={error}
     warning={warning}
     control={
@@ -180,16 +212,18 @@ export const TextField: React.FC<{
   label: string;
   description?: string;
   source?: string;
+  field?: string;
   value: string;
   placeholder?: string;
   onChange: (value: string) => void;
   error?: string;
   warning?: string;
-}> = ({ label, description, source, value, placeholder, onChange, error, warning }) => (
+}> = ({ label, description, source, field, value, placeholder, onChange, error, warning }) => (
   <Field
     label={label}
     description={description}
     source={source}
+    field={field}
     error={error}
     warning={warning}
     control={
@@ -207,16 +241,18 @@ export const PathField: React.FC<{
   label: string;
   description?: string;
   source?: string;
+  field?: string;
   value: string;
   onBrowse: () => void;
   onChange: (value: string) => void;
   error?: string;
   warning?: string;
-}> = ({ label, description, source, value, onBrowse, onChange, error, warning }) => (
+}> = ({ label, description, source, field, value, onBrowse, onChange, error, warning }) => (
   <Field
     label={label}
     description={description}
     source={source}
+    field={field}
     error={error}
     warning={warning}
     control={
@@ -251,15 +287,17 @@ export const ArgumentsField: React.FC<{
   label: string;
   description?: string;
   source?: string;
+  field?: string;
   value: string[];
   onChange: (value: string[]) => void;
   error?: string;
   warning?: string;
-}> = ({ label, description, source, value, onChange, error, warning }) => (
+}> = ({ label, description, source, field, value, onChange, error, warning }) => (
   <Field
     label={label}
     description={description}
     source={source}
+    field={field}
     error={error}
     warning={warning}
     stack
@@ -271,16 +309,18 @@ export const StringsField: React.FC<{
   label: string;
   description?: string;
   source?: string;
+  field?: string;
   value: string[];
   onChange: (value: string[]) => void;
   placeholder?: string;
   error?: string;
   warning?: string;
-}> = ({ label, description, source, value, onChange, placeholder, error, warning }) => (
+}> = ({ label, description, source, field, value, onChange, placeholder, error, warning }) => (
   <Field
     label={label}
     description={description}
     source={source}
+    field={field}
     error={error}
     warning={warning}
     stack
@@ -292,15 +332,17 @@ export const PortsField: React.FC<{
   label: string;
   description?: string;
   source?: string;
+  field?: string;
   value: number[];
   onChange: (value: number[]) => void;
   error?: string;
   warning?: string;
-}> = ({ label, description, source, value, onChange, error, warning }) => (
+}> = ({ label, description, source, field, value, onChange, error, warning }) => (
   <Field
     label={label}
     description={description}
     source={source}
+    field={field}
     error={error}
     warning={warning}
     stack

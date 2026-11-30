@@ -16,6 +16,7 @@ export {
 export type {
     Answer,
     AnswerResult,
+    ConfigurationTarget,
     GameView,
     Missing,
     PlanRow,

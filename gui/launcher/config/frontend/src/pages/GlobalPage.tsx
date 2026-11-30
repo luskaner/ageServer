@@ -57,6 +57,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Add a local DNS entry"
           description="Needed to connect with the official domain; requires administrator rights."
           source={source("Config.CanAddHost")}
+
+          field="Config.CanAddHost"
           checked={form.config.canAddHost}
           onChange={(checked) => update((draft) => (draft.config.canAddHost = checked))}
           error={error("Config.CanAddHost")}
@@ -66,6 +68,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Log more information"
           description="Writes a launcher log next to the configuration; enable it when reporting an error."
           source={source("Config.Log")}
+
+          field="Config.Log"
           checked={form.config.log}
           onChange={(checked) => update((draft) => (draft.config.log = checked))}
           error={error("Config.Log")}
@@ -75,6 +79,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Allow internet lookups"
           description="Looks up official domains; the launcher still works with the statically known ones."
           source={source("Config.CanUseInternet")}
+
+          field="Config.CanUseInternet"
           checked={form.config.canUseInternet}
           onChange={(checked) => update((draft) => (draft.config.canUseInternet = checked))}
           error={error("Config.CanUseInternet")}
@@ -88,6 +94,8 @@ export const GlobalPage: React.FC<Props> = ({
               : "Only meaningful on Windows; on this platform the run always behaves as 'false'."
           }
           source={source("Config.CanBroadcastBattleServer")}
+
+          field="Config.CanBroadcastBattleServer"
           value={form.config.canBroadcastBattleServer}
           options={["auto", "false"]}
           onChange={(value) => update((draft) => (draft.config.canBroadcastBattleServer = value))}
@@ -98,6 +106,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Trust the server certificate on this PC"
           description="'auto' resolves to 'user' on macOS and 'local' elsewhere; 'user' is unavailable on Linux."
           source={source("Config.Certificate.CanTrustInPc")}
+
+          field="Config.Certificate.CanTrustInPc"
           value={form.certificate.canTrustInPc}
           options={trustOptions}
           onChange={(value) => update((draft) => (draft.certificate.canTrustInPc = value))}
@@ -108,6 +118,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Trust the certificate in the game"
           description="Default for games with their own certificate store; each game document can override it. AoE I: DE and AoE IV: AE have no game certificate store."
           source={source("Config.Certificate.CanTrustInGame")}
+
+          field="Config.Certificate.CanTrustInGame"
           checked={form.certificate.canTrustInGame}
           onChange={(checked) => update((draft) => (draft.certificate.canTrustInGame = checked))}
           error={error("Config.Certificate.CanTrustInGame")}
@@ -120,6 +132,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Start the server"
           description="'auto' starts a server only when none is found."
           source={source("Server.Start")}
+
+          field="Server.Start"
           value={form.server.start}
           options={["auto", "true", "false"]}
           onChange={(value) => update((draft) => (draft.server.start = value))}
@@ -130,6 +144,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Stop the server"
           description="'auto' stops the server only when this launcher started it."
           source={source("Server.Stop")}
+
+          field="Server.Stop"
           value={form.server.stop}
           options={["auto", "true", "false"]}
           onChange={(value) => update((draft) => (draft.server.stop = value))}
@@ -140,6 +156,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Server host"
           description="Used only when Start is false. '0.0.0.0' means every local interface; a hostname or IPv4 address names a remote server."
           source={source("Server.Host")}
+
+          field="Server.Host"
           value={form.server.host}
           onChange={(value) => update((draft) => (draft.server.host = value))}
           error={error("Server.Host")}
@@ -149,6 +167,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Games to serve"
           description="Empty serves only the game being launched. If set, it must include that game; the list is shared by every game."
           source={source("Server.Games")}
+
+          field="Server.Games"
           error={error("Server.Games")}
           warning={warning("Server.Games")}
           stack
@@ -167,6 +187,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Auto-select a single discovered server"
           description="Not recommended when players connect with the official game launcher."
           source={source("Server.SingleAutoSelect")}
+
+          field="Server.SingleAutoSelect"
           checked={form.server.singleAutoSelect}
           onChange={(checked) => update((draft) => (draft.server.singleAutoSelect = checked))}
           error={error("Server.SingleAutoSelect")}
@@ -176,6 +198,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Start without confirmation"
           description="Starts a server without asking when Start is 'auto' and none was found."
           source={source("Server.StartWithoutConfirmation")}
+
+          field="Server.StartWithoutConfirmation"
           checked={form.server.startWithoutConfirmation}
           onChange={(checked) => update((draft) => (draft.server.startWithoutConfirmation = checked))}
           error={error("Server.StartWithoutConfirmation")}
@@ -188,6 +212,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Server executable"
           description="'auto' looks for the server next to the launcher; a custom path may use environment variables."
           source={source("Server.Executable")}
+
+          field="Server.Executable"
           error={error("Server.Executable")}
           warning={warning("Server.Executable")}
           stack
@@ -225,6 +251,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Server arguments"
           description="Must contain exactly one -e followed by {Game}; {Games} is not supported."
           source={source("Server.ExecutableArgs")}
+
+          field="Server.ExecutableArgs"
           value={form.server.executableArgs}
           onChange={(value) => update((draft) => (draft.server.executableArgs = value))}
           error={error("Server.ExecutableArgs")}
@@ -234,6 +262,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Announce ports"
           description="Ports used to find servers. Without 31978, default-configured servers will not be discovered."
           source={source("Server.AnnouncePorts")}
+
+          field="Server.AnnouncePorts"
           value={form.server.announcePorts}
           onChange={(value) => update((draft) => (draft.server.announcePorts = value))}
           error={error("Server.AnnouncePorts")}
@@ -243,6 +273,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Multicast groups"
           description="IPv4 multicast groups to join. Without 239.31.97.8, default servers will not be discovered via multicast."
           source={source("Server.AnnounceMulticastGroups")}
+
+          field="Server.AnnounceMulticastGroups"
           value={form.server.announceMulticastGroups}
           onChange={(value) => update((draft) => (draft.server.announceMulticastGroups = value))}
           placeholder="239.31.97.8"
@@ -253,6 +285,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="API host"
           description="'0.0.0.0' uses the API embedded in the server; any other hostname or IPv4 address uses a standalone API on port 443."
           source={source("Server.Api.Host")}
+
+          field="Server.Api.Host"
           value={form.api.host}
           onChange={(value) => update((draft) => (draft.api.host = value))}
           error={error("Server.Api.Host")}
@@ -265,6 +299,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="When to run the manager"
           description="'required' starts it only for combinations that need it; 'false' disables it."
           source={source("Server.BattleServerManager.Run")}
+
+          field="Server.BattleServerManager.Run"
           value={form.battleServerManager.run}
           options={["required", "true", "false"]}
           onChange={(value) => update((draft) => (draft.battleServerManager.run = value))}
@@ -275,6 +311,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Manager executable"
           description="'auto' looks for battle-server-manager next to the launcher."
           source={source("Server.BattleServerManager.Executable")}
+
+          field="Server.BattleServerManager.Executable"
           error={error("Server.BattleServerManager.Executable")}
           warning={warning("Server.BattleServerManager.Executable")}
           stack
@@ -312,6 +350,8 @@ export const GlobalPage: React.FC<Props> = ({
           label="Manager arguments"
           description="{Game} is replaced by the game identifier."
           source={source("Server.BattleServerManager.ExecutableArgs")}
+
+          field="Server.BattleServerManager.ExecutableArgs"
           value={form.battleServerManager.executableArgs}
           onChange={(value) => update((draft) => (draft.battleServerManager.executableArgs = value))}
           error={error("Server.BattleServerManager.ExecutableArgs")}

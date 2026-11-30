@@ -18,12 +18,16 @@ import (
 type startupTarget struct {
 	ConfigPath string
 	Game       string
+	// Highlight is the configuration key the launcher's failure points at. It
+	// is a focus, not a filter: the document is still opened whole.
+	Highlight string
 }
 
 // parseStartupTarget reads the small command line the launcher uses:
 //
 //	config --config resources/config.toml
 //	config --config resources/config.toml --game age2
+//	config --config resources/config.toml --game age2 --highlight Client.Path
 //
 // With no arguments the editor keeps its normal behaviour: it opens the default
 // configuration, or shows the load screen when there is none.
@@ -34,6 +38,7 @@ func parseStartupTarget(args []string) (startupTarget, error) {
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&target.ConfigPath, "config", "", "global launcher configuration to open")
 	fs.StringVar(&target.Game, "game", "", "game whose configuration to open")
+	fs.StringVar(&target.Highlight, "highlight", "", "configuration setting to highlight")
 	if err := fs.Parse(args); err != nil {
 		return startupTarget{}, err
 	}
@@ -68,6 +73,15 @@ func defaultConfigPath() string {
 		}
 	}
 	return filepath.Join(launcher.ConfigPaths()[0], "config.toml")
+}
+
+// StartupFocus is the setting the launcher asked this window to show after it
+// opens. It is empty for an ordinary start or a failure with no setting to
+// point at.
+func (s *ConfigService) StartupFocus() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.startup.Highlight
 }
 
 // OpenStartup opens the document the launcher named. A target that cannot be

@@ -160,6 +160,15 @@ export function SetDirty(dirty: boolean): $CancellablePromise<void> {
 }
 
 /**
+ * StartupFocus is the setting the launcher asked this window to show after it
+ * opens. It is empty for an ordinary start or a failure with no setting to
+ * point at.
+ */
+export function StartupFocus(): $CancellablePromise<string> {
+    return $Call.ByID(521679948);
+}
+
+/**
  * ValidateGame is the live validation of one per-game form against the global
  * document it belongs to. mainPath is the sibling config.toml, so Server.Games
  * and other cross-document rules are checked with the real values.

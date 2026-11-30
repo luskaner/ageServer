@@ -138,6 +138,15 @@ type SessionPlan struct {
 	Warnings []string      `json:"warnings"`
 }
 
+// ConfigurationTarget is the document and setting a failure asks a person to
+// fix. Document is "main" for config.toml and "game" for the selected game's
+// document; Field is the configuration key, or empty when the document itself
+// is what has to be opened.
+type ConfigurationTarget struct {
+	Document string `json:"document"`
+	Field    string `json:"field"`
+}
+
 // StartOutcome is a normal return value, not an error: Wails turns a Go error
 // into a rejected RuntimeError whose code and path do not survive, and a
 // validation failure happens before the run's goroutine, so there is no
@@ -150,6 +159,10 @@ type StartOutcome struct {
 	Path     string    `json:"path"`
 	Canceled bool      `json:"canceled"`
 	Missing  []Missing `json:"missing"`
+	// Configuration is where this failure can be corrected, when it is a
+	// configuration failure. The result screen offers the editor only then: an
+	// error about the machine has no setting to point at.
+	Configuration *ConfigurationTarget `json:"configuration"`
 	// Recovery is what a person can undo from the result screen for this failure,
 	// in the order the screen offers it. A failure with nothing to undo leaves it
 	// empty and the terminal is the whole answer.
@@ -284,6 +297,27 @@ func (s *RunService) Resolve(gameID string) (SessionPlan, error) {
 		Sections: settingsSections(gameID, cfg, loaded, launcher.SettingSources(fs, loaded)),
 		Warnings: reporter.warnings(),
 	}, nil
+}
+
+// ConfigurationTargetFor reports where a game whose Resolve failed has to be
+// corrected. Resolve returns the error itself, which Wails cannot carry fields
+// through, so the picker asks this after a failure. It returns nil when the
+// failure is not about the configuration.
+func (s *RunService) ConfigurationTargetFor(gameID string) *ConfigurationTarget {
+	if !game.SupportedGames.ContainsOne(gameID) {
+		return nil
+	}
+	fs, values, err := s.newFlagSet(gameID, RunOptions{})
+	if err != nil {
+		return nil
+	}
+	*values.GameConfigFile = ""
+	_, _, loadErr := launcher.LoadConfig(fs, values, &collectingReporter{})
+	if loadErr == nil {
+		return nil
+	}
+	out := outcomeFromLoadError(loadErr)
+	return out.Configuration
 }
 
 // Defaults this screen compares against, mirroring the built-in layers of
@@ -982,7 +1016,11 @@ func (s *RunService) clearAlert(ack chan struct{}) {
 // outcomeFromLoadError turns the loader's ExitError into the result screen's
 // vocabulary without running anything.
 func outcomeFromLoadError(err error) StartOutcome {
-	out := StartOutcome{ExitCode: common.ErrConfigParse, Message: err.Error()}
+	out := StartOutcome{ExitCode: common.ErrConfigParse}
+	if err == nil {
+		return out
+	}
+	out.Message = err.Error()
 	if exit, ok := errors.AsType[*launcher.ExitError](err); ok {
 		out.ExitCode = exit.Code
 		if exit.Err != nil {
@@ -990,6 +1028,18 @@ func outcomeFromLoadError(err error) StartOutcome {
 		}
 		out.Game = exit.Game
 		out.Path = exit.Path
+	}
+	// A file that does not parse has no setting to highlight, but the document
+	// itself is still the thing to open. The game flag says which one the loader
+	// was reading when it failed.
+	if out.ExitCode == common.ErrConfigParse {
+		document := "main"
+		if out.Game {
+			document = "game"
+		}
+		out.Configuration = &ConfigurationTarget{Document: document}
+	} else {
+		out.Configuration = configurationTargetFor(out.ExitCode, nil)
 	}
 	return out
 }
@@ -1067,6 +1117,7 @@ func (s *RunService) outcomeFor(code int, cfg *launcher.Configuration, loaded la
 		out.Recovery = recoveries[code]
 	}
 	if cfg == nil {
+		out.Configuration = configurationTargetFor(code, nil)
 		return out
 	}
 	where := originFinder{loaded: loaded, fs: fs, opts: opts}
@@ -1106,7 +1157,86 @@ func (s *RunService) outcomeFor(code int, cfg *launcher.Configuration, loaded la
 		out.OK = false
 		out.Canceled = false
 	}
+	out.Configuration = configurationTargetFor(code, out.Missing)
 	return out
+}
+
+// configurationTargetFor maps a failure to the setting that can correct it. A
+// missing value is the most precise answer the run has, so it wins over the
+// exit code; the code covers the failures whose setting is known even when
+// nothing was missing.
+func configurationTargetFor(code int, missing []Missing) *ConfigurationTarget {
+	target := func(document, field string) *ConfigurationTarget {
+		return &ConfigurationTarget{Document: document, Field: field}
+	}
+	if len(missing) > 0 {
+		switch missing[0].Kind {
+		case MissingClientExecutable:
+			return target("game", "Client.Executable")
+		case MissingClientPath:
+			return target("game", "Client.Path")
+		case MissingIsolationPath:
+			return target("game", "Client.Isolation.Path")
+		case MissingServerHost:
+			return target("main", "Server.Host")
+		case MissingServer:
+			return target("main", "Server.Start")
+		}
+	}
+	switch code {
+	case launcher.ErrInvalidCanTrustCertificate:
+		return target("main", "Config.Certificate.CanTrustInPc")
+	case launcher.ErrInvalidCanBroadcastBattleServer:
+		return target("main", "Config.CanBroadcastBattleServer")
+	case launcher.ErrInvalidServerStart:
+		return target("main", "Server.Start")
+	case launcher.ErrInvalidServerStop:
+		return target("main", "Server.Stop")
+	case launcher.ErrServerExecutable, launcher.ErrServerStart, launcher.ErrInvalidServerPath:
+		return target("main", "Server.Executable")
+	case launcher.ErrInvalidServerArgs:
+		return target("main", "Server.ExecutableArgs")
+	case launcher.ErrAnnouncementMulticastGroup:
+		return target("main", "Server.AnnounceMulticastGroups")
+	case launcher.ErrInvalidServerApiHost, launcher.ErrApiServerUnreachable, launcher.ErrReadApiCACert:
+		return target("main", "Server.Api.Host")
+	case launcher.ErrInvalidServerBattleServerManagerRun:
+		return target("main", "Server.BattleServerManager.Run")
+	case launcher.ErrInvalidServerBattleServerManagerArgs:
+		return target("main", "Server.BattleServerManager.ExecutableArgs")
+	case launcher.ErrBattleServerManagerRun:
+		return target("main", "Server.BattleServerManager.Executable")
+	case launcher.ErrConfigIpMap, launcher.ErrConfigIpMapAdd:
+		return target("main", "Config.CanAddHost")
+	case launcher.ErrConfigCertAdd, launcher.ErrConfigCACertAdd, launcher.ErrConfigCert,
+		launcher.ErrReadCert, launcher.ErrTrustCert, launcher.ErrCertMismatch,
+		launcher.ErrServerConnectSecure, launcher.ErrServerCertMissingExpired:
+		return target("main", "Config.Certificate.CanTrustInPc")
+	case launcher.ErrServerCertDirectory, launcher.ErrServerCertCreate:
+		return target("main", "Server.Executable")
+	case launcher.ErrGameLauncherStart, launcher.ErrGameUnsupportedLauncherCombo,
+		launcher.ErrRequiredIsolation:
+		return target("game", "Client.Executable")
+	case launcher.ErrInvalidClientArgs:
+		return target("game", "Client.ExecutableArgs")
+	case launcher.ErrInvalidClientPath:
+		// The one client-path failure with no missing path is the battle server
+		// manager, whose executable is a global setting.
+		return target("main", "Server.BattleServerManager.Executable")
+	case launcher.ErrInvalidSetupCommand, launcher.ErrSetupCommand:
+		return target("game", "Config.SetupCommand")
+	case launcher.ErrInvalidRevertCommand:
+		return target("game", "Config.RevertCommand")
+	case launcher.ErrInvalidIsolateMetadata:
+		return target("game", "Client.Isolation.Metadata")
+	case launcher.ErrInvalidIsolateProfiles, launcher.ErrMetadataProfilesSetup:
+		return target("game", "Client.Isolation.Profiles")
+	case launcher.ErrGameConfigParse:
+		return target("game", "")
+	case common.ErrConfigParse:
+		return target("main", "")
+	}
+	return nil
 }
 
 // missingClientExecutable is the recovery of a game launcher that could not be

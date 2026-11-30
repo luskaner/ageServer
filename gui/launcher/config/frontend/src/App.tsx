@@ -41,6 +41,7 @@ import {
 import { Events } from '@wailsio/runtime'
 import { InfoBar } from '@ageserver/ui'
 import { ConfigService, SystemService } from '../bindings/github.com/luskaner/ageServer/gui/launcher/config'
+import { HighlightedFieldContext } from './components/Fields'
 import { GlobalPage, type GlobalSection } from './pages/GlobalPage'
 import { GamePage, type GameSection } from './pages/GamePage'
 import type { Document, GameForm, Info, MainForm, ValidationError } from './types'
@@ -165,6 +166,24 @@ function isIdentifiedConfigPath(path: string, games: Info[]): boolean {
   return games.some((entry) => base === `config.${entry.id}.toml`)
 }
 
+/** The section that holds a global setting named by a launcher failure. */
+function globalSectionForField(field: string): GlobalSection {
+  if (field === 'Server.Executable' || field === 'Server.ExecutableArgs') return 'programs'
+  if (field === 'Server.AnnouncePorts' || field === 'Server.AnnounceMulticastGroups') return 'programs'
+  if (field === 'Server.Api.Host') return 'programs'
+  if (field.startsWith('Server.BattleServerManager.')) return 'manager'
+  if (field.startsWith('Server.')) return 'server'
+  return 'general'
+}
+
+/** The section that holds a per-game setting named by a launcher failure. */
+function gameSectionForField(field: string): GameSection {
+  if (field.startsWith('Client.Isolation.')) return 'isolation'
+  if (field.startsWith('Client.')) return 'client'
+  if (field.startsWith('Config.Certificate.')) return 'certificates'
+  return 'commands'
+}
+
 export default function App() {
   const [games, setGames] = useState<Info[]>([])
   const [document, setDocument] = useState<Document | null>(null)
@@ -181,6 +200,11 @@ export default function App() {
   const [saving, setSaving] = useState(false)
   const [pending, setPending] = useState<{ run: () => void } | null>(null)
   const [closePrompt, setClosePrompt] = useState(false)
+  // The setting a launcher failure asked this window to show, and the row that
+  // is currently painted for it. The second is cleared after a few seconds so
+  // the document does not keep a permanent mark from one launch.
+  const [startupFocus, setStartupFocus] = useState<string | null>(null)
+  const [highlightField, setHighlightField] = useState<string | null>(null)
   const [navbarOpened, navbarHandlers] = useDisclosure(true)
   const [overlayNavbarOpened, overlayNavbarHandlers] = useDisclosure(false)
   const isNarrowWindow = useMediaQuery('(max-width: 47.99375em)')
@@ -196,6 +220,10 @@ export default function App() {
 
   const loadDocument = async (next: Document | null | undefined) => {
     if (!next) return
+    // Opening a document by hand leaves the focus of the launcher's failure
+    // behind; only the startup sequence sets it again after this load.
+    setStartupFocus(null)
+    setHighlightField(null)
     setDocument(next)
     setError(null)
     if (next.kind === 'main') {
@@ -223,7 +251,11 @@ export default function App() {
         setGames(list ?? [])
         try {
           const opened = await ConfigService.OpenStartup()
-          if (!cancelled && opened) await loadDocument(opened)
+          if (!cancelled && opened) {
+            await loadDocument(opened)
+            const focus = await ConfigService.StartupFocus()
+            if (!cancelled && focus) setStartupFocus(focus)
+          }
         } catch (failure) {
           // No default document is the normal first run: the load screen stays
           // and offers browsing or creating a configuration. A default file
@@ -243,6 +275,25 @@ export default function App() {
       cancelled = true
     }
   }, [])
+
+  // A launcher failure names one setting: open its section, then mark the row
+  // once the section is painted. The mark is temporary by design, so a document
+  // left open does not look like it still has an error.
+  useEffect(() => {
+    if (!startupFocus || !document) return
+    if (document.kind === 'main') setGlobalSection(globalSectionForField(startupFocus))
+    else setGameSection(gameSectionForField(startupFocus))
+    setHighlightField(null)
+    const show = window.setTimeout(() => setHighlightField(startupFocus), 100)
+    const clear = window.setTimeout(() => {
+      setHighlightField(null)
+      setStartupFocus(null)
+    }, 8000)
+    return () => {
+      window.clearTimeout(show)
+      window.clearTimeout(clear)
+    }
+  }, [startupFocus, document])
 
   // The form is validated in Go, never in TypeScript: the editor and the run
   // have to agree on every rule.
@@ -816,6 +867,7 @@ export default function App() {
                 {warnings.length} warning{warnings.length === 1 ? '' : 's'}; they do not block saving.
               </InfoBar>
             )}
+            <HighlightedFieldContext.Provider value={highlightField}>
             {document.kind === 'main' ? (
               <GlobalPage
                 section={globalSection}
@@ -868,6 +920,7 @@ export default function App() {
                 }
               />
             )}
+            </HighlightedFieldContext.Provider>
           </Stack>
         </AppShell.Main>
       </AppShell>

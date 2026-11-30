@@ -6,6 +6,7 @@ import { InfoBar, LogEntry } from '@ageserver/ui'
 import {
   Answer,
   AnswerResult,
+  ConfigurationTarget,
   GameView,
   MissingKind,
   RunOptions,
@@ -111,6 +112,13 @@ export default function App() {
   const [outcome, setOutcome] = useState<StartOutcome | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [revert, setRevert] = useState<RevertOutcome | null>(null)
+  // A game whose configuration cannot even be resolved keeps the picker, and
+  // this is where its editor has to open when the failure is a setting.
+  const [resolveTarget, setResolveTarget] = useState<ConfigurationTarget | null>(null)
+  // A failure can point the editor at the setting that has to be corrected. The
+  // editor is a separate window; if it cannot be started, the reason is read
+  // here instead of disappearing with the click.
+  const [configurationError, setConfigurationError] = useState<string | null>(null)
   // Whether the session may launch on its own. It is armed when the session comes
   // from the game picker and disarmed by the first interaction there: a window
   // nobody touched starts the game, and a window somebody is reading does not.
@@ -280,6 +288,7 @@ export default function App() {
               path: '',
               canceled: false,
               missing: null,
+              configuration: null,
               recovery: null,
             })
             setScreen('launch')
@@ -332,6 +341,7 @@ export default function App() {
   const openGame = async (selected: GameView) => {
     setGame(selected)
     setError(null)
+    setResolveTarget(null)
     // A question belongs to the run that asked it: nothing of a previous one may
     // survive a change of screen, which is where a stale dialog came from.
     setPrompt(null)
@@ -345,10 +355,16 @@ export default function App() {
       setScreen('session')
     } catch (failure) {
       // The picker stays: another game may read a file this one could not, and
-      // the message is what tells them apart.
+      // the message is what tells them apart. A failure that names a setting
+      // also offers the editor at that setting.
       setPlan(null)
       setError(String(failure))
       setScreen('games')
+      try {
+        setResolveTarget(await RunService.ConfigurationTargetFor(selected.id))
+      } catch {
+        setResolveTarget(null)
+      }
     }
   }
 
@@ -392,6 +408,7 @@ export default function App() {
     setAutoClose(true)
     setFailureSeen(false)
     setError(null)
+    setConfigurationError(null)
     setScreen('launch')
     const result = await RunService.Start(game.id, runOptions)
     if (result.canceled) {
@@ -527,6 +544,37 @@ export default function App() {
     } else if (missing.kind === MissingKind.MissingIsolationPath) {
       await start({ isolationPath: folder }, memory)
     }
+  }
+
+  // openConfiguration starts the separate editor at the document and setting a
+  // failure named. It is an action on the failure, not a change to the run: the
+  // editor window is what the person uses to correct the file.
+  const openConfiguration = async (configPath: string, gameID: string, field = '') => {
+    try {
+      await SystemService.OpenConfiguration(configPath, gameID, field)
+    } catch (failure) {
+      setConfigurationError(String(failure))
+    }
+  }
+
+  const openFailureConfiguration = () => {
+    const target = outcome?.configuration
+    if (!target) return
+    const mainPath =
+      plan?.game.mainConfigPath ||
+      game?.mainConfigPath ||
+      games.find((entry) => entry.mainConfigPath)?.mainConfigPath ||
+      ''
+    const gameID = target.document === 'game' ? plan?.game.id ?? game?.id ?? '' : ''
+    void openConfiguration(mainPath, gameID, target.field)
+  }
+
+  const openResolveConfiguration = () => {
+    if (!resolveTarget) return
+    const mainPath =
+      game?.mainConfigPath || games.find((entry) => entry.mainConfigPath)?.mainConfigPath || ''
+    const gameID = resolveTarget.document === 'game' ? game?.id ?? '' : ''
+    void openConfiguration(mainPath, gameID, resolveTarget.field)
   }
 
   // revert puts back one part of the machine the failure named. The helper is a
@@ -679,7 +727,16 @@ export default function App() {
         configuration={<ConfigurationMenu games={games} />}
       >
         <Stack gap="sm">
-          {error && <InfoBar severity="error">{error}</InfoBar>}
+          {error && (
+            <Stack gap="xs">
+              <InfoBar severity="error">{error}</InfoBar>
+              {resolveTarget && (
+                <Button variant="light" onClick={openResolveConfiguration}>
+                  Open configuration
+                </Button>
+              )}
+            </Stack>
+          )}
           <GamePicker games={games} onSelect={(selected) => void openGame(selected)} />
         </Stack>
       </LauncherShell>
@@ -789,6 +846,7 @@ export default function App() {
             outcome={outcome}
             running={runActive}
             onRecover={(action) => void recover(action)}
+            onConfigure={outcome?.configuration ? openFailureConfiguration : undefined}
             onRevert={(kind) => void runRevert(kind)}
             revert={revert}
             reverting={reverting}
@@ -826,12 +884,24 @@ export default function App() {
           <Stack gap="md">
             <Text size="sm">{outcome?.message}</Text>
             <Group justify="flex-end">
+              {outcome?.configuration && (
+                <Button
+                  variant="light"
+                  onClick={() => {
+                    setFailureSeen(true)
+                    openFailureConfiguration()
+                  }}
+                >
+                  Open configuration
+                </Button>
+              )}
               <Button variant="light" onClick={() => setFailureSeen(true)}>
                 Close
               </Button>
             </Group>
           </Stack>
         </Modal>
+
         <Modal
           opened={leaveAsk !== null}
           onClose={() => setLeaveAsk(null)}
@@ -890,5 +960,27 @@ export default function App() {
     )
   }
 
-  return content
+  return (
+    <>
+      {content}
+      <Modal
+        opened={configurationError !== null}
+        onClose={() => setConfigurationError(null)}
+        title="Configuration could not be opened"
+        centered
+        size="md"
+        classNames={DIALOG_CLASS_NAMES}
+        overlayProps={DIALOG_OVERLAY_PROPS}
+      >
+        <Stack gap="md">
+          <Text size="sm">{configurationError}</Text>
+          <Group justify="flex-end">
+            <Button variant="light" onClick={() => setConfigurationError(null)}>
+              Close
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </>
+  )
 }
