@@ -1,7 +1,7 @@
 import React from 'react';
 import { ActionIcon, Button, Group, Input, Stack } from '@mantine/core';
 import { IconId, IconPlus, IconTrash } from '@tabler/icons-react';
-import { SettingCard } from './SettingCard';
+import { SettingCard } from '@ageserver/ui';
 
 interface PlatformUserIdExceptionsCardProps {
     ids: string[];

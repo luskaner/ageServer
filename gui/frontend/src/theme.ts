@@ -6,9 +6,27 @@ import { createTheme, type CSSVariablesResolver, type MantineColorsTuple } from 
 // ageServer brand colour).
 const DEFAULT_ACCENT = '#60cdff';
 
-// WinUI-style font stack used across the configurator (kept from the Fluent era).
-const FONT_FAMILY =
-    '"Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif';
+/**
+ * The interface font of the desktop the window runs on.
+ *
+ * Both apps are the same code on three systems, so the stack cannot be a
+ * constant: a window that asks for Segoe UI on macOS is asking for a font that
+ * is not there and falls back to whatever the WebView picks. The platform is
+ * read from the user agent once, at module load, because a WebView reports the
+ * system it is embedded in and nothing else in the window needs to know.
+ */
+function systemFontFamily(): string {
+    const platform = navigator.userAgent;
+    if (/Mac|iPhone|iPad/.test(platform)) {
+        return '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif';
+    }
+    if (/Windows/.test(platform)) {
+        return '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
+    }
+    return 'system-ui, Cantarell, Ubuntu, "Noto Sans", sans-serif';
+}
+
+const FONT_FAMILY = systemFontFamily();
 
 // Shade 6 is the one filled controls take their colour from, so the desktop
 // accent is kept there exactly. Mantine draws the light variant of a control

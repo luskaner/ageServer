@@ -1,6 +1,6 @@
-//go:build windows
-
-package main
+// Package backdrop applies the window material a desktop can only give once the
+// native window exists.
+package backdrop
 
 import (
 	"log"
@@ -13,14 +13,14 @@ import (
 
 // Windows chooses the window backdrop by OS version. Wails covers the modern
 // case by itself: Windows 11 (build 22621 and later) draws the Mica material
-// asked for in main.go through DWMWA_SYSTEMBACKDROP_TYPE, while older versions
-// fall back to the plain blur-behind accent, which blurs whatever sits behind
-// the window without tinting it. Over a light wallpaper that leaves a dark
-// interface floating on a bright blur, so the fallback is upgraded here to the
-// acrylic variation of the same API, tinted with the surface the application is
-// themed for. Windows 7 offers neither Mica nor acrylic, and this application
-// cannot run there in any case: Wails builds on WebView2, which requires
-// Windows 10 or later.
+// asked for in the window options through DWMWA_SYSTEMBACKDROP_TYPE, while older
+// versions fall back to the plain blur-behind accent, which blurs whatever sits
+// behind the window without tinting it. Over a light wallpaper that leaves a
+// dark interface floating on a bright blur, so the fallback is upgraded here to
+// the acrylic variation of the same API, tinted with the surface the application
+// is themed for. Windows 7 offers neither Mica nor acrylic and keeps its plain
+// window background; the Windows 7 builds are not a promise that this material
+// exists there.
 
 const (
 	// dwmwaSystemBackdropType is DWMWA_SYSTEMBACKDROP_TYPE, an attribute only
@@ -60,9 +60,9 @@ type accentPolicy struct {
 	animationID   uint32
 }
 
-// setupWindowBackdrop applies the Windows backdrop the window options cannot
+// SetupWindowBackdrop applies the Windows backdrop the window options cannot
 // express, once the window exists.
-func setupWindowBackdrop(window *application.WebviewWindow) {
+func SetupWindowBackdrop(window *application.WebviewWindow) {
 	window.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
 		applyAcrylicBackdrop(window)
 	})

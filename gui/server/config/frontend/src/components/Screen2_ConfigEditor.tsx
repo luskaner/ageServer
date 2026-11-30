@@ -57,11 +57,11 @@ import { AutoManualCard } from './AutoManualCard';
 import { FolderPickerInput } from './FolderPickerInput';
 import { GameSection } from './GameSection';
 import { IPv4Input } from './IPv4Input';
-import { InfoBar } from './InfoBar';
-import { SectionHeading } from './SectionHeading';
+import { InfoBar } from '@ageserver/ui';
+import { SectionHeading } from '@ageserver/ui';
 import { PlatformUserIdExceptionsCard } from './PlatformUserIdExceptionsCard';
-import { SettingCard } from './SettingCard';
-import { SwitchSettingCard } from './SwitchSettingCard';
+import { SettingCard } from '@ageserver/ui';
+import { SwitchSettingCard } from '@ageserver/ui';
 import { UnitInput, UnitInputUnit } from './UnitInput';
 import { ConfigFile, ConfigService, Configuration, ValidationError } from '../../bindings/changeme';
 function toServiceConfiguration(config: AppConfig): Configuration {

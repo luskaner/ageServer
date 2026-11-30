@@ -1,60 +1,42 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React from 'react'
 import ReactDOM from 'react-dom/client'
-// Mantine styles must be imported before the app styles; notifications styles
-// must come after core styles (see https://mantine.dev/getting-started/).
+// The kit's tokens must be imported before the Mantine styles, which is the
+// order the old <link> in index.html produced. Notifications styles must come
+// after core styles (see https://mantine.dev/getting-started/).
+import '@ageserver/ui/style.css'
 import '@mantine/core/styles.css'
 import '@mantine/notifications/styles.css'
-import { MantineProvider } from '@mantine/core'
-import { Notifications } from '@mantine/notifications'
-import { Events } from '@wailsio/runtime'
-import { SystemService } from '../bindings/changeme'
+import { Root } from '@ageserver/ui'
+import { ConfigService, SystemService } from '../bindings/changeme'
 import App from './App'
-import { createAppTheme, cssVariablesResolver } from './theme'
+import { setAvailableGames } from './types'
 
-/**
- * The interface follows the desktop it runs on: `auto` takes the light or dark
- * scheme straight from the system, and the accent colour is read from the Go
- * side at startup, when the desktop reports a theme change and when the window
- * comes back to the front.
- */
-function Root() {
-  const [accent, setAccent] = useState('')
+// Defined once, at module level: the kit's effect lists the accessor in its
+// dependencies, and a new lambda per render would register its listeners again.
+const getAccentColour = () => SystemService.AccentColour()
 
-  useEffect(() => {
-    const readAccent = () => {
-      SystemService.AccentColour()
-        .then((colour) => setAccent(colour ?? ''))
-        .catch(() => setAccent(''))
-    }
-    readAccent()
-    // The desktop reports theme changes while the window is open. Windows does
-    // not report an accent change on its own, and the usual way of changing it
-    // is to leave the window for the system settings and come back, so reading
-    // the accent again on focus keeps the interface up to date.
-    window.addEventListener('focus', readAccent)
-    const stopListening = Events.On('system-theme-changed', readAccent)
-    return () => {
-      window.removeEventListener('focus', readAccent)
-      stopListening()
-    }
-  }, [])
+async function bootstrap() {
+  // The game catalog lives in Go (common/game) and is shared with the launcher
+  // window. It has to be in place before the first render: fieldLabel and
+  // humanMessage translate Games.age2.Hosts.0 synchronously and would otherwise
+  // print the identifiers instead of the game names.
+  try {
+    const games = await ConfigService.Games()
+    setAvailableGames(
+      (games ?? []).map((game) => ({ id: game.id, name: game.name, code: game.code })),
+    )
+  } catch (error) {
+    // Without the catalog the editor still works; its labels keep the keys.
+    console.error('Could not load the game catalog', error)
+  }
 
-  const theme = useMemo(() => createAppTheme(accent), [accent])
-
-  return (
-    <MantineProvider
-      theme={theme}
-      defaultColorScheme="auto"
-      cssVariablesResolver={cssVariablesResolver}
-    >
-      <Notifications position="bottom-right" limit={3} />
-      <App />
-    </MantineProvider>
+  ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
+    <React.StrictMode>
+      <Root getAccentColour={getAccentColour}>
+        <App />
+      </Root>
+    </React.StrictMode>,
   )
 }
 
-ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
-  <React.StrictMode>
-    <Root />
-  </React.StrictMode>,
-)
+void bootstrap()

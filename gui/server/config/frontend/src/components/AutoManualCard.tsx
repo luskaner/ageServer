@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Box, Switch } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { SettingCard, SettingCardProps } from './SettingCard';
+import { SettingCard, SettingCardProps } from '@ageserver/ui';
 
 /** What the control for the manual value receives from the card. */
 export interface ManualValueProps {

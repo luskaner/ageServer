@@ -116,16 +116,29 @@ export interface ValidationErrors {
   [key: string]: string | undefined;
 }
 
-export const AVAILABLE_GAMES = [
-  { id: 'age1', name: 'Age of Empires: DE', code: 'AoE: DE' },
-  { id: 'age2', name: 'Age of Empires II: DE', code: 'AoE II: DE' },
-  { id: 'age3', name: 'Age of Empires III: DE', code: 'AoE III: DE' },
-  { id: 'age4', name: 'Age of Empires IV: AE', code: 'AoE IV: AE' },
-  { id: 'athens', name: 'Age of Mythology: Retold', code: 'AoM: RT' },
-];
+export interface GameInfo {
+  id: string;
+  name: string;
+  code: string;
+}
 
-const GAME_NAMES = new Map(AVAILABLE_GAMES.map((game) => [game.id, game.name]));
-const GAME_ID_PATTERN = new RegExp(`\\b(?:${AVAILABLE_GAMES.map((game) => game.id).join('|')})\\b`, 'g');
+/**
+ * The games the editor offers, in the order the interface shows them. It comes
+ * from Go (common/game, through ConfigService.Games) and is installed before
+ * the first render, because fieldLabel and humanMessage translate game keys
+ * synchronously; a copy here would be a second list to keep in sync.
+ */
+export let AVAILABLE_GAMES: GameInfo[] = [];
+
+let GAME_NAMES = new Map<string, string>();
+let GAME_ID_PATTERN = new RegExp('(?:)');
+
+/** Installs the catalog Go resolved, before anything renders. */
+export function setAvailableGames(games: GameInfo[]) {
+  AVAILABLE_GAMES = games;
+  GAME_NAMES = new Map(games.map((game) => [game.id, game.name]));
+  GAME_ID_PATTERN = new RegExp(`\\b(?:${games.map((game) => game.id).join('|')})\\b`, 'g');
+}
 
 /**
  * Label of a validation field as the form shows it: the card the user sees,

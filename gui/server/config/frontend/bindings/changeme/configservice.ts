@@ -7,6 +7,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as game$0 from "../github.com/luskaner/ageServer/common/game/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
@@ -24,6 +28,19 @@ export function CreateConfigFile(path: string, configuration: $models.Configurat
  */
 export function EmbeddedBattleServerDefaults(): $CancellablePromise<{ [_ in string]?: $models.EmbeddedBattleServerDefaults } | null> {
     return $Call.ByID(2197065258);
+}
+
+/**
+ * Games returns the supported game catalog in the order the interface shows it.
+ * 
+ * The catalog is shared with the launcher window and lives in common/game, so
+ * this is the binding that lets the editor read it instead of keeping a copy of
+ * its own in TypeScript. The frontend awaits it before the first render: the
+ * labels it builds from these entries translate configuration keys, and they
+ * cannot be asynchronous.
+ */
+export function Games(): $CancellablePromise<game$0.Info[] | null> {
+    return $Call.ByID(1546950102);
 }
 
 /**

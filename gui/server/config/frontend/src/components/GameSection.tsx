@@ -22,10 +22,10 @@ import {
 } from '@tabler/icons-react';
 import { AppConfig, BattleServerConfig, EmbeddedBattleServerConfig, EmbeddedBattleServerDefaults, ValidationErrors } from '../types';
 import { BattleServerDialog } from './BattleServerDialog';
-import { InfoBar } from './InfoBar';
+import { InfoBar } from '@ageserver/ui';
 import { IPv4Input } from './IPv4Input';
-import { SectionHeading } from './SectionHeading';
-import { SettingCard } from './SettingCard';
+import { SectionHeading } from '@ageserver/ui';
+import { SettingCard } from '@ageserver/ui';
 import { AutoManualCard } from './AutoManualCard';
 
 export interface GameInfo {

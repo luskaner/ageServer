@@ -277,3 +277,45 @@ textarea {
     flex-direction: column;
     gap: 4px;
 }
+
+/* ===== Log view (launcher window) =====
+   The run log is text, not a list: it keeps the monospaced face of launcher.txt
+   so a wrapped line still reads as one line of the file, on the card fill. */
+.app-log {
+    border: 1px solid var(--app-card-border);
+    border-radius: var(--mantine-radius-sm);
+    background-color: var(--app-card-bg);
+}
+
+.app-log-line {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* ===== Progress line =====
+   The label takes the place of the console spinner: an icon that turns while the
+   run is under way, next to the last line the presenter was given. */
+.app-progress-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.app-progress-icon {
+    flex-shrink: 0;
+    animation: app-spin 1s linear infinite;
+}
+
+@keyframes app-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .app-progress-icon {
+        animation: none;
+    }
+}

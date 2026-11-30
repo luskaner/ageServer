@@ -1,6 +1,6 @@
 //go:build linux
 
-package main
+package appearance
 
 import (
 	"context"
@@ -29,9 +29,9 @@ var accentColours = map[string]string{
 // the one Windows can afford.
 const accentWatchInterval = 15 * time.Second
 
-// systemAccentColour reads the accent colour the desktop highlights controls
+// SystemAccentColour reads the accent colour the desktop highlights controls
 // with, as #rrggbb. It is empty when the desktop does not offer one.
-func systemAccentColour() string {
+func SystemAccentColour() string {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "gsettings", "get", "org.gnome.desktop.interface", "accent-color").Output()

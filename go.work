@@ -14,6 +14,7 @@ use (
 	battle-server-broadcast
 	battle-server-manager
 	common
+	gui/common
 	gui/server/config
 	launcher
 	launcher-agent

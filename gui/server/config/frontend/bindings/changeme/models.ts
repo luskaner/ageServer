@@ -175,13 +175,21 @@ export interface ReplaysConfiguration {
     "Expiry": string;
 }
 
-export interface SignConfig {
-    "Enabled": boolean;
+/**
+ * SafeConfig controls the progress the server hands to official accounts.
+ */
+export interface SafeConfig {
+    /**
+     * Enabled is any because TOML accepts both a string ('auto', 'true',
+     * 'false') and an unquoted bool; parseConfiguration normalizes it to the
+     * string the server reads.
+     */
+    "Enabled": any;
     "PlatformUserIdExceptions": string[] | null;
 }
 
-export interface SafeConfig {
-    "Enabled": any;
+export interface SignConfig {
+    "Enabled": boolean;
     "PlatformUserIdExceptions": string[] | null;
 }
 

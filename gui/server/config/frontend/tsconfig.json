@@ -5,6 +5,15 @@
     "lib": ["ES2020", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "skipLibCheck": true,
+    "paths": {
+      "@ageserver/ui": ["../../../frontend/src/index.ts"],
+      "@ageserver/ui/*": ["../../../frontend/src/*"],
+      "@mantine/*": ["./node_modules/@mantine/*"],
+      "@tabler/*": ["./node_modules/@tabler/*"],
+      "@wailsio/*": ["./node_modules/@wailsio/*"],
+      "react": ["./node_modules/@types/react"],
+      "react/*": ["./node_modules/@types/react/*"]
+    },
 
     /* Bundler mode */
     "moduleResolution": "bundler",

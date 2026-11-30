@@ -1,6 +1,6 @@
 //go:build darwin
 
-package main
+package appearance
 
 import (
 	"context"
@@ -30,9 +30,9 @@ var accentColours = map[int]string{
 // the one Windows can afford.
 const accentWatchInterval = 15 * time.Second
 
-// systemAccentColour reads the accent colour chosen in the Appearance pane of
+// SystemAccentColour reads the accent colour chosen in the Appearance pane of
 // the system settings, as #rrggbb. It is empty when the setting cannot be read.
-func systemAccentColour() string {
+func SystemAccentColour() string {
 	out, err := readDefault("AppleAccentColor")
 	if err != nil {
 		// Without the setting the desktop follows its wallpaper, which for the

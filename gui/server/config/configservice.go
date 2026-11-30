@@ -17,6 +17,7 @@ import (
 
 	"github.com/luskaner/ageServer/common"
 	"github.com/luskaner/ageServer/common/bytesize"
+	"github.com/luskaner/ageServer/common/game"
 	"github.com/pelletier/go-toml/v2"
 	"github.com/pelletier/go-toml/v2/unstable"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -51,6 +52,17 @@ func gameConfigFileName(gameID string) string {
 }
 
 type ConfigService struct{}
+
+// Games returns the supported game catalog in the order the interface shows it.
+//
+// The catalog is shared with the launcher window and lives in common/game, so
+// this is the binding that lets the editor read it instead of keeping a copy of
+// its own in TypeScript. The frontend awaits it before the first render: the
+// labels it builds from these entries translate configuration keys, and they
+// cannot be asynchronous.
+func (s *ConfigService) Games() []game.Info {
+	return slices.Clone(game.Catalog)
+}
 
 // OpenConfigFile tries the default configuration paths and returns the file's
 // path and raw contents. When there is no default file it returns no file and
@@ -2075,7 +2087,11 @@ func validateGameBattleServers(config *Configuration) []ValidationError {
 // supportedGameIDs returns the game identifiers the configuration knows about,
 // in the order they are shown.
 func supportedGameIDs() []string {
-	return []string{"age1", "age2", "age3", "age4", "athens"}
+	ids := make([]string, len(game.Catalog))
+	for index, info := range game.Catalog {
+		ids[index] = info.ID
+	}
+	return ids
 }
 
 // gameHosts returns the host list belonging to a supported game identifier.

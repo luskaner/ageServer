@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package appearance
 
 import (
 	"fmt"
@@ -31,9 +31,9 @@ var procRegGetValueW = syscall.NewLazyDLL("advapi32.dll").NewProc("RegGetValueW"
 // done often.
 const accentWatchInterval = 2 * time.Second
 
-// systemAccentColour reads the accent colour chosen for the Windows interface,
+// SystemAccentColour reads the accent colour chosen for the Windows interface,
 // as #rrggbb. It is empty when the registry holds no usable value.
-func systemAccentColour() string {
+func SystemAccentColour() string {
 	if err := procRegGetValueW.Find(); err != nil {
 		return ""
 	}

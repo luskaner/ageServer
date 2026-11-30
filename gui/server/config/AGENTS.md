@@ -291,9 +291,12 @@ element always looks the same way:
   (`OverlayCornerRadius`); the colours live in `style.css` as `--app-card-*`,
   `--app-infobar-*` and `--app-modal-*` tokens with a light and a dark value.
 
-`public/style.css` is a static asset: Vite does not hot-reload it, so a change
-there needs a window reload (`window_control` `force_reload` does not bypass the
-webview cache; load the page again with a different query string).
+The tokens and component styles live in `gui/frontend/src/style.css`, imported
+from `main.tsx` before the Mantine styles, so Vite hot-reloads them; the old
+`public/style.css` `<link>` is gone. The game catalog is installed from
+`common/game` (through `ConfigService.Games()`) before the first render: the
+labels of `fieldLabel`/`humanMessage` are synchronous and would otherwise print
+`age2` instead of the game name.
 
 ## Development
 
