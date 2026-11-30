@@ -30,16 +30,61 @@ import {
   IconFileText,
   IconFileUpload,
   IconFolderOpen,
+  IconNetwork,
   IconRefresh,
+  IconServer,
   IconSettings,
+  IconTerminal2,
 } from '@tabler/icons-react'
 import { Events } from '@wailsio/runtime'
 import { InfoBar } from '@ageserver/ui'
 import { ConfigService, SystemService } from '../bindings/github.com/luskaner/ageServer/gui/launcher/config'
-import { GlobalPage } from './pages/GlobalPage'
+import { GlobalPage, type GlobalSection } from './pages/GlobalPage'
 import { GamePage } from './pages/GamePage'
 import type { Document, GameForm, Info, MainForm, ValidationError } from './types'
 import { gameName, normalizeGame, normalizeMain } from './types'
+
+const GLOBAL_NAV_ITEMS = [
+  {
+    key: 'general',
+    label: 'General',
+    icon: <IconSettings size={18} stroke={1.6} />,
+  },
+  {
+    key: 'server',
+    label: 'Server',
+    icon: <IconNetwork size={18} stroke={1.6} />,
+  },
+  {
+    key: 'programs',
+    label: 'Server programs',
+    icon: <IconTerminal2 size={18} stroke={1.6} />,
+  },
+  {
+    key: 'manager',
+    label: 'Battle server manager',
+    icon: <IconServer size={18} stroke={1.6} />,
+  },
+] as const
+
+const GLOBAL_SECTION_INFO: Record<GlobalSection, { title: string; subtitle: string }> = {
+  general: {
+    title: 'General',
+    subtitle: 'How the launcher behaves before and after a game starts.',
+  },
+  server: {
+    title: 'Server',
+    subtitle: 'When and where the launcher starts or finds an ageServer.',
+  },
+  programs: {
+    title: 'Server programs',
+    subtitle: 'The server, its arguments and how it announces itself.',
+  },
+  manager: {
+    title: 'Battle server manager',
+    subtitle: 'Starts a battle server when the selected game needs one.',
+  },
+}
 
 const DIALOG_CLASS_NAMES = {
   content: 'app-modal-content',
@@ -72,6 +117,7 @@ function failureText(failure: unknown): string {
 export default function App() {
   const [games, setGames] = useState<Info[]>([])
   const [document, setDocument] = useState<Document | null>(null)
+  const [globalSection, setGlobalSection] = useState<GlobalSection>('general')
   const [main, setMain] = useState<MainForm | null>(null)
   const [game, setGame] = useState<GameForm | null>(null)
   const [initial, setInitial] = useState('')
@@ -99,6 +145,7 @@ export default function App() {
     setDocument(next)
     setError(null)
     if (next.kind === 'main') {
+      if (document?.kind !== 'main') setGlobalSection('general')
       const normalized = normalizeMain(next.main)
       setMain(normalized)
       setGame(null)
@@ -204,6 +251,7 @@ export default function App() {
 
   const createMain = async () => {
     try {
+      setGlobalSection('general')
       await loadDocument(await ConfigService.CreateMain())
     } catch (failure) {
       setError(failureText(failure))
@@ -225,6 +273,7 @@ export default function App() {
     setIssues([])
     setInitial('')
     setError(null)
+    setGlobalSection('general')
   }
 
   const reload = () => {
@@ -331,81 +380,84 @@ export default function App() {
 
   if (!document || !form) {
     return (
-      <Center mih="100vh" p="xl">
-        <Stack w="100%" maw={520} gap="lg">
-          <Stack gap={6} align="center">
-            <IconFileText size={48} stroke={1.4} className="hero-icon" />
-            <Title order={2} ta="center">
-              Load launcher configuration
-            </Title>
-            <Text size="sm" c="dimmed" ta="center">
-              Select the launcher's <Code>config.toml</Code> file to see and edit
-            </Text>
-          </Stack>
-
-          <Paper
-            id="config-dropzone"
-            data-file-drop-target
-            withBorder
-            radius="md"
-            p="xl"
-            className="dropzone"
-            onClick={() => void browseFile()}
-          >
-            <Stack align="center" gap="sm">
-              <IconFileUpload size={34} stroke={1.4} className="dropzone-icon" />
-              <Text fw={600}>Drag your config.toml file here</Text>
-              <Text size="sm" c="dimmed">
-                or browse your files to select it
+      <ScrollArea h="100vh" type="auto">
+        <Center mih="100vh" p="md">
+          <Stack w="100%" maw={520} gap="sm">
+            <Stack gap={6} align="center">
+              <IconFileText size={48} stroke={1.4} className="hero-icon" />
+              <Title order={2} ta="center">
+                Load launcher configuration
+              </Title>
+              <Text size="sm" c="dimmed" ta="center">
+                Select the launcher's <Code>config.toml</Code> file to see and edit
               </Text>
-              <Button
-                variant="default"
-                leftSection={<IconFolderOpen size={16} />}
-                mt="xs"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  void browseFile()
-                }}
-              >
-                Browse file
-              </Button>
             </Stack>
-          </Paper>
 
-          <Button size="md" leftSection={<IconFilePlus size={16} />} onClick={() => guard(() => void createMain())}>
-            Create new configuration
-          </Button>
-          <Menu position="bottom" width={240}>
-            <Menu.Target>
-              <Button
-                size="md"
-                variant="default"
-                leftSection={<IconDeviceGamepad2 size={16} />}
-                rightSection={<IconChevronDown size={16} />}
-                disabled={games.length === 0}
-              >
-                Create a game configuration file
-              </Button>
-            </Menu.Target>
-            <Menu.Dropdown>
-              {games.map((entry) => (
-                <Menu.Item key={entry.id} onClick={() => void createGame(entry.id)}>
-                  {entry.name}
-                </Menu.Item>
-              ))}
-            </Menu.Dropdown>
-          </Menu>
+            <Paper
+              id="config-dropzone"
+              data-file-drop-target
+              withBorder
+              radius="md"
+              p="lg"
+              className="dropzone"
+              onClick={() => void browseFile()}
+            >
+              <Stack align="center" gap="sm">
+                <IconFileUpload size={34} stroke={1.4} className="dropzone-icon" />
+                <Text fw={600}>Drag your config.toml file here</Text>
+                <Text size="sm" c="dimmed">
+                  or browse your files to select it
+                </Text>
+                <Button
+                  variant="default"
+                  leftSection={<IconFolderOpen size={16} />}
+                  mt="xs"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    void browseFile()
+                  }}
+                >
+                  Browse file
+                </Button>
+              </Stack>
+            </Paper>
 
-          {error && <InfoBar severity="error">{error}</InfoBar>}
-        </Stack>
-      </Center>
+            <Button size="md" leftSection={<IconFilePlus size={16} />} onClick={() => guard(() => void createMain())}>
+              Create new configuration
+            </Button>
+            <Menu position="bottom" width={240}>
+              <Menu.Target>
+                <Button
+                  size="md"
+                  variant="default"
+                  leftSection={<IconDeviceGamepad2 size={16} />}
+                  rightSection={<IconChevronDown size={16} />}
+                  disabled={games.length === 0}
+                >
+                  Create a game configuration file
+                </Button>
+              </Menu.Target>
+              <Menu.Dropdown>
+                {games.map((entry) => (
+                  <Menu.Item key={entry.id} onClick={() => void createGame(entry.id)}>
+                    {entry.name}
+                  </Menu.Item>
+                ))}
+              </Menu.Dropdown>
+            </Menu>
+
+            {error && <InfoBar severity="error">{error}</InfoBar>}
+          </Stack>
+        </Center>
+      </ScrollArea>
     )
   }
 
-  const title = document.kind === 'main' ? 'Global' : gameName(games, document.game)
+  const activeSection = GLOBAL_SECTION_INFO[globalSection]
+  const title = document.kind === 'main' ? activeSection.title : gameName(games, document.game)
   const subtitle =
     document.kind === 'main'
-      ? 'How the launcher starts, finds and configures the server.'
+      ? activeSection.subtitle
       : 'Commands, client and isolation for this game.'
   const fileName = document.path.split(/[\\/]/).pop() || document.suggestedName
 
@@ -501,19 +553,30 @@ export default function App() {
         >
           <style>{NAV_ITEM_CSS}</style>
           <AppShell.Section grow component={ScrollArea} px={12} py="sm">
-            <NavLink
-              label={document.kind === 'main' ? 'Global' : gameName(games, document.game)}
-              leftSection={
-                document.kind === 'main' ? (
-                  <IconSettings size={18} stroke={1.6} />
-                ) : (
-                  <IconDeviceGamepad2 size={18} stroke={1.6} />
-                )
-              }
-              active
-              className={NAV_ITEM_CLASS}
-              styles={NAV_ITEM_STYLES}
-            />
+            {document.kind === 'main' ? (
+              GLOBAL_NAV_ITEMS.map((item) => (
+                <NavLink
+                  key={item.key}
+                  label={item.label}
+                  leftSection={item.icon}
+                  active={globalSection === item.key}
+                  onClick={() => {
+                    setGlobalSection(item.key)
+                    if (isNarrowWindow) overlayNavbarHandlers.close()
+                  }}
+                  className={NAV_ITEM_CLASS}
+                  styles={NAV_ITEM_STYLES}
+                />
+              ))
+            ) : (
+              <NavLink
+                label={gameName(games, document.game)}
+                leftSection={<IconDeviceGamepad2 size={18} stroke={1.6} />}
+                active
+                className={NAV_ITEM_CLASS}
+                styles={NAV_ITEM_STYLES}
+              />
+            )}
           </AppShell.Section>
           <AppShell.Section px={12} py="xs">
             <Group gap={8} wrap="nowrap">
@@ -565,6 +628,7 @@ export default function App() {
             )}
             {document.kind === 'main' ? (
               <GlobalPage
+                section={globalSection}
                 form={main as MainForm}
                 games={games}
                 issues={issues}

@@ -1,7 +1,6 @@
 import React from "react";
 import {
   ActionIcon,
-  Badge,
   Box,
   Button,
   Card,
@@ -23,21 +22,6 @@ import {
 import { WinUICheckbox } from "@ageserver/ui";
 import type { ValidationError } from "../types";
 
-function sourceColour(source?: string): string {
-  if (source === "game") return "teal";
-  if (source === "global") return "blue";
-  return "gray";
-}
-
-export const SourceBadge: React.FC<{ source?: string }> = ({ source }) => {
-  if (!source) return null;
-  return (
-    <Badge size="xs" variant="light" color={sourceColour(source)} tt="lowercase">
-      {source}
-    </Badge>
-  );
-};
-
 export interface FieldProps {
   label: string;
   description?: string;
@@ -49,11 +33,10 @@ export interface FieldProps {
   children?: React.ReactNode;
 }
 
-/** One setting row: title, source, control and the messages for the field. */
+/** One setting row: title, control and the messages for the field. */
 export const Field: React.FC<FieldProps> = ({
   label,
   description,
-  source,
   error,
   warning,
   control,
@@ -75,12 +58,9 @@ export const Field: React.FC<FieldProps> = ({
       gap="md"
     >
       <Box className="config-field-label" style={{ flex: 1, minWidth: 220 }}>
-        <Group gap={6} wrap="nowrap">
-          <Text size="sm" fw={600}>
-            {label}
-          </Text>
-          <SourceBadge source={source} />
-        </Group>
+        <Text size="sm" fw={600}>
+          {label}
+        </Text>
         {description && (
           <Text size="xs" c="dimmed" mt={2}>
             {description}
@@ -113,21 +93,24 @@ export const Field: React.FC<FieldProps> = ({
 );
 
 export const SectionCard: React.FC<{
-  title: string;
+  title?: string;
   description?: string;
+  hidden?: boolean;
   children: React.ReactNode;
-}> = ({ title, description, children }) => (
-  <Stack gap="sm">
-    <Box>
-      <Text size="sm" fw={600}>
-        {title}
-      </Text>
-      {description && (
-        <Text size="xs" c="dimmed" mt={2}>
-          {description}
+}> = ({ title, description, hidden = false, children }) => (
+  <Stack gap="sm" style={hidden ? { display: "none" } : undefined}>
+    {title && (
+      <Box>
+        <Text size="sm" fw={600}>
+          {title}
         </Text>
-      )}
-    </Box>
+        {description && (
+          <Text size="xs" c="dimmed" mt={2}>
+            {description}
+          </Text>
+        )}
+      </Box>
+    )}
     <Stack gap="sm">{children}</Stack>
   </Stack>
 );

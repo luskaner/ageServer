@@ -16,7 +16,10 @@ import {
 import type { Info, MainForm, ValidationError } from "../types";
 import { clone, isWindows } from "../types";
 
+export type GlobalSection = "general" | "server" | "programs" | "manager";
+
 interface Props {
+  section: GlobalSection;
   form: MainForm;
   games: Info[];
   issues: ValidationError[];
@@ -31,6 +34,7 @@ export const GlobalPage: React.FC<Props> = ({
   games,
   issues,
   sources,
+  section,
   onChange,
   onBrowseServer,
   onBrowseManager,
@@ -48,7 +52,7 @@ export const GlobalPage: React.FC<Props> = ({
 
   return (
     <Stack gap="md">
-      <SectionCard title="General" description="How the launcher behaves before and after a game starts.">
+      <SectionCard hidden={section !== "general"}>
         <CheckboxField
           label="Add a local DNS entry"
           description="Needed to connect with the official domain; requires administrator rights."
@@ -111,7 +115,7 @@ export const GlobalPage: React.FC<Props> = ({
         />
       </SectionCard>
 
-      <SectionCard title="Server" description="When and where the launcher starts or finds an ageServer.">
+      <SectionCard hidden={section !== "server"}>
         <SelectField
           label="Start the server"
           description="'auto' starts a server only when none is found."
@@ -179,7 +183,7 @@ export const GlobalPage: React.FC<Props> = ({
         />
       </SectionCard>
 
-      <SectionCard title="Server programs" description="The server, its arguments and how it announces itself.">
+      <SectionCard hidden={section !== "programs"}>
         <Field
           label="Server executable"
           description="'auto' looks for the server next to the launcher; a custom path may use environment variables."
@@ -256,7 +260,7 @@ export const GlobalPage: React.FC<Props> = ({
         />
       </SectionCard>
 
-      <SectionCard title="Battle server manager" description="Starts a battle server when the selected game needs one.">
+      <SectionCard hidden={section !== "manager"}>
         <SelectField
           label="When to run the manager"
           description="'required' starts it only for combinations that need it; 'false' disables it."
