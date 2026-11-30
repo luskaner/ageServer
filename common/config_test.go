@@ -41,17 +41,17 @@ func TestEnvProviderPreservesKeyCase(t *testing.T) {
 	}
 }
 
-// Regression for documented precedence defaults < env < file < flags.
+// Regression for documented precedence defaults < file < env < flags.
 func TestLoadKoanfLayersPrecedence(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(file, []byte(`{"Key":"from-file","onlyFile":"F"}`), 0644); err != nil {
+	if err := os.WriteFile(file, []byte(`{"Key":"from-file","Shared":"from-file","onlyFile":"F"}`), 0644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("AGESERVER_UNITTEST_Key", "from-env")
 	t.Setenv("AGESERVER_UNITTEST_OnlyEnv", "E")
 
 	newKoanf := func() *koanf.Koanf { return koanf.New(".") }
-	defaults := map[string]any{"Key": "from-defaults", "onlyDefault": "D"}
+	defaults := map[string]any{"Key": "from-defaults", "Shared": "from-defaults", "onlyDefault": "D"}
 
 	// defaults < env
 	k := newKoanf()
@@ -65,17 +65,23 @@ func TestLoadKoanfLayersPrecedence(t *testing.T) {
 		t.Fatalf("defaults missing: %q", got)
 	}
 
-	// env < file (no flags involved)
+	// defaults < file, and file < env (no flags involved)
 	k = newKoanf()
 	fsNone := pflag.NewFlagSet("none", pflag.ContinueOnError)
 	if _, err := LoadKoanfLayers(k, defaults, []string{file}, jsonParser{}, fsNone, nil, "unittest"); err != nil {
 		t.Fatal(err)
 	}
-	if got := k.String("Key"); got != "from-file" {
-		t.Fatalf("file must beat env, got %q", got)
+	if got := k.String("Shared"); got != "from-file" {
+		t.Fatalf("file must beat defaults, got %q", got)
+	}
+	if got := k.String("Key"); got != "from-env" {
+		t.Fatalf("env must beat the file, got %q", got)
 	}
 	if got := k.String("OnlyEnv"); got != "E" {
 		t.Fatalf("env value lost when file present: %q", got)
+	}
+	if got := k.String("onlyFile"); got != "F" {
+		t.Fatalf("file value lost when env present: %q", got)
 	}
 
 	// file < flags

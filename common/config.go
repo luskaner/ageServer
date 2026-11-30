@@ -29,7 +29,14 @@ func (e *KoanfFileLoadError) Unwrap() error {
 }
 
 // LoadKoanfLayers applies config layers in this order:
-// defaults < env < file < flags.
+// defaults < file < env < flags.
+//
+// The more specific layer wins, which is what every other project does and what
+// an operator expects: the file is what the program ships with or someone edited
+// on disk, the environment is what a shell, a service unit or a container sets
+// for this invocation, and a flag is what this very command line asked for. The
+// environment used to sit below the file, so a variable set for a run lost
+// silently to the file it was meant to override.
 func LoadKoanfLayers(
 	k *koanf.Koanf,
 	defaults map[string]any,
@@ -45,8 +52,6 @@ func LoadKoanfLayers(
 
 	_ = k.Load(confmap.Provider(defaults, "."), nil)
 
-	_ = k.Load(koanfEnvProvider(Name+"_"+envPrefix), nil)
-
 	usedFile := ""
 	for _, candidate := range fileCandidates {
 		if candidate == "" {
@@ -59,6 +64,8 @@ func LoadKoanfLayers(
 			return "", &KoanfFileLoadError{Path: candidate, Err: err}
 		}
 	}
+
+	_ = k.Load(koanfEnvProvider(Name+"_"+envPrefix), nil)
 
 	var posFlag *posflag.Posflag
 	if fsBindings == nil {
