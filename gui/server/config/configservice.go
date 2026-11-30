@@ -18,6 +18,7 @@ import (
 	"github.com/luskaner/ageServer/common"
 	"github.com/luskaner/ageServer/common/bytesize"
 	"github.com/luskaner/ageServer/common/game"
+	"github.com/luskaner/ageServer/common/tomledit"
 	"github.com/pelletier/go-toml/v2"
 	"github.com/pelletier/go-toml/v2/unstable"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -1127,47 +1128,14 @@ func parseConfiguration(content []byte) (*Configuration, error) {
 
 // replaceDocumentValue replaces one value in a named TOML table.
 func replaceDocumentValue(content []byte, targetSection string, key string, replacement string) ([]byte, error) {
-	parser := &unstable.Parser{KeepComments: true}
-	parser.Reset(content)
-	section := ""
-	for parser.NextExpression() {
-		expression := parser.Expression()
-		switch expression.Kind {
-		case unstable.Table, unstable.ArrayTable:
-			section = nodePath(expression)
-		case unstable.KeyValue:
-			if section == targetSection && nodeKey(expression) == key {
-				raw := expression.Raw
-				rawContent := content[raw.Offset : raw.Offset+raw.Length]
-				equals := bytes.IndexByte(rawContent, '=')
-				if equals < 0 {
-					return nil, fmt.Errorf("key %s.%s has no assignment", targetSection, key)
-				}
-				valueOffset := int(raw.Offset) + equals + 1
-				for valueOffset < len(content) && (content[valueOffset] == ' ' || content[valueOffset] == '\t') {
-					valueOffset++
-				}
-				valueEnd := int(raw.Offset + raw.Length)
-				for valueEnd > valueOffset && (content[valueEnd-1] == ' ' || content[valueEnd-1] == '\t' || content[valueEnd-1] == '\r' || content[valueEnd-1] == '\n') {
-					valueEnd--
-				}
-				replacementBytes := []byte(replacement)
-				updated := make([]byte, 0, len(content)-(valueEnd-valueOffset)+len(replacementBytes))
-				updated = append(updated, content[:valueOffset]...)
-				updated = append(updated, replacementBytes...)
-				updated = append(updated, content[valueEnd:]...)
-				return updated, nil
-			}
-		}
+	document, err := tomledit.Parse(content)
+	if err != nil {
+		return nil, err
 	}
-	if err := parser.Error(); err != nil {
-		return nil, fmt.Errorf("invalid TOML: %w", err)
+	if err := document.Set(targetSection, key, replacement); err != nil {
+		return nil, err
 	}
-	notFoundSection := targetSection
-	if notFoundSection == "" {
-		notFoundSection = "root"
-	}
-	return nil, fmt.Errorf("%s.%s was not found", notFoundSection, key)
+	return document.Bytes(), nil
 }
 
 // documentTable is a table header of a TOML document and the byte offset where
@@ -1180,155 +1148,28 @@ type documentTable struct {
 
 // documentTables lists the table headers of a TOML document in order.
 func documentTables(content []byte) ([]documentTable, error) {
-	parser := &unstable.Parser{KeepComments: true}
-	parser.Reset(content)
-	var tables []documentTable
-	// A path can start several tables (`[[Games.age2.BattleServers]]` repeats
-	// once per server), so each header is matched to its own occurrence.
-	seen := make(map[string]int)
-	for parser.NextExpression() {
-		expression := parser.Expression()
-		if expression.Kind != unstable.Table && expression.Kind != unstable.ArrayTable {
-			continue
-		}
-		path := nodePath(expression)
-		arrayTable := expression.Kind == unstable.ArrayTable
-		key := fmt.Sprintf("%t:%s", arrayTable, path)
-		occurrence := seen[key]
-		seen[key]++
-		// The unstable parser does not fill Raw for table headers, so the
-		// offset is taken from the header line itself.
-		offset, err := tableHeaderOffset(content, path, arrayTable, occurrence)
-		if err != nil {
-			return nil, err
-		}
-		tables = append(tables, documentTable{path: path, offset: offset, arrayTable: arrayTable})
-	}
-	if err := parser.Error(); err != nil {
-		return nil, fmt.Errorf("invalid TOML: %w", err)
-	}
-	return tables, nil
-}
-
-// tableHeaderOffset finds the byte offset of the `[path]` (or `[[path]]`) line
-// that starts a table. Matching whole lines, and not the first occurrence of
-// the header text, keeps headers quoted inside comments from being taken for
-// the table itself.
-func tableHeaderOffset(content []byte, path string, arrayTable bool, occurrence int) (int, error) {
-	header := "[" + path + "]"
-	if arrayTable {
-		header = "[[" + path + "]]"
-	}
-	found := 0
-	offset := 0
-	for offset < len(content) {
-		next := bytes.IndexByte(content[offset:], '\n')
-		var line []byte
-		if next < 0 {
-			line = content[offset:]
-			next = len(content)
-		} else {
-			line = content[offset : offset+next]
-			next = offset + next + 1
-		}
-		trimmed := strings.TrimSpace(string(line))
-		if strings.HasPrefix(trimmed, header) {
-			// A table header may be followed by a comment on the same line.
-			rest := strings.TrimSpace(trimmed[len(header):])
-			if rest == "" || strings.HasPrefix(rest, "#") {
-				if found == occurrence {
-					return offset, nil
-				}
-				found++
-			}
-		}
-		offset = next
-	}
-	return 0, fmt.Errorf("table %s occurrence %d was not found", header, occurrence)
-}
-
-// ensureDocumentValue replaces an editable value, adding the key (and the
-// table that holds it) when an older document does not have it yet: documents
-// written before a setting existed would otherwise fail to save.
-func ensureDocumentValue(content []byte, targetSection string, key string, replacement string) ([]byte, error) {
-	if updated, err := replaceDocumentValue(content, targetSection, key, replacement); err == nil {
-		return updated, nil
-	}
-	tables, err := documentTables(content)
+	tables, err := tomledit.Tables(content)
 	if err != nil {
 		return nil, err
 	}
-	line := key + " = " + replacement + "\n"
-	if targetSection == "" {
-		// Root keys have to stay above the first table.
-		insertAt := len(content)
-		if len(tables) > 0 {
-			insertAt = tables[0].offset
-		}
-		return insertDocumentLine(content, insertAt, line), nil
+	result := make([]documentTable, 0, len(tables))
+	for _, table := range tables {
+		result = append(result, documentTable{path: table.Path, offset: table.Offset, arrayTable: table.ArrayTable})
 	}
-	sectionIndex := -1
-	for index, table := range tables {
-		if table.path == targetSection {
-			sectionIndex = index
-			break
-		}
-	}
-	if sectionIndex == -1 {
-		// The table is missing too. It goes next to its siblings ([Games.age3]
-		// with the other games), before whatever closes that group, so the
-		// document keeps reading in order; when the group is missing as well it
-		// is appended at the end.
-		block := "[" + targetSection + "]\n" + line
-		if dot := strings.LastIndex(targetSection, "."); dot >= 0 {
-			parent := targetSection[:dot+1]
-			last := -1
-			for index, table := range tables {
-				if strings.HasPrefix(table.path, parent) {
-					last = index
-				}
-			}
-			if last >= 0 {
-				end := len(content)
-				if last+1 < len(tables) {
-					end = tables[last+1].offset
-				}
-				insertAt := blockCutEnd(content, tableBlock{start: tables[last].offset, end: end})
-				return insertDocumentLine(content, insertAt, block), nil
-			}
-		}
-		if len(content) > 0 && content[len(content)-1] != '\n' {
-			content = append(content, '\n')
-		}
-		return append(content, []byte("\n"+block)...), nil
-	}
-	// Insert the key at the end of its table, before the next header.
-	insertAt := len(content)
-	if sectionIndex+1 < len(tables) {
-		insertAt = tables[sectionIndex+1].offset
-	}
-	return insertDocumentLine(content, insertAt, line), nil
+	return result, nil
 }
 
-// insertDocumentLine inserts a complete TOML line at the given offset, keeping
-// it on a line of its own and away from the line that follows it.
-func insertDocumentLine(content []byte, offset int, line string) []byte {
-	prefix := ""
-	if offset > 0 && content[offset-1] != '\n' {
-		prefix = "\n"
+// ensureDocumentValue replaces an editable value, adding the key (and the
+// table that holds it) when an older document does not have it yet.
+func ensureDocumentValue(content []byte, targetSection string, key string, replacement string) ([]byte, error) {
+	document, err := tomledit.Parse(content)
+	if err != nil {
+		return nil, err
 	}
-	suffix := ""
-	if offset < len(content) {
-		// A blank line separates the new key from the table header that follows.
-		suffix = "\n"
+	if err := document.Ensure(targetSection, key, replacement); err != nil {
+		return nil, err
 	}
-	updated := make([]byte, 0, len(content)+len(prefix)+len(line)+len(suffix))
-	updated = append(updated, content[:offset]...)
-	updated = append(updated, prefix...)
-	updated = append(updated, line...)
-	updated = append(updated, suffix...)
-	updated = append(updated, content[offset:]...)
-	return updated
+	return document.Bytes(), nil
 }
 
 // nodeKey returns the first key component from an AST node.
@@ -1352,92 +1193,12 @@ func nodePath(node *unstable.Node) string {
 
 // writeConfigFile writes a new document through a temporary file replacement.
 func writeConfigFile(path string, content []byte) error {
-	fileInfo, err := os.Stat(path)
-	if err != nil {
-		return fmt.Errorf("stat configuration file: %w", err)
-	}
-	temporaryPath, err := createTemporaryConfig(filepath.Dir(path), content, fileInfo.Mode().Perm())
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(temporaryPath) }()
-
-	return replaceConfigFile(path, temporaryPath)
+	return tomledit.WriteFile(path, content)
 }
 
 // writeNewConfigFile creates a file without replacing an existing destination.
 func writeNewConfigFile(path string, content []byte) error {
-	directory := filepath.Dir(path)
-	if err := os.MkdirAll(directory, 0o755); err != nil {
-		return fmt.Errorf("create configuration directory: %w", err)
-	}
-	if _, err := os.Stat(path); err == nil {
-		return fmt.Errorf("create configuration file: destination %q already exists", path)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("check configuration destination: %w", err)
-	}
-	temporaryPath, err := createTemporaryConfig(directory, content, 0o644)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(temporaryPath) }()
-	if err := os.Rename(temporaryPath, path); err != nil {
-		return fmt.Errorf("create configuration file: %w", err)
-	}
-	return nil
-}
-
-// createTemporaryConfig writes content to a temporary file with the given permissions.
-func createTemporaryConfig(directory string, content []byte, permissions os.FileMode) (string, error) {
-	temporary, err := os.CreateTemp(directory, ".config.toml-*")
-	if err != nil {
-		return "", fmt.Errorf("create temporary configuration file: %w", err)
-	}
-	temporaryPath := temporary.Name()
-
-	if err := temporary.Chmod(permissions); err != nil {
-		_ = temporary.Close()
-		_ = os.Remove(temporaryPath)
-		return "", fmt.Errorf("set temporary configuration permissions: %w", err)
-	}
-	if _, err := temporary.Write(content); err != nil {
-		_ = temporary.Close()
-		_ = os.Remove(temporaryPath)
-		return "", fmt.Errorf("write temporary configuration file: %w", err)
-	}
-	if err := temporary.Close(); err != nil {
-		_ = os.Remove(temporaryPath)
-		return "", fmt.Errorf("close temporary configuration file: %w", err)
-	}
-	return temporaryPath, nil
-}
-
-// replaceConfigFile swaps the original with the temporary file and rolls back on failure.
-func replaceConfigFile(path string, temporaryPath string) error {
-	backup, err := os.CreateTemp(filepath.Dir(path), ".config.toml-backup-*")
-	if err != nil {
-		return fmt.Errorf("create configuration backup: %w", err)
-	}
-	backupPath := backup.Name()
-	if err := backup.Close(); err != nil {
-		_ = os.Remove(backupPath)
-		return fmt.Errorf("close configuration backup: %w", err)
-	}
-	if err := os.Remove(backupPath); err != nil {
-		return fmt.Errorf("prepare configuration backup: %w", err)
-	}
-	defer func() { _ = os.Remove(backupPath) }()
-
-	if err := os.Rename(path, backupPath); err != nil {
-		return fmt.Errorf("create configuration backup: %w", err)
-	}
-	if err := os.Rename(temporaryPath, path); err != nil {
-		if restoreErr := os.Rename(backupPath, path); restoreErr != nil {
-			return fmt.Errorf("replace configuration file: %w; restore failed: %v", err, restoreErr)
-		}
-		return fmt.Errorf("replace configuration file: %w", err)
-	}
-	return nil
+	return tomledit.WriteNewFile(path, content)
 }
 
 // validateMainDocument validates config.toml on its own. The battle servers and
@@ -2350,36 +2111,15 @@ func rewriteBattleServersSection(content []byte, section, gameID string, servers
 // removeDocumentValue removes a key assigned inside a named table, together
 // with the rest of its line. It reports whether the key was there.
 func removeDocumentValue(content []byte, targetSection string, key string) ([]byte, bool, error) {
-	parser := &unstable.Parser{KeepComments: true}
-	parser.Reset(content)
-	section := ""
-	for parser.NextExpression() {
-		expression := parser.Expression()
-		switch expression.Kind {
-		case unstable.Table, unstable.ArrayTable:
-			section = nodePath(expression)
-		case unstable.KeyValue:
-			if section != targetSection || nodeKey(expression) != key {
-				continue
-			}
-			start := int(expression.Raw.Offset)
-			end := start + int(expression.Raw.Length)
-			for end < len(content) && content[end] != '\n' {
-				end++
-			}
-			if end < len(content) {
-				end++
-			}
-			updated := make([]byte, 0, len(content)-(end-start))
-			updated = append(updated, content[:start]...)
-			updated = append(updated, content[end:]...)
-			return updated, true, nil
-		}
+	document, err := tomledit.Parse(content)
+	if err != nil {
+		return nil, false, err
 	}
-	if err := parser.Error(); err != nil {
-		return nil, false, fmt.Errorf("invalid TOML: %w", err)
+	removed, err := document.Delete(targetSection, key)
+	if err != nil {
+		return nil, false, err
 	}
-	return content, false, nil
+	return document.Bytes(), removed, nil
 }
 
 // tableBlock is a table header and the byte range it owns: from the header to
@@ -2481,24 +2221,11 @@ type tableEntry struct {
 
 // hasDocumentValue reports whether a named table assigns a key.
 func hasDocumentValue(content []byte, targetSection string, key string) (bool, error) {
-	parser := &unstable.Parser{KeepComments: true}
-	parser.Reset(content)
-	section := ""
-	for parser.NextExpression() {
-		expression := parser.Expression()
-		switch expression.Kind {
-		case unstable.Table, unstable.ArrayTable:
-			section = nodePath(expression)
-		case unstable.KeyValue:
-			if section == targetSection && nodeKey(expression) == key {
-				return true, nil
-			}
-		}
+	document, err := tomledit.Parse(content)
+	if err != nil {
+		return false, err
 	}
-	if err := parser.Error(); err != nil {
-		return false, fmt.Errorf("invalid TOML: %w", err)
-	}
-	return false, nil
+	return document.Has(targetSection, key)
 }
 
 // lastKeyValueEnd is where the last key of a table block ends, the newline

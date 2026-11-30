@@ -105,6 +105,15 @@ func generate(currentWindowsOS OperatingSystem) error {
 	guiLauncher.AddEnv(OSLinux.Goos(), "CGO_ENABLED=0")
 	guiLauncher.AddEnv(OSMacOS.Goos(), "CGO_ENABLED=0")
 	launcherArchive.AddBinaryWithDestination(guiLauncher, "launcher")
+	// The configurator is a separate program at the archive root. It is not
+	// the internal privileged helper, which keeps its `bin/config` destination.
+	guiLauncherConfig := NewBinary("./gui/launcher/config", Targets64)
+	guiLauncherConfig.AddTags(OSLinux.Goos(), "purego")
+	guiLauncherConfig.AddTags(OSMacOS.Goos(), "purego")
+	guiLauncherConfig.AddEnv(OSLinux.Goos(), "CGO_ENABLED=0")
+	guiLauncherConfig.AddEnv(OSMacOS.Goos(), "CGO_ENABLED=0")
+	launcherArchive.AddBinaryWithDestination(guiLauncherConfig, "config")
+	launcherArchive.AddDocFiles("docs", nil, nil, "gui/launcher/config/README-configurator.md")
 	launcherAgent := NewBinary("./launcher-agent", Targets64)
 	launcherArchive.AddAuxiliarBinary(launcherAgent)
 	launcherConfig := NewBinary("./launcher-config", Targets64)

@@ -1,0 +1,131 @@
+/* The window is translucent so the native backdrop shows through; the rail and
+   header use the same layered surfaces as the shared kit's cards. */
+.config-shell {
+  display: flex;
+  min-height: 100vh;
+  align-items: stretch;
+}
+
+.config-rail {
+  width: 248px;
+  flex: 0 0 248px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 18px 12px 12px;
+  border-right: 1px solid var(--app-card-border);
+  background: color-mix(in srgb, var(--mantine-color-body) 55%, transparent);
+  backdrop-filter: blur(24px);
+  overflow-y: auto;
+}
+
+.config-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px 12px;
+}
+
+.config-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.config-nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--mantine-radius-sm);
+  color: var(--mantine-color-text);
+  text-align: left;
+}
+
+.config-nav-item:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.config-nav-item.is-active {
+  background: var(--mantine-color-default-selected);
+}
+
+.config-dirty {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+  background: var(--mantine-color-yellow-6);
+}
+
+.config-rail-footer {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--app-card-border);
+}
+
+.config-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.config-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--app-card-border);
+  background: color-mix(in srgb, var(--mantine-color-body) 70%, transparent);
+  backdrop-filter: blur(24px);
+}
+
+.config-title {
+  min-width: 0;
+}
+
+.config-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.config-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 24px 40px;
+  overflow-y: auto;
+}
+
+.config-card {
+  background: var(--app-card-bg);
+}
+
+.config-field + .config-field {
+  border-top: 1px solid var(--app-card-border);
+}
+
+/* The rail becomes a strip in a narrow window: the header stacks its actions
+   under the title instead of overflowing the document. */
+@media (max-width: 760px) {
+  .config-rail {
+    width: 190px;
+    flex-basis: 190px;
+  }
+
+  .config-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+}

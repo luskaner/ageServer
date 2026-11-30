@@ -1061,6 +1061,25 @@ func TestRunRootMulticastInvalid(t *testing.T) {
 	}
 }
 
+func TestRunRootPortInvalid(t *testing.T) {
+	restore := applyOverrides(t, runRootOverrides{
+		gameId:        "age2",
+		isAdmin:       false,
+		gameSupported: true,
+		cfg: func() *launcher.Configuration {
+			c := validLauncherConfig()
+			c.Server.AnnouncePorts = []int{70000}
+			return c
+		},
+	})
+	defer restore()
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	_, exitCode := Run(context.Background(), fs)
+	if exitCode != launcher.ErrInvalidAnnouncePorts {
+		t.Errorf("expected %d for invalid announce port, got %d", launcher.ErrInvalidAnnouncePorts, exitCode)
+	}
+}
+
 func TestRunRootServerFoundByDiscovery(t *testing.T) {
 	discoveredUUID := uuid.New()
 	restore := applyOverrides(t, runRootOverrides{

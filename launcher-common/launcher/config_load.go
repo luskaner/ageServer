@@ -213,8 +213,12 @@ func AutoTrueFalseValues() mapset.Set[string] { return values(autoValue, ModeTru
 // a certificate is trusted in the system one or not at all, and offering a value
 // the run would reject would be worse than not offering it.
 func CanTrustCertificateValues() mapset.Set[string] {
+	return canTrustCertificateValues(runtime.GOOS)
+}
+
+func canTrustCertificateValues(goos string) mapset.Set[string] {
 	validValues := values(autoValue, ModeFalse, "user", "local")
-	if runtime.GOOS == "linux" {
+	if goos == "linux" {
 		validValues.Remove("user")
 	}
 	return validValues

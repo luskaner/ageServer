@@ -957,6 +957,14 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 		reportOrDiscard().Warn("The client arguments ask for {ApiCertFilePath}, but with the API embedded in the server no separate certificate file is written unless {CertFilePath} is used too; the placeholder is left as-is.")
 	}
 	if serverStart == "auto" {
+		if ec := launcher.ValidateAnnouncePorts(reportOrDiscard(), cfg.Server.AnnouncePorts); ec != common.ErrSuccess {
+			atomicExitCode.Store(int32(ec))
+			return
+		}
+		if ec := launcher.ValidateAnnounceMulticastGroups(reportOrDiscard(), cfg.Server.AnnounceMulticastGroups); ec != common.ErrSuccess {
+			atomicExitCode.Store(int32(ec))
+			return
+		}
 		announcePorts := cfg.Server.AnnouncePorts
 		ports := mapset.NewThreadUnsafeSetWithSize[uint16](len(announcePorts))
 		for _, portInt := range announcePorts {

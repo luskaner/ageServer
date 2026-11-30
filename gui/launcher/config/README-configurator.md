@@ -1,0 +1,19 @@
+ageServer Launcher Configurator
+===============================
+
+`config` is the graphical editor for the launcher configuration. It edits
+`resources/config.toml` (global settings) and one `resources/config.<game>.toml`
+at a time (commands, game client and isolation).
+
+Start it from this folder. It opens `resources/config.toml` automatically when it
+exists; otherwise use **Open default configuration**, **Browse** or **Create new
+configuration**. A game document is opened from the game list. Drag a `.toml`
+file onto the window to open it.
+
+Saving preserves comments, unknown keys and the values you did not change. The
+window validates in Go and refuses to save a document with errors; warnings are
+shown but do not block.
+
+`config` is not `bin/config`. The latter is the internal privileged helper the
+launcher invokes to change the hosts file and certificates, and it should not be
+run as an editor.

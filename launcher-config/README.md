@@ -1,6 +1,9 @@
 # Launcher Config
 
-This executable makes and revert configuration changes and is executed by `launcher` or manually:
+This is the internal privileged helper, not the graphical configurator. The editor
+is the `config` binary at the launcher archive root (`gui/launcher/config`).
+
+This executable makes and reverts configuration changes and is executed by `launcher` or manually:
 
 - Isolated metadata directory (except AoE I).
 - Isolated profiles directory.

@@ -74,4 +74,7 @@ const (
 	// ErrReadApiCACert is the code for an API server that answered but whose
 	// certificate could not be read or parsed.
 	ErrReadApiCACert
+	// ErrInvalidAnnouncePorts is the code for an announce port outside 1-65535.
+	// The run stores ports as uint16, so an out-of-range value would wrap.
+	ErrInvalidAnnouncePorts
 )

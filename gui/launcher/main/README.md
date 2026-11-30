@@ -34,7 +34,9 @@ stays with its terminal open and offers what can still be done: the recovery of 
 path the run could not find, the revert of the part of the machine the failure
 names, and the way back to `Session`. The server is configured in `config.toml`;
 when a launch is set to discover one and the LAN is empty, the window offers to
-start a server of its own.
+start a server of its own. The separate `config` window in the archive root (see
+[`gui/launcher/config`](../config/README.md)) edits both configuration files;
+`bin/config` is the internal helper, not the editor.
 
 ## Development
 
