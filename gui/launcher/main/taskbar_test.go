@@ -157,7 +157,7 @@ func TestTaskbarProgressFor(t *testing.T) {
 		{name: "the server", states: map[string]string{"game": stepDone, "server": stepActive}, kind: taskbarIndeterminate},
 		// A skipped step is not work of this launch, so it is in neither half.
 		{name: "skipped steps are not counted", states: map[string]string{"game": stepDone, "server": stepDone, "revert": stepActive, "hosts": stepSkipped}, kind: taskbarValue, value: 30},
-		{name: "stopped at the failure", states: map[string]string{"game": stepDone, "server": stepFailed}, kind: taskbarValue, value: 18},
+		{name: "stopped at the failure", states: map[string]string{"game": stepDone, "server": stepFailed}, kind: taskbarValue, value: 27},
 		{name: "all of it", states: func() map[string]string {
 			states := map[string]string{}
 			for _, entry := range launchStepCatalog {

@@ -46,13 +46,14 @@ const (
 // ordered vocabulary; which of them applies is decided per run.
 // The server is one step: looking for one, connecting to one and starting this
 // launch's own are decisions of the same page, so they are not a second step the
-// rail has to walk through. The revert of a previous run sits after it because
-// the teardown that does it is the first work of the run, once the game and the
-// server are settled.
+// rail has to walk through. The revert of a previous run is listed before it
+// because undoing what an interrupted run left behind is the first work of the
+// launch; the server page is the question asked before the run and the start of
+// this launch's own server later in it.
 var launchStepCatalog = []struct{ id, label, hint string }{
 	{"game", "Find the game", "locates the installed game launcher"},
-	{"server", "Server", "connects to one or starts this launch's own"},
 	{"revert", "Revert the previous run", "puts back what an interrupted run left behind"},
+	{"server", "Server", "connects to one or starts this launch's own"},
 	{"setup", "Set up the machine", "runs the configured setup command"},
 	{"battle", "Battle server", "starts the manager where the game needs one"},
 	{"hosts", "Hosts file", "points the official domain at the server"},

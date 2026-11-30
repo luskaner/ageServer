@@ -87,7 +87,10 @@ behind — the revert of the previous execution — so `steps.enterStage` opens 
 line of that stage that names another phase ("already running, waiting") is
 dropped instead of taking the page over, and a failure there is the revert page's
 failure. Without a page of its own, its "Cleaning up" opened the last page before
-the launch had started, and every page before it was then stuck.
+the launch had started, and every page before it was then stuck. The page is
+listed before the server step: the teardown is the first work of the launch,
+while the server page is the question asked before the run and the start of this
+launch's own server inside it.
 
 The window *follows* the page of the step in progress (`App`'s `follow`), which is
 what makes the rail show where the run is: a launch that adds hosts and
