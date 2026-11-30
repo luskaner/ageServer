@@ -3,7 +3,8 @@
 A Wails v3 window that edits the launcher's configuration without a text editor:
 
 - `config.toml` for the global settings (server, certificate, API, discovery);
-- one `config.<game>.toml` at a time for commands, the game client and isolation.
+- one `config.<game>.toml` at a time for commands, the game client, certificates
+  and isolation.
 
 It loads the same defaults and the same file overlay as `launcher.LoadConfig`, but
 it reads **only files**: environment variables and command-line flags belong to a

@@ -13,7 +13,10 @@ import {
 import type { GameForm, ValidationError } from "../types";
 import { clone, isMac, isWindows } from "../types";
 
+export type GameSection = "commands" | "client" | "certificates" | "isolation";
+
 interface Props {
+  section: GameSection;
   form: GameForm;
   gameID: string;
   hasCertificateStore: boolean;
@@ -38,6 +41,7 @@ function officialOptions(gameID: string): string[] {
 }
 
 export const GamePage: React.FC<Props> = ({
+  section,
   form,
   gameID,
   hasCertificateStore,
@@ -67,7 +71,11 @@ export const GamePage: React.FC<Props> = ({
 
   return (
     <Stack gap="md">
-      <SectionCard title="Commands" description="Run around the launch; an empty list disables the command.">
+      <SectionCard
+        hidden={section !== "commands"}
+        title="Commands"
+        description="Run around the launch; an empty list disables the command."
+      >
         <ArgumentsField
           label="Setup command"
           description="Runs before anything is configured. It must exit with 0 for the launch to continue."
@@ -89,6 +97,7 @@ export const GamePage: React.FC<Props> = ({
       </SectionCard>
 
       <SectionCard
+        hidden={section !== "client"}
         title="Game client"
         description={
           hasCertificateStore
@@ -165,6 +174,7 @@ export const GamePage: React.FC<Props> = ({
       </SectionCard>
 
       <SectionCard
+        hidden={section !== "certificates"}
         title="Certificates"
         description={
           hasCertificateStore
@@ -195,7 +205,11 @@ export const GamePage: React.FC<Props> = ({
         )}
       </SectionCard>
 
-      <SectionCard title="Isolation" description="Keeps profiles and metadata apart per launcher and game.">
+      <SectionCard
+        hidden={section !== "isolation"}
+        title="Isolation"
+        description="Keeps profiles and metadata apart per launcher and game."
+      >
         {gameID !== "age1" && (
           <SelectField
             label="Isolate metadata"

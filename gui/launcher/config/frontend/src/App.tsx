@@ -23,6 +23,7 @@ import {
 import { useDisclosure, useMediaQuery } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
 import {
+  IconCertificate,
   IconChevronDown,
   IconDeviceFloppy,
   IconDeviceGamepad2,
@@ -30,6 +31,7 @@ import {
   IconFileText,
   IconFileUpload,
   IconFolderOpen,
+  IconFolders,
   IconNetwork,
   IconRefresh,
   IconServer,
@@ -40,7 +42,7 @@ import { Events } from '@wailsio/runtime'
 import { InfoBar } from '@ageserver/ui'
 import { ConfigService, SystemService } from '../bindings/github.com/luskaner/ageServer/gui/launcher/config'
 import { GlobalPage, type GlobalSection } from './pages/GlobalPage'
-import { GamePage } from './pages/GamePage'
+import { GamePage, type GameSection } from './pages/GamePage'
 import type { Document, GameForm, Info, MainForm, ValidationError } from './types'
 import { gameName, normalizeGame, normalizeMain } from './types'
 
@@ -66,6 +68,46 @@ const GLOBAL_NAV_ITEMS = [
     icon: <IconServer size={18} stroke={1.6} />,
   },
 ] as const
+
+const GAME_NAV_ITEMS = [
+  {
+    key: 'commands',
+    label: 'Commands',
+    icon: <IconTerminal2 size={18} stroke={1.6} />,
+  },
+  {
+    key: 'client',
+    label: 'Game client',
+    icon: <IconDeviceGamepad2 size={18} stroke={1.6} />,
+  },
+  {
+    key: 'certificates',
+    label: 'Certificates',
+    icon: <IconCertificate size={18} stroke={1.6} />,
+  },
+  {
+    key: 'isolation',
+    label: 'Isolation',
+    icon: <IconFolders size={18} stroke={1.6} />,
+  },
+] as const
+
+const GAME_SECTION_INFO: Record<GameSection, { subtitle: string; noStoreSubtitle?: string }> = {
+  commands: {
+    subtitle: 'Commands that run around the launch.',
+  },
+  client: {
+    subtitle: 'The game launcher and where the game is installed.',
+    noStoreSubtitle: 'The game launcher.',
+  },
+  certificates: {
+    subtitle: 'The server certificate this game trusts from its own store.',
+    noStoreSubtitle: 'This game has no certificate store, so there is nothing to trust in it.',
+  },
+  isolation: {
+    subtitle: 'How profiles and metadata stay apart per launcher and game.',
+  },
+}
 
 const GLOBAL_SECTION_INFO: Record<GlobalSection, { title: string; subtitle: string }> = {
   general: {
@@ -122,6 +164,7 @@ export default function App() {
   const [games, setGames] = useState<Info[]>([])
   const [document, setDocument] = useState<Document | null>(null)
   const [globalSection, setGlobalSection] = useState<GlobalSection>('general')
+  const [gameSection, setGameSection] = useState<GameSection>('commands')
   const [main, setMain] = useState<MainForm | null>(null)
   const [game, setGame] = useState<GameForm | null>(null)
   const [initial, setInitial] = useState('')
@@ -156,6 +199,7 @@ export default function App() {
       setGame(null)
       setInitial(JSON.stringify(normalized))
     } else {
+      if (document?.kind !== 'game' || document.game !== next.game) setGameSection('commands')
       const normalized = normalizeGame(next.gameForm)
       setGame(normalized)
       setMain(null)
@@ -244,6 +288,7 @@ export default function App() {
     setInitial('')
     setError(null)
     setGlobalSection('general')
+    setGameSection('commands')
     setGameTemplate(null)
   }
 
@@ -513,14 +558,15 @@ export default function App() {
   }
 
   const activeSection = GLOBAL_SECTION_INFO[globalSection]
-  const title = document.kind === 'main' ? activeSection.title : gameName(games, document.game)
   const hasCertificateStore = games.find((entry) => entry.id === document.game)?.hasCertificateStore ?? true
+  const activeGameSection = GAME_SECTION_INFO[gameSection]
+  const title = document.kind === 'main' ? activeSection.title : gameName(games, document.game)
   const subtitle =
     document.kind === 'main'
       ? activeSection.subtitle
       : hasCertificateStore
-        ? 'Commands, client, certificates and isolation for this game.'
-        : 'Commands, client and isolation for this game.'
+        ? activeGameSection.subtitle
+        : (activeGameSection.noStoreSubtitle ?? activeGameSection.subtitle)
   const fileName = document.path.split(/[\\/]/).pop() || document.suggestedName
 
   return (
@@ -631,13 +677,28 @@ export default function App() {
                 />
               ))
             ) : (
-              <NavLink
-                label={gameName(games, document.game)}
-                leftSection={<IconDeviceGamepad2 size={18} stroke={1.6} />}
-                active
-                className={NAV_ITEM_CLASS}
-                styles={NAV_ITEM_STYLES}
-              />
+              <>
+                <Group gap={8} px={8} py={6} wrap="nowrap">
+                  <IconDeviceGamepad2 size={18} stroke={1.6} />
+                  <Text size="sm" fw={600} truncate>
+                    {gameName(games, document.game)}
+                  </Text>
+                </Group>
+                {GAME_NAV_ITEMS.map((item) => (
+                  <NavLink
+                    key={item.key}
+                    label={item.label}
+                    leftSection={item.icon}
+                    active={gameSection === item.key}
+                    onClick={() => {
+                      setGameSection(item.key)
+                      if (isNarrowWindow) overlayNavbarHandlers.close()
+                    }}
+                    className={NAV_ITEM_CLASS}
+                    styles={NAV_ITEM_STYLES}
+                  />
+                ))}
+              </>
             )}
           </AppShell.Section>
           <AppShell.Section px={12} py="xs">
@@ -716,6 +777,7 @@ export default function App() {
               />
             ) : (
               <GamePage
+                section={gameSection}
                 form={game as GameForm}
                 gameID={document.game}
                 hasCertificateStore={hasCertificateStore}

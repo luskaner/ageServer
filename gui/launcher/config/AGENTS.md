@@ -18,6 +18,9 @@
   a game document exposes `Client.Path` and `Config.Certificate.CanTrustInGame`.
   AoE I: DE and AoE IV: AE have none and say "Not applicable" instead; the other
   games inherit the global value and can override it per document.
+- A game document uses the same one-section-at-a-time rail as the global one:
+  Commands, Game client, Certificates and Isolation. The cards stay mounted and
+  use `hidden`, so moving between sections never discards edits.
 - Validation is Go-only: the window calls `ValidateMain`/`ValidateGame` for live
   feedback and the save methods validate again. Warnings do not block; a TOML
   syntax error prevents opening the editor.
