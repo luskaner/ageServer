@@ -165,7 +165,9 @@ picture, and a user must not read "None" as "no battle server at all".
 A game that is not in `Games.Enabled` is read-only: its two cards are passed
 `disabled`, so they keep their summary but cannot be opened, and the page says
 why. A per-game document always carries its game in `Games.Enabled`, so its page
-is editable.
+is editable. A field that does not apply to the game is omitted, not disabled:
+the embedded `Name` is only shown for AoE II: DE, and the out-of-band port only
+for games that use it.
 
 ### Embedded battle server defaults
 

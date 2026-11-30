@@ -152,6 +152,24 @@ func TestValidateGameWithoutCertificateStoreDoesNotRequireClientPath(t *testing.
 	}
 }
 
+func TestValidateGameWithoutMetadataIgnoresIt(t *testing.T) {
+	for _, metadata := range []string{"nonsense", ModeTrue} {
+		configuration := validGameConfiguration()
+		configuration.Client.Executable.Path = "/opt/game/launcher"
+		configuration.Client.Path = ModeAuto
+		configuration.Client.Isolation.Metadata = metadata
+		configuration.Client.Isolation.Profiles = ModeFalse
+		configuration.Client.Isolation.Path = ModeAuto
+		issues := ValidateGame(configuration, ValidationContext{GameID: game.AoE1, GOOS: "linux"})
+		if hasIssue(issues, "Client.Isolation.Metadata", SeverityError) {
+			t.Errorf("ValidateGame() validated metadata %q for a game that has none: %+v", metadata, issues)
+		}
+		if hasIssue(issues, "Client.Isolation.Path", SeverityError) {
+			t.Errorf("ValidateGame() required an isolation path for ignored metadata %q: %+v", metadata, issues)
+		}
+	}
+}
+
 func TestValidateGameEmptyCommandArgument(t *testing.T) {
 	configuration := validGameConfiguration()
 	configuration.Config.SetupCommand = []string{"cmd", ""}

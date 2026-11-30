@@ -16,8 +16,10 @@
   Other empty lists are written as `[]`.
 - `common/game.Info.HasCertificateStore` is the capability that decides whether
   a game document exposes `Client.Path` and `Config.Certificate.CanTrustInGame`.
-  AoE I: DE and AoE IV: AE have none and say "Not applicable" instead; the other
-  games inherit the global value and can override it per document.
+  AoE I: DE and AoE IV: AE have none, so those settings and their section are
+  omitted rather than shown disabled; the other games inherit the global value
+  and can override it per document. Any setting that does not apply to the game
+  being edited is omitted, not rendered read-only.
 - A game document uses the same one-section-at-a-time rail as the global one:
   Commands, Game client, Certificates and Isolation. The cards stay mounted and
   use `hidden`, so moving between sections never discards edits.

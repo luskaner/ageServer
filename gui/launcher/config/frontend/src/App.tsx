@@ -102,10 +102,9 @@ const GAME_SECTION_INFO: Record<GameSection, { subtitle: string; noStoreSubtitle
   },
   certificates: {
     subtitle: 'The server certificate this game trusts from its own store.',
-    noStoreSubtitle: 'This game has no certificate store, so there is nothing to trust in it.',
   },
   isolation: {
-    subtitle: 'How profiles and metadata stay apart per launcher and game.',
+    subtitle: 'How isolated data is kept per launcher and game.',
   },
 }
 
@@ -559,7 +558,10 @@ export default function App() {
 
   const activeSection = GLOBAL_SECTION_INFO[globalSection]
   const hasCertificateStore = games.find((entry) => entry.id === document.game)?.hasCertificateStore ?? true
-  const activeGameSection = GAME_SECTION_INFO[gameSection]
+  const activeGameSectionKey: GameSection =
+    !hasCertificateStore && gameSection === 'certificates' ? 'commands' : gameSection
+  const activeGameSection = GAME_SECTION_INFO[activeGameSectionKey]
+  const gameNavItems = GAME_NAV_ITEMS.filter((item) => hasCertificateStore || item.key !== 'certificates')
   const title = document.kind === 'main' ? activeSection.title : gameName(games, document.game)
   const subtitle =
     document.kind === 'main'
@@ -684,12 +686,12 @@ export default function App() {
                     {gameName(games, document.game)}
                   </Text>
                 </Group>
-                {GAME_NAV_ITEMS.map((item) => (
+                {gameNavItems.map((item) => (
                   <NavLink
                     key={item.key}
                     label={item.label}
                     leftSection={item.icon}
-                    active={gameSection === item.key}
+                    active={activeGameSectionKey === item.key}
                     onClick={() => {
                       setGameSection(item.key)
                       if (isNarrowWindow) overlayNavbarHandlers.close()
@@ -777,7 +779,7 @@ export default function App() {
               />
             ) : (
               <GamePage
-                section={gameSection}
+                section={activeGameSectionKey}
                 form={game as GameForm}
                 gameID={document.game}
                 hasCertificateStore={hasCertificateStore}

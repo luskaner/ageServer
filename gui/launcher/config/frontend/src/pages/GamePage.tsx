@@ -1,5 +1,5 @@
 import React from "react";
-import { ActionIcon, Group, SegmentedControl, Select, Stack, Text, TextInput } from "@mantine/core";
+import { ActionIcon, Group, SegmentedControl, Select, Stack, TextInput } from "@mantine/core";
 import { IconFolderOpen } from "@tabler/icons-react";
 import {
   ArgumentsField,
@@ -173,16 +173,12 @@ export const GamePage: React.FC<Props> = ({
         )}
       </SectionCard>
 
-      <SectionCard
-        hidden={section !== "certificates"}
-        title="Certificates"
-        description={
-          hasCertificateStore
-            ? "The server certificate this game trusts from its own store."
-            : "This game has no certificate store, so there is nothing to trust in it."
-        }
-      >
-        {hasCertificateStore ? (
+      {hasCertificateStore && (
+        <SectionCard
+          hidden={section !== "certificates"}
+          title="Certificates"
+          description="The server certificate this game trusts from its own store."
+        >
           <CheckboxField
             label="Trust the server certificate in the game"
             description="Overrides the global setting for this game only; leave the global value as the default for the others."
@@ -192,23 +188,17 @@ export const GamePage: React.FC<Props> = ({
             error={error("Config.Certificate.CanTrustInGame")}
             warning={warning("Config.Certificate.CanTrustInGame")}
           />
-        ) : (
-          <Field
-            label="Trust the server certificate in the game"
-            description="AoE I: DE and AoE IV: AE do not keep a game certificate store; the launcher never adds the server certificate to them."
-            control={
-              <Text size="sm" c="dimmed" fw={600}>
-                Not applicable
-              </Text>
-            }
-          />
-        )}
-      </SectionCard>
+        </SectionCard>
+      )}
 
       <SectionCard
         hidden={section !== "isolation"}
         title="Isolation"
-        description="Keeps profiles and metadata apart per launcher and game."
+        description={
+          gameID === "age1"
+            ? "Keeps profiles apart per launcher and game."
+            : "Keeps profiles and metadata apart per launcher and game."
+        }
       >
         {gameID !== "age1" && (
           <SelectField
@@ -220,14 +210,6 @@ export const GamePage: React.FC<Props> = ({
             onChange={(value) => update((draft) => (draft.isolation.metadata = value))}
             error={error("Client.Isolation.Metadata")}
             warning={warning("Client.Isolation.Metadata")}
-          />
-        )}
-        {gameID === "age1" && (
-          <Field
-            label="Isolate metadata"
-            description="Age of Empires: DE does not store metadata, so this setting is ignored."
-            source={source("Client.Isolation.Metadata")}
-            control={<Select data={[{ value: "required", label: "required" }]} value="required" disabled w={220} />}
           />
         )}
         <SelectField

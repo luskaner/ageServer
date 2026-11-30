@@ -160,7 +160,10 @@ func ValidateGame(configuration Configuration, context ValidationContext) []Vali
 
 	validateCommandList(&issues, "Config.SetupCommand", configuration.Config.SetupCommand)
 	validateCommandList(&issues, "Config.RevertCommand", configuration.Config.RevertCommand)
-	enum("Client.Isolation.Metadata", configuration.Client.Isolation.Metadata, modeRequired, ModeTrue, ModeFalse)
+	hasMetadata := gameID != game.AoE1
+	if hasMetadata {
+		enum("Client.Isolation.Metadata", configuration.Client.Isolation.Metadata, modeRequired, ModeTrue, ModeFalse)
+	}
 	enum("Client.Isolation.Profiles", configuration.Client.Isolation.Profiles, modeRequired, ModeTrue, ModeFalse)
 
 	executable := configuration.Client.Executable.Path
@@ -186,7 +189,7 @@ func ValidateGame(configuration Configuration, context ValidationContext) []Vali
 			addError("Client.Isolation.Profiles", "An official launcher requires Client.Isolation.Profiles to be 'required' or 'true'.")
 		}
 	} else {
-		metadataEnabled := configuration.Client.Isolation.Metadata == ModeTrue
+		metadataEnabled := hasMetadata && configuration.Client.Isolation.Metadata == ModeTrue
 		profilesEnabled := configuration.Client.Isolation.Profiles == ModeTrue
 		if (metadataEnabled || profilesEnabled) && (configuration.Client.Isolation.Path == ModeAuto || configuration.Client.Isolation.Path == "") && goos != "windows" {
 			addError("Client.Isolation.Path", "A custom launcher with isolation on Unix-like systems requires Client.Isolation.Path.")
@@ -209,7 +212,9 @@ func ValidateGame(configuration Configuration, context ValidationContext) []Vali
 			addWarning("Client.ExecutableArgs", "{ApiCertFilePath} makes the automatic API certificate trust irrelevant for this game.")
 		}
 	}
-	warnMissingPath(&issues, "Client.Path", configuration.Client.Path)
+	if cert.HasCA(gameID) {
+		warnMissingPath(&issues, "Client.Path", configuration.Client.Path)
+	}
 	warnMissingPath(&issues, "Client.Isolation.Path", configuration.Client.Isolation.Path)
 	return issues
 }

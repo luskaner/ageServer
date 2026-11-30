@@ -226,7 +226,7 @@ export const GameSection: React.FC<GameSectionProps> = ({
                                     <Box style={{ minWidth: 0 }}>
                                         <Text size="sm" fw={500}>
                                             {server.Region || `Battle server ${index + 1}`}
-                                            {server.Name ? ` — ${server.Name}` : ''}
+                                            {game.id === 'age2' && server.Name ? ` — ${server.Name}` : ''}
                                         </Text>
                                         <Text size="xs" c="dimmed">
                                             IPv4: {server.IPv4} · Ports: {server.BsPort} / {server.WebSocketPort}
@@ -299,7 +299,7 @@ export const GameSection: React.FC<GameSectionProps> = ({
                                 allowDeselect={false}
                                 w={{ base: '100%', sm: 360 }}
                             />
-                            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+                            <SimpleGrid cols={game.id === 'age2' ? { base: 1, sm: 2 } : 1} spacing="sm">
                                 <TextInput
                                     label="Region"
                                     description={`Empty announces it as “${regionDefault}”`}
@@ -308,14 +308,16 @@ export const GameSection: React.FC<GameSectionProps> = ({
                                     placeholder={regionDefault}
                                     error={ebsFieldErrors('Region')}
                                 />
-                                <TextInput
-                                    label="Name"
-                                    description="Only used by Age of Empires II: DE."
-                                    value={ebs.Name}
-                                    onChange={(event) => updateEbs({ Name: event.target.value })}
-                                    placeholder={nameDefault}
-                                    error={ebsFieldErrors('Name')}
-                                />
+                                {game.id === 'age2' && (
+                                    <TextInput
+                                        label="Name"
+                                        description="Only used by Age of Empires II: DE."
+                                        value={ebs.Name}
+                                        onChange={(event) => updateEbs({ Name: event.target.value })}
+                                        placeholder={nameDefault}
+                                        error={ebsFieldErrors('Name')}
+                                    />
+                                )}
                             </SimpleGrid>
                         </FieldGroup>
 
