@@ -60,7 +60,13 @@ export const Field: React.FC<FieldProps> = ({
   stack = false,
   children,
 }) => (
-  <Box py="sm" className="config-field">
+  <Card
+    withBorder
+    radius="md"
+    p="md"
+    className="app-card config-field-card"
+    style={{ borderColor: error ? "var(--mantine-color-error)" : "var(--app-card-border)" }}
+  >
     <Group
       className="config-field-row"
       justify="space-between"
@@ -95,11 +101,11 @@ export const Field: React.FC<FieldProps> = ({
       </Text>
     )}
     {warning && (
-      <Text size="xs" c="yellow.7" mt={6}>
+      <Text size="xs" mt={6} style={{ color: "var(--mantine-color-warning)" }}>
         {warning}
       </Text>
     )}
-  </Box>
+  </Card>
 );
 
 export const SectionCard: React.FC<{
@@ -107,17 +113,19 @@ export const SectionCard: React.FC<{
   description?: string;
   children: React.ReactNode;
 }> = ({ title, description, children }) => (
-  <Card withBorder radius="md" p="md" className="config-card">
-    <Text fw={600}>{title}</Text>
-    {description && (
-      <Text size="xs" c="dimmed" mt={2} mb="xs">
-        {description}
+  <Stack gap="sm">
+    <Box>
+      <Text size="sm" fw={600}>
+        {title}
       </Text>
-    )}
-    <Stack gap={0} mt="xs">
-      {children}
-    </Stack>
-  </Card>
+      {description && (
+        <Text size="xs" c="dimmed" mt={2}>
+          {description}
+        </Text>
+      )}
+    </Box>
+    <Stack gap="sm">{children}</Stack>
+  </Stack>
 );
 
 export const SwitchField: React.FC<{
@@ -135,7 +143,15 @@ export const SwitchField: React.FC<{
     source={source}
     error={error}
     warning={warning}
-    control={<Switch checked={checked} onChange={(event) => onChange(event.currentTarget.checked)} />}
+    control={
+      <Switch
+        checked={checked}
+        onChange={(event) => onChange(event.currentTarget.checked)}
+        label={checked ? "Enabled" : "Disabled"}
+        labelPosition="left"
+        withThumbIndicator={false}
+      />
+    }
   />
 );
 

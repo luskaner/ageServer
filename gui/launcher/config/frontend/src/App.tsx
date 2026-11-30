@@ -1,26 +1,37 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ActionIcon,
+  AppShell,
   Badge,
+  Box,
+  Burger,
   Button,
-  Card,
   Center,
   Code,
   Group,
   Loader,
+  Menu,
   Modal,
+  NavLink,
+  Paper,
+  ScrollArea,
   Stack,
   Text,
   Title,
-  UnstyledButton,
+  Tooltip,
 } from '@mantine/core'
+import { useDisclosure, useMediaQuery } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
 import {
+  IconChevronDown,
   IconDeviceFloppy,
+  IconDeviceGamepad2,
   IconFilePlus,
-  IconFolder,
+  IconFileText,
+  IconFileUpload,
   IconFolderOpen,
   IconRefresh,
-  IconWorld,
+  IconSettings,
 } from '@tabler/icons-react'
 import { Events } from '@wailsio/runtime'
 import { InfoBar } from '@ageserver/ui'
@@ -37,6 +48,22 @@ const DIALOG_CLASS_NAMES = {
 }
 const DIALOG_OVERLAY_PROPS = { backgroundOpacity: 0.6, blur: 2 }
 
+// Same WinUI navigation item as the server configurator: a neutral rounded
+// hover/selected fill and a short accent bar, not Mantine's accent-tinted row.
+const NAV_ITEM_CLASS = 'winui-nav-item'
+const NAV_ITEM_STYLES = { root: { borderRadius: 4, paddingBlock: 8, paddingInline: 8 } }
+const NAV_ITEM_CSS = `
+  .${NAV_ITEM_CLASS} [data-position='left'] { color: var(--mantine-color-dimmed); }
+  @media (hover: hover) {
+    .${NAV_ITEM_CLASS}:hover { background-color: color-mix(in srgb, var(--mantine-color-text) 5%, transparent); }
+  }
+  .${NAV_ITEM_CLASS}[data-active] {
+    background-color: color-mix(in srgb, var(--mantine-color-text) 7%, transparent);
+    color: var(--mantine-color-text);
+  }
+  .${NAV_ITEM_CLASS}[data-active] [data-position='left'] { color: var(--mantine-color-text); }
+`
+
 function failureText(failure: unknown): string {
   if (failure instanceof Error) return failure.message
   return String(failure)
@@ -44,7 +71,6 @@ function failureText(failure: unknown): string {
 
 export default function App() {
   const [games, setGames] = useState<Info[]>([])
-  const [defaultPaths, setDefaultPaths] = useState<string[]>([])
   const [configured, setConfigured] = useState<string[]>([])
   const [document, setDocument] = useState<Document | null>(null)
   const [main, setMain] = useState<MainForm | null>(null)
@@ -56,10 +82,12 @@ export default function App() {
   const [saving, setSaving] = useState(false)
   const [pending, setPending] = useState<{ run: () => void } | null>(null)
   const [closePrompt, setClosePrompt] = useState(false)
+  const [navbarOpened, navbarHandlers] = useDisclosure(true)
+  const [overlayNavbarOpened, overlayNavbarHandlers] = useDisclosure(false)
+  const isNarrowWindow = useMediaQuery('(max-width: 47.99375em)')
+  const sidebarOpened = isNarrowWindow ? overlayNavbarOpened : navbarOpened
+  const toggleSidebar = isNarrowWindow ? overlayNavbarHandlers.toggle : navbarHandlers.toggle
   const dirtyRef = useRef(false)
-  // The load screen tells the difference between "the default file is not
-  // there" (normal, offer the paths) and a file that could not be read.
-  const [loadHint, setLoadHint] = useState('')
 
   const form = document?.kind === 'main' ? main : game
   const formJson = form ? JSON.stringify(form) : ''
@@ -79,7 +107,6 @@ export default function App() {
     if (!next) return
     setDocument(next)
     setError(null)
-    setLoadHint('')
     if (next.kind === 'main') {
       const normalized = normalizeMain(next.main)
       setMain(normalized)
@@ -99,20 +126,20 @@ export default function App() {
     let cancelled = false
     void (async () => {
       try {
-        const [list, paths] = await Promise.all([
-          ConfigService.Games(),
-          ConfigService.DefaultPaths(),
-        ])
+        const list = await ConfigService.Games()
         if (cancelled) return
         setGames(list ?? [])
-        setDefaultPaths(paths ?? [])
         try {
           const opened = await ConfigService.OpenDefault()
           if (!cancelled && opened) await loadDocument(opened)
         } catch (failure) {
-          // No default document is the normal first run: the load screen
-          // stays and names the paths that were tried.
-          if (!cancelled) setLoadHint(failureText(failure))
+          // No default document is the normal first run: the load screen stays
+          // and offers browsing or creating a configuration. A default file
+          // that exists but cannot be read is a real error and is shown.
+          const message = failureText(failure)
+          if (!cancelled && !message.toLowerCase().includes("no launcher configuration")) {
+            setError(message)
+          }
         }
       } catch (failure) {
         if (!cancelled) setError(failureText(failure))
@@ -327,182 +354,240 @@ export default function App() {
   if (!document || !form) {
     return (
       <Center mih="100vh" p="xl">
-        <Card withBorder radius="md" p="xl" maw={680} w="100%" className="config-card">
-          <Stack gap="md">
-            <div>
-              <Title order={3}>ageServer Launcher Configurator</Title>
-              <Text size="sm" c="dimmed" mt={4}>
-                Edit the launcher's global configuration or one game at a time. A game
-                configuration is opened from the game list once a global file is open.
-              </Text>
-            </div>
-            {error && <InfoBar severity="error">{error}</InfoBar>}
-            {loadHint && <InfoBar severity="info">{loadHint}</InfoBar>}
-            <Group>
-              <Button leftSection={<IconFolderOpen size={16} />} onClick={() => void openDefault()}>
-                Open default configuration
-              </Button>
-              <Button variant="light" leftSection={<IconFolder size={16} />} onClick={() => void browseFile()}>
-                Browse
-              </Button>
-              <Button
-                variant="light"
-                leftSection={<IconFilePlus size={16} />}
-                onClick={() => guard(() => void createMain())}
-              >
-                Create new configuration
-              </Button>
-            </Group>
-            <div>
-              <Text size="xs" fw={600} mb={4}>
-                Paths tried by the default action
-              </Text>
-              <Code block>{defaultPaths.join('\n')}</Code>
-            </div>
-            <Text size="xs" c="dimmed">
-              Drag a config.toml or config.&lt;game&gt;.toml file anywhere onto this window to open it.
+        <Stack w="100%" maw={520} gap="lg">
+          <Stack gap={6} align="center">
+            <IconFileText size={48} stroke={1.4} className="hero-icon" />
+            <Title order={2} ta="center">
+              Load launcher configuration
+            </Title>
+            <Text size="sm" c="dimmed" ta="center">
+              Select the launcher's <Code>config.toml</Code> file to see and edit
             </Text>
           </Stack>
-        </Card>
+
+          <Paper
+            id="config-dropzone"
+            data-file-drop-target
+            withBorder
+            radius="md"
+            p="xl"
+            className="dropzone"
+            onClick={() => void browseFile()}
+          >
+            <Stack align="center" gap="sm">
+              <IconFileUpload size={34} stroke={1.4} className="dropzone-icon" />
+              <Text fw={600}>Drag your config.toml file here</Text>
+              <Text size="sm" c="dimmed">
+                or browse your files to select it
+              </Text>
+              <Button
+                variant="default"
+                leftSection={<IconFolderOpen size={16} />}
+                mt="xs"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  void browseFile()
+                }}
+              >
+                Browse file
+              </Button>
+            </Stack>
+          </Paper>
+
+          <Button size="md" leftSection={<IconFilePlus size={16} />} onClick={() => guard(() => void createMain())}>
+            Create new configuration
+          </Button>
+          <Button
+            size="md"
+            variant="default"
+            leftSection={<IconFolderOpen size={16} />}
+            onClick={() => void openDefault()}
+          >
+            Open default configuration
+          </Button>
+
+          {error && <InfoBar severity="error">{error}</InfoBar>}
+        </Stack>
       </Center>
     )
   }
 
-  const title =
+  const title = document.kind === 'main' ? 'Global' : gameName(games, document.game)
+  const subtitle =
     document.kind === 'main'
-      ? 'Launcher configuration'
-      : `${gameName(games, document.game)} configuration`
+      ? 'How the launcher starts, finds and configures the server.'
+      : 'Commands, client and isolation for this game.'
+  const fileName = document.path.split(/[\\/]/).pop() || document.suggestedName
+  const closeNavbar = () => {
+    if (isNarrowWindow) overlayNavbarHandlers.close()
+  }
 
   return (
     <>
-      <div className="config-shell">
-        <aside className="config-rail">
-          <div className="config-brand">
-            <IconWorld size={20} stroke={1.8} />
-            <div>
-              <Text size="sm" fw={700} lh={1.1}>
-                ageServer
-              </Text>
-              <Text size="xs" c="dimmed" lh={1.2}>
-                Launcher config
-              </Text>
-            </div>
-          </div>
-          <nav className="config-nav">
-            <Text size="xs" fw={600} c="dimmed" tt="uppercase" px="sm" mt="md">
-              Global
-            </Text>
-            <UnstyledButton
-              className={`config-nav-item${document.kind === 'main' ? ' is-active' : ''}`}
-              onClick={() => openGlobal()}
-            >
-              <span>config.toml</span>
-              {document.kind === 'main' && dirty && <span className="config-dirty" title="Unsaved changes" />}
-            </UnstyledButton>
-            <Text size="xs" fw={600} c="dimmed" tt="uppercase" px="sm" mt="md">
-              Games
-            </Text>
-            {games.map((entry) => (
-              <UnstyledButton
-                key={entry.id}
-                className={`config-nav-item${document.kind === 'game' && document.game === entry.id ? ' is-active' : ''}`}
-                onClick={() => openGame(entry.id)}
-              >
-                <span>
-                  <Text size="sm" fw={500} lh={1.2}>
-                    {entry.code}
-                  </Text>
-                  <Text size="xs" c="dimmed" lh={1.2}>
-                    config.{entry.id}.toml
-                  </Text>
-                </span>
-                <Badge
-                  size="xs"
-                  variant="light"
-                  color={configured.includes(entry.id) ? 'teal' : 'gray'}
-                  title={configured.includes(entry.id) ? 'Configured' : 'Defaults'}
+      <AppShell
+        header={{ height: 64 }}
+        navbar={{
+          width: 240,
+          breakpoint: 'sm',
+          collapsed: { mobile: !overlayNavbarOpened, desktop: !navbarOpened },
+        }}
+        padding="lg"
+        style={{ paddingTop: 'var(--app-shell-header-offset, 0rem)' }}
+      >
+        <AppShell.Header>
+          <Group h="100%" px="md" justify="space-between" wrap="nowrap" gap="md">
+            <Group gap="md" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+              <Burger
+                opened={sidebarOpened}
+                onClick={toggleSidebar}
+                size="sm"
+                aria-label={sidebarOpened ? 'Hide sidebar' : 'Show sidebar'}
+              />
+              <Box style={{ minWidth: 0 }}>
+                <Group gap="xs" wrap="nowrap">
+                  <Title order={3}>{title}</Title>
+                  {dirty && (
+                    <Badge size="xs" color="yellow" variant="light">
+                      Unsaved
+                    </Badge>
+                  )}
+                </Group>
+                <Text size="xs" c="dimmed" truncate>
+                  {subtitle}
+                </Text>
+              </Box>
+            </Group>
+            <Group gap="md" wrap="nowrap" style={{ flexShrink: 0 }}>
+              <Button.Group>
+                <Button
+                  leftSection={<IconDeviceFloppy size={16} />}
+                  onClick={() => void save(false)}
+                  disabled={errors.length > 0 || saving}
                 >
-                  {configured.includes(entry.id) ? 'Configured' : 'Defaults'}
-                </Badge>
-              </UnstyledButton>
+                  Save
+                </Button>
+                <Menu position="bottom-end" width={210}>
+                  <Menu.Target>
+                    <Button px={8} aria-label="More save options">
+                      <IconChevronDown size={16} />
+                    </Button>
+                  </Menu.Target>
+                  <Menu.Dropdown>
+                    <Menu.Item
+                      leftSection={<IconDeviceFloppy size={16} />}
+                      onClick={() => void save(true)}
+                      disabled={errors.length > 0 || saving}
+                    >
+                      Save as…
+                    </Menu.Item>
+                    <Menu.Item leftSection={<IconRefresh size={16} />} onClick={reload}>
+                      Reload
+                    </Menu.Item>
+                    <Menu.Item leftSection={<IconFolderOpen size={16} />} onClick={() => void reveal()}>
+                      Open folder
+                    </Menu.Item>
+                    <Menu.Divider />
+                    <Menu.Item
+                      leftSection={<IconFilePlus size={16} />}
+                      onClick={() => guard(() => void createMain())}
+                    >
+                      New global configuration
+                    </Menu.Item>
+                  </Menu.Dropdown>
+                </Menu>
+              </Button.Group>
+            </Group>
+          </Group>
+        </AppShell.Header>
+
+        <AppShell.Navbar
+          style={
+            isNarrowWindow
+              ? {
+                  width: 240,
+                  background: 'color-mix(in srgb, var(--mantine-color-default) 90%, transparent)',
+                  backdropFilter: 'blur(28px) saturate(150%)',
+                  boxShadow: 'var(--mantine-shadow-md)',
+                }
+              : undefined
+          }
+        >
+          <style>{NAV_ITEM_CSS}</style>
+          <AppShell.Section grow component={ScrollArea} px={12} py="sm">
+            <NavLink
+              label="Global"
+              leftSection={<IconSettings size={18} stroke={1.6} />}
+              active={document.kind === 'main'}
+              onClick={() => {
+                closeNavbar()
+                openGlobal()
+              }}
+              className={NAV_ITEM_CLASS}
+              styles={NAV_ITEM_STYLES}
+            />
+            {games.map((entry) => (
+              <NavLink
+                key={entry.id}
+                label={entry.code}
+                leftSection={<IconDeviceGamepad2 size={18} stroke={1.6} />}
+                active={document.kind === 'game' && document.game === entry.id}
+                onClick={() => {
+                  closeNavbar()
+                  openGame(entry.id)
+                }}
+                className={NAV_ITEM_CLASS}
+                styles={NAV_ITEM_STYLES}
+                rightSection={
+                  configured.includes(entry.id) ? (
+                    <Tooltip label="Has its own configuration file" withArrow openDelay={400}>
+                      <Box w={8} h={8} bg="teal" style={{ borderRadius: 999, flexShrink: 0 }} />
+                    </Tooltip>
+                  ) : undefined
+                }
+              />
             ))}
             {games.length === 0 && (
               <Text size="xs" c="dimmed" px="sm">
                 No games reported.
               </Text>
             )}
-          </nav>
-          <Stack gap="xs" className="config-rail-footer">
-            <Button
-              variant="subtle"
-              size="compact-sm"
-              leftSection={<IconFolder size={14} />}
-              onClick={() => guard(() => void browseFile())}
-            >
-              Open another file
-            </Button>
-            <Button
-              variant="subtle"
-              size="compact-sm"
-              leftSection={<IconFilePlus size={14} />}
-              onClick={() => guard(() => void createMain())}
-            >
-              New global configuration
-            </Button>
-          </Stack>
-        </aside>
-
-        <div className="config-main">
-          <header className="config-header">
-            <div className="config-title">
-              <Group gap="xs" wrap="nowrap">
-                <Title order={4} lh={1.2}>
-                  {title}
-                </Title>
-                {dirty && <Badge size="xs" color="yellow" variant="light">Unsaved</Badge>}
-                {document.new && <Badge size="xs" variant="light">New</Badge>}
-              </Group>
-              <Text size="xs" c="dimmed" className="config-path">
-                {document.path}
+          </AppShell.Section>
+          <AppShell.Section px={12} py="xs">
+            <Group gap={8} wrap="nowrap">
+              <Box w={8} h={8} bg={dirty ? 'yellow' : 'teal'} style={{ borderRadius: 999, flexShrink: 0 }} />
+              <Text
+                size="xs"
+                c="dimmed"
+                truncate
+                style={{ flex: 1 }}
+                title={document.path || document.suggestedName}
+              >
+                {document.new ? 'New configuration' : fileName}
               </Text>
-            </div>
-            <Group gap="xs" wrap="nowrap">
-              <Button
-                size="compact-sm"
-                leftSection={<IconDeviceFloppy size={15} />}
-                onClick={() => void save(false)}
-                disabled={errors.length > 0 || saving}
-              >
-                Save
-              </Button>
-              <Button
-                size="compact-sm"
-                variant="light"
-                onClick={() => void save(true)}
-                disabled={errors.length > 0 || saving}
-              >
-                Save as
-              </Button>
-              <Button
-                size="compact-sm"
-                variant="subtle"
-                leftSection={<IconRefresh size={15} />}
-                onClick={reload}
-              >
-                Reload
-              </Button>
-              <Button
-                size="compact-sm"
-                variant="subtle"
-                leftSection={<IconFolderOpen size={15} />}
-                onClick={() => void reveal()}
-              >
-                Open folder
-              </Button>
+              <Tooltip label="Open another configuration file" withArrow openDelay={400}>
+                <ActionIcon
+                  variant="subtle"
+                  size="sm"
+                  onClick={() => guard(() => void browseFile())}
+                  aria-label="Open another configuration file"
+                >
+                  <IconFolderOpen size={15} stroke={1.6} />
+                </ActionIcon>
+              </Tooltip>
             </Group>
-          </header>
+          </AppShell.Section>
+        </AppShell.Navbar>
 
-          <div className="config-body">
+        <AppShell.Main
+          style={{
+            paddingTop: 'var(--app-shell-padding, 1.5rem)',
+            height: 'calc(100dvh - var(--app-shell-header-offset, 4rem))',
+            minHeight: 0,
+            overflowX: 'hidden',
+            overflowY: 'auto',
+          }}
+        >
+          <Stack gap="md" maw={1080}>
             {error && <InfoBar severity="error">{error}</InfoBar>}
             {errors.length > 0 && (
               <InfoBar severity="error">
@@ -564,9 +649,9 @@ export default function App() {
                 }
               />
             )}
-          </div>
-        </div>
-      </div>
+          </Stack>
+        </AppShell.Main>
+      </AppShell>
 
       <Modal
         opened={pending !== null}

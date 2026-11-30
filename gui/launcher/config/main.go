@@ -38,10 +38,10 @@ func main() {
 
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "ageServer Launcher Configurator",
-		// Same floor as the launcher's session pages: the rail and the two
-		// columns of settings still fit at this size.
+		// The server configurator's window, so the two windows open at the same
+		// size; the two columns of settings still fit at the shared floor.
 		Width:            1000,
-		Height:           660,
+		Height:           618,
 		MinWidth:         640,
 		MinHeight:        480,
 		BackgroundType:   application.BackgroundTypeTranslucent,
