@@ -164,10 +164,81 @@ func FilterServerIPs(id uuid.UUID, serverName string, gameTitle string, possible
 			}
 		}
 	}
-	slices.SortStableFunc(measuredIpAddresses, func(a, b MesuredIpAddress) int {
-		return int(a.Latency - b.Latency)
-	})
+	orderMeasuredAddresses(measuredIpAddresses, localNetwork())
 	return
+}
+
+// orderMeasuredAddresses puts the addresses in the order a choice is made from:
+// the machine's own network first, then the other interfaces, and loopback last,
+// with latency inside each group. Without the first group every interface of a
+// server on this machine answers in the same millisecond, so the winner was
+// whichever the map yielded first: the same server showed a different address —
+// and different hostnames — on every pass.
+func orderMeasuredAddresses(addrs []MesuredIpAddress, preferred *net.IPNet) {
+	slices.SortStableFunc(addrs, func(a, b MesuredIpAddress) int {
+		if rank := addressRank(a.Ip, preferred) - addressRank(b.Ip, preferred); rank != 0 {
+			return rank
+		}
+		if a.Latency != b.Latency {
+			return int(a.Latency - b.Latency)
+		}
+		aIP, bIP := a.Ip.String(), b.Ip.String()
+		switch {
+		case aIP < bIP:
+			return -1
+		case aIP > bIP:
+			return 1
+		}
+		return 0
+	})
+}
+
+// addressRank is 0 for an address on the network this machine uses, 1 for any
+// other route and 2 for loopback. Loopback is a valid last resort, but it is the
+// least useful line to show for a server that also answers on a real interface.
+func addressRank(ip net.IP, preferred *net.IPNet) int {
+	if preferred != nil && preferred.Contains(ip) {
+		return 0
+	}
+	if ip.IsLoopback() {
+		return 2
+	}
+	return 1
+}
+
+// localNetwork is the network of the interface the operating system would use to
+// reach the outside, or nil when it has no route. The UDP dial sends nothing: it
+// only asks the routing table which local address a packet would leave from.
+func localNetwork() *net.IPNet {
+	conn, err := net.Dial("udp4", "192.0.2.1:9")
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = conn.Close() }()
+	local, ok := conn.LocalAddr().(*net.UDPAddr)
+	if !ok || local.IP == nil {
+		return nil
+	}
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	for _, iface := range interfaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			ipNet, ok := addr.(*net.IPNet)
+			if ok && ipNet.IP.Equal(local.IP) {
+				return ipNet
+			}
+		}
+	}
+	return nil
 }
 
 // announceRounds is how many times the announce is repeated. A single datagram
@@ -357,10 +428,33 @@ func buildTargetAddrs(
 	targetPorts mapset.Set[uint16],
 ) (mapping map[*net.UDPAddr][]*net.UDPAddr) {
 	mapping = make(map[*net.UDPAddr][]*net.UDPAddr)
+	if targetPorts.IsEmpty() {
+		return
+	}
+	loopbackTargets := func(sourceAddr *net.UDPAddr) []*net.UDPAddr {
+		targets := make([]*net.UDPAddr, 0, targetPorts.Cardinality())
+		for port := range targetPorts.Iter() {
+			targets = append(targets, &net.UDPAddr{IP: sourceAddr.IP, Port: int(port)})
+		}
+		return targets
+	}
+	loopbackSeen := false
 	for iff, iffIps := range interfaces {
 		for _, n := range iffIps {
 			sourceAddr := &net.UDPAddr{
 				IP: n.IP,
+			}
+			if n.IP.IsLoopback() {
+				// A server on this machine is asked directly, over unicast. A
+				// broadcast or a multicast datagram only reaches it when the OS
+				// loops the packet back and the firewall lets the reply in, and the
+				// multicast path also needs the server to have joined the group on
+				// this interface; a unicast to the loopback address needs neither.
+				// Multicast targets are left out on purpose: one query is enough and
+				// nothing here depends on the join succeeding.
+				mapping[sourceAddr] = loopbackTargets(sourceAddr)
+				loopbackSeen = true
+				continue
 			}
 			mapping[sourceAddr] = make([]*net.UDPAddr, 0)
 			if iff.Flags&net.FlagBroadcast != 0 {
@@ -386,6 +480,12 @@ func buildTargetAddrs(
 				}
 			}
 		}
+	}
+	if !loopbackSeen {
+		// Some stacks do not report the loopback interface as up or give it no
+		// IPv4 address; the local server still has to be asked.
+		sourceAddr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)}
+		mapping[sourceAddr] = loopbackTargets(sourceAddr)
 	}
 	return
 }
