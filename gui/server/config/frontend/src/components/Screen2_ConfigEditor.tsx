@@ -16,7 +16,6 @@ import {
     ScrollArea,
     Select,
     Stack,
-    Switch,
     Text,
     Title,
     Tooltip,
@@ -59,9 +58,10 @@ import { GameSection } from './GameSection';
 import { IPv4Input } from './IPv4Input';
 import { InfoBar } from '@ageserver/ui';
 import { SectionHeading } from '@ageserver/ui';
+import { WinUICheckbox } from '@ageserver/ui';
 import { PlatformUserIdExceptionsCard } from './PlatformUserIdExceptionsCard';
+import { CheckboxSettingCard } from '@ageserver/ui';
 import { SettingCard } from '@ageserver/ui';
-import { SwitchSettingCard } from '@ageserver/ui';
 import { UnitInput, UnitInputUnit } from './UnitInput';
 import { ConfigFile, ConfigService, Configuration, ValidationError } from '../../bindings/changeme';
 function toServiceConfiguration(config: AppConfig): Configuration {
@@ -417,9 +417,10 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
             props.onChange?.(value);
             requestValidation();
         },
-    }); // Switch state as the form holds it, with the change marked as finished:
-    // SwitchSettingCard renders the control and validates through `onCommit`.
-    const switchProps = (path: string) => {
+    });
+    // Toggle state as the form holds it, with the change marked as finished:
+    // CheckboxSettingCard renders the control and validates through `onCommit`.
+    const toggleProps = (path: string) => {
         const props = form.getInputProps(path, { type: 'checkbox' });
         return {
             checked: Boolean(props.checked),
@@ -576,11 +577,11 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
     const headerToggle = (() => {
         switch (activeSection) {
             case 'announcement':
-                return { ...switchProps('Announcement.Enabled'), ariaLabel: 'LAN announcement' };
+                return { ...toggleProps('Announcement.Enabled'), ariaLabel: 'LAN announcement' };
             case 'api':
-                return { ...switchProps('Api.Enabled'), ariaLabel: 'Age of Empires API' };
+                return { ...toggleProps('Api.Enabled'), ariaLabel: 'Age of Empires API' };
             case 'replays':
-                return { ...switchProps('Replays.Enabled'), ariaLabel: 'Replay uploads' };
+                return { ...toggleProps('Replays.Enabled'), ariaLabel: 'Replay uploads' };
             default:
                 return null;
         }
@@ -643,16 +644,14 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                     </Group>
                     <Group gap="md" wrap="nowrap">
                         {headerToggle && (
-                            <Switch
+                            <WinUICheckbox
                                 checked={headerToggle.checked}
-                                onChange={(event) => {
-                                    headerToggle.onChange(event.currentTarget.checked);
+                                onChange={(checked) => {
+                                    headerToggle.onChange(checked);
                                     requestValidation();
                                 }}
                                 label={headerToggle.checked ? 'Enabled' : 'Disabled'}
-                                labelPosition="left"
-                                aria-label={headerToggle.ariaLabel}
-                                withThumbIndicator={false}
+                                ariaLabel={headerToggle.ariaLabel}
                             />
                         )}
                         <Button.Group>
@@ -792,20 +791,20 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                     {/* SECTION 1: GENERAL */}
                     {activeSection === 'general' && (
                         <Stack gap="sm">
-                            <SwitchSettingCard
+                            <CheckboxSettingCard
                                 icon={<IconLogs size={20} stroke={1.6} />}
                                 title="Log information"
                                 description="Enables logging to terminal and saves data to a file for debugging."
                                 ariaLabel="Log information"
-                                {...switchProps('Log')}
+                                {...toggleProps('Log')}
                             />
-                            <SwitchSettingCard
+                            <CheckboxSettingCard
                                 icon={<IconId size={20} stroke={1.6} />}
                                 title="Generate platform user ID"
                                 description="Generate a unique ID. Only if multiple users share a launcher. Incompatible with active authentication."
                                 error={allErrors.GeneratePlatformUserId}
                                 ariaLabel="Generate platform user ID"
-                                {...switchProps('GeneratePlatformUserId')}
+                                {...toggleProps('GeneratePlatformUserId')}
                             />
                             <SettingCard
                                 icon={<IconShield size={20} stroke={1.6} />}
@@ -835,13 +834,13 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                     {/* SECTION 2: INTERNET */}
                     {activeSection === 'internet' && (
                         <Stack gap="sm">
-                            <SwitchSettingCard
+                            <CheckboxSettingCard
                                 icon={<IconWorld size={20} stroke={1.6} />}
                                 title="Internet access"
                                 description="Allow the server to use the Internet: connectivity check, authentication and public IP detection."
                                 error={allErrors['Internet.Enabled']}
                                 ariaLabel="Internet access"
-                                {...switchProps('Internet.Enabled')}
+                                {...toggleProps('Internet.Enabled')}
                             />
                             <AutoManualCard
                                 icon={<IconNetwork size={20} stroke={1.6} />}
@@ -942,13 +941,13 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                                 }
                             />
                             <SectionHeading spaced>Multicast</SectionHeading>
-                            <SwitchSettingCard
+                            <CheckboxSettingCard
                                 icon={<IconBroadcast size={20} stroke={1.6} />}
                                 title="Multicast announcements"
                                 description="Respond to discovery queries at the multicast address."
                                 error={allErrors['Announcement.MulticastGroup']}
                                 ariaLabel="Multicast"
-                                {...switchProps('Announcement.Multicast')} // Multicast announcements are one way of announcing:
+                                {...toggleProps('Announcement.Multicast')} // Multicast announcements are one way of announcing:
                                 // without the plain announcement there is nothing to
                                 // send over multicast.
                                 disabled={!config.Announcement.Enabled}
@@ -980,12 +979,12 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                             <SectionHeading level="section">
                                 Custom files
                             </SectionHeading>
-                            <SwitchSettingCard
+                            <CheckboxSettingCard
                                 icon={<IconFiles size={20} stroke={1.6} />}
                                 title="Custom files"
                                 description="Serve the match content endpoints the game uses to exchange savegames and replays."
                                 ariaLabel="Custom files"
-                                {...switchProps('CustomFiles.Enabled')}
+                                {...toggleProps('CustomFiles.Enabled')}
                             />
                             <AutoManualCard
                                 icon={<IconFolder size={20} stroke={1.6} />}
@@ -1053,12 +1052,12 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                             <SectionHeading level="section" spaced>
                                 Mods
                             </SectionHeading>
-                            <SwitchSettingCard
+                            <CheckboxSettingCard
                                 icon={<IconApi size={20} stroke={1.6} />}
                                 title="Mods"
                                 description="Serve the mods of this server's library instead of proxying them to the official service."
                                 ariaLabel="Mods"
-                                {...switchProps('Mods.Enabled')}
+                                {...toggleProps('Mods.Enabled')}
                             />
                             <AutoManualCard
                                 icon={<IconDatabase size={20} stroke={1.6} />}
@@ -1119,13 +1118,13 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                                     />
                                 }
                             />
-                            <SwitchSettingCard
+                            <CheckboxSettingCard
                                 icon={<IconShield size={20} stroke={1.6} />}
                                 title="Require authentication to read"
                                 description="Reject read requests without credentials. Off keeps the endpoints the specification declares anonymous."
                                 error={allErrors['Mods.RequireAuthForRead']}
                                 ariaLabel="Require authentication to read"
-                                {...switchProps('Mods.RequireAuthForRead')}
+                                {...toggleProps('Mods.RequireAuthForRead')}
                                 disabled={!config.Mods.Enabled}
                             />
                         </Stack>
@@ -1189,13 +1188,13 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                     {/* SECTION 8: SIGN */}
                     {activeSection === 'sign' && (
                         <Stack gap="sm">
-                            <SwitchSettingCard
+                            <CheckboxSettingCard
                                 icon={<IconSignature size={20} stroke={1.6} />}
                                 title="Sign catalogues"
                                 description="Sign the catalogues with this server's key instead of the captured signatures, for every user. Only for clients that trust this server's signing key."
                                 error={allErrors['Sign.Enabled']}
                                 ariaLabel="Sign catalogues"
-                                {...switchProps('Sign.Enabled')}
+                                {...toggleProps('Sign.Enabled')}
                             />
                             <PlatformUserIdExceptionsCard
                                 ids={config.Sign.PlatformUserIdExceptions ?? []}

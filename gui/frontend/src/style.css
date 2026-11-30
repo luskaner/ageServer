@@ -64,6 +64,69 @@ textarea {
     background-color: var(--app-card-row-hover, rgba(255, 255, 255, 0.05));
 }
 
+/* ===== WinUI 3 check box =====
+   A setting that is only written to the document goes through a check box,
+   not a switch: a switch would promise that the change applies immediately.
+   The square keeps the WinUI ControlCornerRadius and takes the accent fill
+   when checked; the state label sits to its right. */
+:root,
+[data-mantine-color-scheme='dark'] {
+    --app-checkbox-border: rgba(255, 255, 255, 0.55);
+    --app-checkbox-hover: rgba(255, 255, 255, 0.08);
+}
+
+[data-mantine-color-scheme='light'] {
+    --app-checkbox-border: rgba(0, 0, 0, 0.45);
+    --app-checkbox-hover: rgba(0, 0, 0, 0.05);
+}
+
+.winui-checkbox .mantine-Checkbox-inner {
+    width: 20px;
+    height: 20px;
+}
+
+.winui-checkbox .mantine-Checkbox-input {
+    width: 20px;
+    height: 20px;
+    border: 1px solid var(--app-checkbox-border);
+    border-radius: 4px;
+    background-color: transparent;
+    transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.winui-checkbox .mantine-Checkbox-input:hover {
+    background-color: var(--app-checkbox-hover);
+}
+
+.winui-checkbox .mantine-Checkbox-input:checked {
+    border-color: var(--mantine-primary-color-filled);
+    background-color: var(--mantine-primary-color-filled);
+}
+
+.winui-checkbox .mantine-Checkbox-input:checked:hover {
+    border-color: var(--mantine-primary-color-filled-hover);
+    background-color: var(--mantine-primary-color-filled-hover);
+}
+
+.winui-checkbox .mantine-Checkbox-icon {
+    color: var(--mantine-primary-color-contrast);
+}
+
+.winui-checkbox .mantine-Checkbox-label {
+    color: var(--mantine-color-text);
+    font-size: var(--mantine-font-size-sm);
+}
+
+.winui-checkbox .mantine-Checkbox-input:disabled,
+.winui-checkbox .mantine-Checkbox-input:disabled + .mantine-Checkbox-icon {
+    opacity: 0.45;
+}
+
+.winui-checkbox .mantine-Checkbox-input:focus-visible {
+    outline: 2px solid var(--mantine-color-text);
+    outline-offset: 2px;
+}
+
 /* ===== InfoBar (WinUI 3 inline message) =====
    A tinted surface with a hairline stroke and a severity icon, one step above
    the card fill so it reads as a message and not as another setting. The

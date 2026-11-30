@@ -6,6 +6,8 @@ export * from './theme';
 export * from './Root';
 export * from './components/SettingCard';
 export * from './components/SwitchSettingCard';
+export * from './components/CheckboxSettingCard';
+export * from './components/WinUICheckbox';
 export * from './components/SectionHeading';
 export * from './components/InfoBar';
 export * from './components/LogView';

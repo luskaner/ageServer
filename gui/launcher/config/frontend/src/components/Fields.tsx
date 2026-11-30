@@ -10,7 +10,6 @@ import {
   SegmentedControl,
   Select,
   Stack,
-  Switch,
   Text,
   TextInput,
 } from "@mantine/core";
@@ -21,6 +20,7 @@ import {
   IconPlus,
   IconTrash,
 } from "@tabler/icons-react";
+import { WinUICheckbox } from "@ageserver/ui";
 import type { ValidationError } from "../types";
 
 function sourceColour(source?: string): string {
@@ -89,7 +89,11 @@ export const Field: React.FC<FieldProps> = ({
       </Box>
       <Box
         className="config-field-control"
-        style={stack ? { width: "100%" } : { flexShrink: 0, minWidth: 220 }}
+        style={
+          stack
+            ? { width: "100%" }
+            : { flexShrink: 0, minWidth: 220, display: "flex", justifyContent: "flex-end" }
+        }
       >
         {control}
       </Box>
@@ -128,7 +132,7 @@ export const SectionCard: React.FC<{
   </Stack>
 );
 
-export const SwitchField: React.FC<{
+export const CheckboxField: React.FC<{
   label: string;
   description?: string;
   source?: string;
@@ -144,13 +148,14 @@ export const SwitchField: React.FC<{
     error={error}
     warning={warning}
     control={
-      <Switch
-        checked={checked}
-        onChange={(event) => onChange(event.currentTarget.checked)}
-        label={checked ? "Enabled" : "Disabled"}
-        labelPosition="left"
-        withThumbIndicator={false}
-      />
+      <Box w="100%" style={{ display: "flex", justifyContent: "flex-end" }}>
+        <WinUICheckbox
+          checked={checked}
+          onChange={onChange}
+          label={checked ? "Enabled" : "Disabled"}
+          ariaLabel={label}
+        />
+      </Box>
     }
   />
 );

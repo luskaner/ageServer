@@ -4,12 +4,12 @@ import { IconFolderOpen } from "@tabler/icons-react";
 import { ActionIcon } from "@mantine/core";
 import {
   ArgumentsField,
+  CheckboxField,
   Field,
   PortsField,
   SelectField,
   SectionCard,
   StringsField,
-  SwitchField,
   TextField,
   issueFor,
 } from "../components/Fields";
@@ -49,7 +49,7 @@ export const GlobalPage: React.FC<Props> = ({
   return (
     <Stack gap="md">
       <SectionCard title="General" description="How the launcher behaves before and after a game starts.">
-        <SwitchField
+        <CheckboxField
           label="Add a local DNS entry"
           description="Needed to connect with the official domain; requires administrator rights."
           source={source("Config.CanAddHost")}
@@ -58,7 +58,7 @@ export const GlobalPage: React.FC<Props> = ({
           error={error("Config.CanAddHost")}
           warning={warning("Config.CanAddHost")}
         />
-        <SwitchField
+        <CheckboxField
           label="Log more information"
           description="Writes a launcher log next to the configuration; enable it when reporting an error."
           source={source("Config.Log")}
@@ -67,7 +67,7 @@ export const GlobalPage: React.FC<Props> = ({
           error={error("Config.Log")}
           warning={warning("Config.Log")}
         />
-        <SwitchField
+        <CheckboxField
           label="Allow internet lookups"
           description="Looks up official domains; the launcher still works with the statically known ones."
           source={source("Config.CanUseInternet")}
@@ -100,7 +100,7 @@ export const GlobalPage: React.FC<Props> = ({
           error={error("Config.Certificate.CanTrustInPc")}
           warning={warning("Config.Certificate.CanTrustInPc")}
         />
-        <SwitchField
+        <CheckboxField
           label="Trust the certificate in the game"
           description="Uses the game's own certificate store when it has one."
           source={source("Config.Certificate.CanTrustInGame")}
@@ -159,7 +159,7 @@ export const GlobalPage: React.FC<Props> = ({
             />
           }
         />
-        <SwitchField
+        <CheckboxField
           label="Auto-select a single discovered server"
           description="Not recommended when players connect with the official game launcher."
           source={source("Server.SingleAutoSelect")}
@@ -168,7 +168,7 @@ export const GlobalPage: React.FC<Props> = ({
           error={error("Server.SingleAutoSelect")}
           warning={warning("Server.SingleAutoSelect")}
         />
-        <SwitchField
+        <CheckboxField
           label="Start without confirmation"
           description="Starts a server without asking when Start is 'auto' and none was found."
           source={source("Server.StartWithoutConfirmation")}

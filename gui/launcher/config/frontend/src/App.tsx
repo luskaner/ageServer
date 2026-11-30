@@ -71,7 +71,6 @@ function failureText(failure: unknown): string {
 
 export default function App() {
   const [games, setGames] = useState<Info[]>([])
-  const [configured, setConfigured] = useState<string[]>([])
   const [document, setDocument] = useState<Document | null>(null)
   const [main, setMain] = useState<MainForm | null>(null)
   const [game, setGame] = useState<GameForm | null>(null)
@@ -95,14 +94,6 @@ export default function App() {
   const errors = useMemo(() => issues.filter((issue) => issue.severity === 'error'), [issues])
   const warnings = useMemo(() => issues.filter((issue) => issue.severity === 'warning'), [issues])
 
-  const refreshConfigured = async (mainPath: string) => {
-    try {
-      setConfigured((await ConfigService.ConfiguredGames(mainPath)) ?? [])
-    } catch {
-      setConfigured([])
-    }
-  }
-
   const loadDocument = async (next: Document | null | undefined) => {
     if (!next) return
     setDocument(next)
@@ -119,7 +110,6 @@ export default function App() {
       setInitial(JSON.stringify(normalized))
     }
     setIssues(next.validationErrors ?? [])
-    await refreshConfigured(next.mainPath || next.path)
   }
 
   useEffect(() => {
@@ -203,14 +193,6 @@ export default function App() {
     }
   }
 
-  const openDefault = async () => {
-    try {
-      await loadDocument(await ConfigService.OpenDefault())
-    } catch (failure) {
-      setError(failureText(failure))
-    }
-  }
-
   const browseFile = async () => {
     try {
       const opened = await ConfigService.SelectFile()
@@ -228,25 +210,21 @@ export default function App() {
     }
   }
 
-  const openGame = (gameID: string) => {
-    if (!document) return
-    guard(() => {
-      void (async () => {
-        try {
-          await loadDocument(await ConfigService.OpenGame(document.mainPath, gameID))
-        } catch (failure) {
-          setError(failureText(failure))
-        }
-      })()
-    })
+  const createGame = async (gameID: string) => {
+    try {
+      await loadDocument(await ConfigService.CreateGame(gameID))
+    } catch (failure) {
+      setError(failureText(failure))
+    }
   }
 
-  const openGlobal = () => {
-    if (!document) return
-    guard(() => {
-      if (document.kind === 'main') return
-      void openPath(document.mainPath)
-    })
+  const backToLoad = () => {
+    setDocument(null)
+    setMain(null)
+    setGame(null)
+    setIssues([])
+    setInitial('')
+    setError(null)
   }
 
   const reload = () => {
@@ -397,14 +375,26 @@ export default function App() {
           <Button size="md" leftSection={<IconFilePlus size={16} />} onClick={() => guard(() => void createMain())}>
             Create new configuration
           </Button>
-          <Button
-            size="md"
-            variant="default"
-            leftSection={<IconFolderOpen size={16} />}
-            onClick={() => void openDefault()}
-          >
-            Open default configuration
-          </Button>
+          <Menu position="bottom" width={240}>
+            <Menu.Target>
+              <Button
+                size="md"
+                variant="default"
+                leftSection={<IconDeviceGamepad2 size={16} />}
+                rightSection={<IconChevronDown size={16} />}
+                disabled={games.length === 0}
+              >
+                Create a game configuration file
+              </Button>
+            </Menu.Target>
+            <Menu.Dropdown>
+              {games.map((entry) => (
+                <Menu.Item key={entry.id} onClick={() => void createGame(entry.id)}>
+                  {entry.name}
+                </Menu.Item>
+              ))}
+            </Menu.Dropdown>
+          </Menu>
 
           {error && <InfoBar severity="error">{error}</InfoBar>}
         </Stack>
@@ -418,9 +408,6 @@ export default function App() {
       ? 'How the launcher starts, finds and configures the server.'
       : 'Commands, client and isolation for this game.'
   const fileName = document.path.split(/[\\/]/).pop() || document.suggestedName
-  const closeNavbar = () => {
-    if (isNarrowWindow) overlayNavbarHandlers.close()
-  }
 
   return (
     <>
@@ -515,42 +502,18 @@ export default function App() {
           <style>{NAV_ITEM_CSS}</style>
           <AppShell.Section grow component={ScrollArea} px={12} py="sm">
             <NavLink
-              label="Global"
-              leftSection={<IconSettings size={18} stroke={1.6} />}
-              active={document.kind === 'main'}
-              onClick={() => {
-                closeNavbar()
-                openGlobal()
-              }}
+              label={document.kind === 'main' ? 'Global' : gameName(games, document.game)}
+              leftSection={
+                document.kind === 'main' ? (
+                  <IconSettings size={18} stroke={1.6} />
+                ) : (
+                  <IconDeviceGamepad2 size={18} stroke={1.6} />
+                )
+              }
+              active
               className={NAV_ITEM_CLASS}
               styles={NAV_ITEM_STYLES}
             />
-            {games.map((entry) => (
-              <NavLink
-                key={entry.id}
-                label={entry.code}
-                leftSection={<IconDeviceGamepad2 size={18} stroke={1.6} />}
-                active={document.kind === 'game' && document.game === entry.id}
-                onClick={() => {
-                  closeNavbar()
-                  openGame(entry.id)
-                }}
-                className={NAV_ITEM_CLASS}
-                styles={NAV_ITEM_STYLES}
-                rightSection={
-                  configured.includes(entry.id) ? (
-                    <Tooltip label="Has its own configuration file" withArrow openDelay={400}>
-                      <Box w={8} h={8} bg="teal" style={{ borderRadius: 999, flexShrink: 0 }} />
-                    </Tooltip>
-                  ) : undefined
-                }
-              />
-            ))}
-            {games.length === 0 && (
-              <Text size="xs" c="dimmed" px="sm">
-                No games reported.
-              </Text>
-            )}
           </AppShell.Section>
           <AppShell.Section px={12} py="xs">
             <Group gap={8} wrap="nowrap">
@@ -568,7 +531,7 @@ export default function App() {
                 <ActionIcon
                   variant="subtle"
                   size="sm"
-                  onClick={() => guard(() => void browseFile())}
+                  onClick={() => guard(backToLoad)}
                   aria-label="Open another configuration file"
                 >
                   <IconFolderOpen size={15} stroke={1.6} />

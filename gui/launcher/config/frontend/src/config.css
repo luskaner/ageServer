@@ -16,6 +16,7 @@
 
   .config-field-control {
     width: 100%;
+    justify-content: flex-start !important;
   }
 
   .config-field-control > .mantine-TextInput-root,
