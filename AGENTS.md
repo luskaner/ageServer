@@ -103,21 +103,51 @@ minutes under `-race`.
 
 ### GUI configurator
 
-`gui/server/config` (the configuration editor) and `gui/launcher/main` (the
-launcher window) are Go + React Wails apps, and both build their interface from
-the source kit in `gui/frontend`. Each app has its own `AGENTS.md`; the minimum
-after a change in either is:
+`gui/server/config` (the server configuration editor), `gui/launcher/main`
+(the launcher window) and `gui/launcher/config` (the launcher configuration
+editor) are Go + React Wails apps, and all build their interface from the source
+kit in `gui/frontend`. Each app has its own `AGENTS.md`; the minimum after a
+change in any of them is:
 
 ```text
 go test ./...
 cd frontend && npx tsc --noEmit
 ```
 
-A change to `gui/frontend` is a change to both apps: run `npx tsc --noEmit` and
-`npm run build` in each `frontend/`, because Vite resolves the kit's bare
+A change to `gui/frontend` is a change to all three apps: run `npx tsc --noEmit`
+and `npm run build` in each `frontend/`, because Vite resolves the kit's bare
 imports from the app that imports them.
 
-To develop use wails3 dev with env variable WAILS_MCP="1".
+### Visual verification is part of done
+
+Any Wails change that can affect what a person sees or can click is not done
+from unit tests alone. Drive the real window in development mode with the MCP
+server enabled, exercise the affected states, and capture the window:
+
+```powershell
+$env:NODE_ENV='development'
+$env:WAILS_MCP='1'
+$env:WAILS_MCP_PORT='9100'   # launcher: 9098, server config: 9099
+wails3 dev -config ./build/config.yml -port 9247  # launcher: 9246, server config: 9245
+```
+
+Run it from the app directory. The MCP endpoint is
+`http://127.0.0.1:<MCP_PORT>/mcp`; it speaks JSON-RPC over HTTP and provides
+`windows_list`, `window_control`, `js_eval`, `dom_html`, `dom_query`,
+`screenshot_dom`, `mouse_*`, `keyboard_*`, `emit_event`, `wait_for_event` and
+`call_bound_method`. Use it instead of guessing from the DOM: `screenshot_dom`
+is a structural outline, so a real pixel capture still comes from the OS (on
+Windows, copy the window's client rect to a PNG). Review the load/empty state,
+the main editor pages, validation errors and warnings, a game document, dirty
+state, save/save-as and any modal or close guard the change touches. Check at
+least the default and minimum window sizes. Save the captures with the review
+notes (the app's `docs/ui/` is fine; it is excluded from git) and fix what the
+captures expose before committing. If a state cannot be reached in the dev
+layout, say which one and why in the final report; never claim a visual check
+that was not run.
+
+Do not run `npm run build` against a live `wails3 dev` session: writing
+`frontend/dist` can trigger a full reload and discard form state.
 
 ## Inspection reports (`docs/report`)
 

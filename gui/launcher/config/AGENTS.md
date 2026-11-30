@@ -26,3 +26,39 @@
   `session.Run`; they are not validation rules.
 - The development binary is `launcher-config-gui`; `launcher-config` is the
   internal helper. The release destination is the archive-root `config`.
+
+## Visual verification
+
+UI changes are reviewed in the real window, not only with `tsc` and Go tests.
+Start the development window with the MCP server from this directory:
+
+```powershell
+$env:NODE_ENV='development'
+$env:WAILS_MCP='1'
+$env:WAILS_MCP_PORT='9100'
+wails3 dev -config ./build/config.yml -port 9247
+```
+
+The stateless JSON-RPC endpoint is `http://127.0.0.1:9100/mcp`; a call is:
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"js_eval","arguments":{"js":"return document.title"}}}
+```
+
+`windows_list`, `window_control`, `js_eval`, `dom_html`, `dom_query`,
+`screenshot_dom`, `mouse_*`, `keyboard_*`, `emit_event`, `wait_for_event` and
+`call_bound_method` drive it. `screenshot_dom` is only a structural DOM
+outline: capture real pixels from the OS window (on Windows, GDI
+`CopyFromScreen` over the client rect) and inspect those.
+
+A pass covers the load screen (default file absent and present), the global
+editor, a game document including an inherited value, warnings versus blocking
+errors (Save disabled), the dirty marker, Save and Save as, and the
+Save/Discard/Cancel close guard. Load a file through `emit_event`
+`files-dropped` with `{ "files": ["C:\\path\\config.toml"] }` to exercise
+the real drag-and-drop path; use `mouse_click` with a CSS selector for anything
+below the fold and `keyboard_type` for real input. Check the default and minimum
+window sizes. Keep the captures with the review notes under `docs/ui/` (excluded
+from git) and fix what they expose before committing. Do not run
+`npm run build` while the dev session is open: it rewrites `frontend/dist` and
+can reload the form.

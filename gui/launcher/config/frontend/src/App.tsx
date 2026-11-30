@@ -416,7 +416,12 @@ export default function App() {
                     config.{entry.id}.toml
                   </Text>
                 </span>
-                <Badge size="xs" variant="light" color={configured.includes(entry.id) ? 'teal' : 'gray'}>
+                <Badge
+                  size="xs"
+                  variant="light"
+                  color={configured.includes(entry.id) ? 'teal' : 'gray'}
+                  title={configured.includes(entry.id) ? 'Configured' : 'Defaults'}
+                >
                   {configured.includes(entry.id) ? 'Configured' : 'Defaults'}
                 </Badge>
               </UnstyledButton>

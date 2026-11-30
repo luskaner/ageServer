@@ -62,12 +62,13 @@ export const Field: React.FC<FieldProps> = ({
 }) => (
   <Box py="sm" className="config-field">
     <Group
+      className="config-field-row"
       justify="space-between"
       align={stack ? "stretch" : "center"}
       wrap={stack ? "wrap" : "nowrap"}
       gap="md"
     >
-      <Box style={{ flex: 1, minWidth: 220 }}>
+      <Box className="config-field-label" style={{ flex: 1, minWidth: 220 }}>
         <Group gap={6} wrap="nowrap">
           <Text size="sm" fw={600}>
             {label}
@@ -80,7 +81,10 @@ export const Field: React.FC<FieldProps> = ({
           </Text>
         )}
       </Box>
-      <Box style={stack ? { width: "100%" } : { flexShrink: 0, minWidth: 220 }}>
+      <Box
+        className="config-field-control"
+        style={stack ? { width: "100%" } : { flexShrink: 0, minWidth: 220 }}
+      >
         {control}
       </Box>
     </Group>
@@ -212,7 +216,7 @@ export const PathField: React.FC<{
     error={error}
     warning={warning}
     control={
-      <Group gap={6} wrap="nowrap">
+      <Group gap={6} wrap="nowrap" className="config-path-row">
         <SegmentedControl
           data={[
             { label: "Automatic", value: "auto" },
