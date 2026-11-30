@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"log"
+	"os"
 
 	"github.com/luskaner/ageServer/common"
 	"github.com/luskaner/ageServer/gui/common/appearance"
@@ -19,7 +20,8 @@ func main() {
 	// resources folder is next to the executable and not the caller's cwd.
 	common.ChdirToExe()
 
-	configService := &ConfigService{}
+	target, targetErr := parseStartupTarget(os.Args[1:])
+	configService := &ConfigService{startup: target, startupErr: targetErr}
 	app := application.New(application.Options{
 		Name:        "launcher-config-gui",
 		Description: "ageServer Launcher Configurator",

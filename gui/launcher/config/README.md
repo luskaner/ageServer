@@ -36,6 +36,10 @@ The Go binary embeds `frontend/dist`, so the frontend must be built before a pla
 destination is `config` at the launcher archive root (and `launcher/config` in
 the full archive).
 
+The launcher opens the editor directly with `--config <config.toml>` and, for a
+game document, `--game <id>`. Both flags are optional; with no arguments the
+editor opens `resources/config.toml` or shows its load screen.
+
 ## Files
 
 - `main.go` — Wails application, window and file drop.

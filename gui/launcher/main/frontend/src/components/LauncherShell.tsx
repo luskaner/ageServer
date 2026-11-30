@@ -39,6 +39,8 @@ interface LauncherShellProps {
   active: LauncherStepKey
   title: string
   actions?: React.ReactNode
+  /** The way into the configuration editor, next to the page's own actions. */
+  configuration?: React.ReactNode
   entries: LogEntry[]
   /**
    * A run in flight holds the rail on the page it is on: a page of the launch
@@ -83,6 +85,7 @@ export const LauncherShell: React.FC<LauncherShellProps> = ({
   active,
   title,
   actions,
+  configuration,
   entries,
   running = false,
   detailsOpen = false,
@@ -272,9 +275,10 @@ export const LauncherShell: React.FC<LauncherShellProps> = ({
           <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
             <Text className="launcher-main-title">{title}</Text>
           </Stack>
-          {actions && (
+          {(actions || configuration) && (
             <Group gap="sm" wrap="nowrap" className="launcher-main-actions">
               {actions}
+              {configuration}
             </Group>
           )}
         </header>

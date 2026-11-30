@@ -18,6 +18,7 @@ import {
   UIState,
 } from '../bindings/github.com/luskaner/ageServer/gui/launcher'
 import { GamePicker } from './components/GamePicker'
+import { ConfigurationMenu } from './components/ConfigurationMenu'
 import { LauncherShell } from './components/LauncherShell'
 import { CountdownButton } from './components/CountdownButton'
 import { SessionPanel } from './components/SessionPanel'
@@ -670,7 +671,13 @@ export default function App() {
     )
   } else if (screen === 'games') {
     content = (
-      <LauncherShell active="game" title="Choose a game" entries={log} version={version}>
+      <LauncherShell
+        active="game"
+        title="Choose a game"
+        entries={log}
+        version={version}
+        configuration={<ConfigurationMenu games={games} />}
+      >
         <Stack gap="sm">
           {error && <InfoBar severity="error">{error}</InfoBar>}
           <GamePicker games={games} onSelect={(selected) => void openGame(selected)} />
@@ -684,6 +691,7 @@ export default function App() {
         title={presentation ? presentation.title : plan.game.name}
         entries={log}
         version={version}
+        configuration={<ConfigurationMenu games={games} game={plan.game} />}
         navigable={{ game: true, launch: true }}
         onSelectStep={(key) => {
           if (key === 'game') backToGames()
@@ -718,6 +726,7 @@ export default function App() {
         title={currentPage ? currentPage.label : 'Launching'}
         entries={log}
         version={version}
+        configuration={<ConfigurationMenu games={games} game={plan?.game ?? game} />}
         running={runActive}
         // A failure is read in the terminal, so it is already open.
         detailsOpen={failedNow}

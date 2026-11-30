@@ -10,10 +10,12 @@ Games with a certificate store can override the global in-game certificate
 trust; AoE I: DE
 and AoE IV: AE have none and do not expose that setting.
 
-Start it from this folder. It opens `resources/config.toml` automatically when it
-exists; otherwise use **Open default configuration**, **Browse** or **Create new
-configuration**. A game document is opened from the game list. Drag a `.toml`
-file onto the window to open it.
+Start it from this folder, or use the gear in the launcher window to open the
+global configuration or the selected game's configuration directly. With no
+arguments it opens `resources/config.toml` automatically when it exists;
+otherwise use **Open default configuration**, **Browse** or **Create new
+configuration**. A game document can also be opened from the game list. Drag a
+`.toml` file onto the window to open it.
 
 Saving preserves comments, unknown keys and the values you did not change. The
 window validates in Go and refuses to save a document with errors; warnings are

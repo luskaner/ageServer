@@ -19,6 +19,8 @@ type ConfigService struct {
 	mu         sync.Mutex
 	dirty      bool
 	allowClose bool
+	startup    startupTarget
+	startupErr error
 }
 
 // SetDirty lets the window tell the native close handler whether closing would

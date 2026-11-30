@@ -30,3 +30,13 @@ export function AccentColour(): $CancellablePromise<string> {
 export function CloseWindow(): $CancellablePromise<void> {
     return $Call.ByID(1346674632);
 }
+
+/**
+ * OpenConfiguration starts the launcher configuration editor next to this
+ * window. configPath is the global file the launcher is using; gameID selects
+ * one config.<game>.toml, or is empty for config.toml itself. The editor runs
+ * on its own so its window outlives the launcher one.
+ */
+export function OpenConfiguration(configPath: string, gameID: string): $CancellablePromise<void> {
+    return $Call.ByID(127672442, configPath, gameID);
+}

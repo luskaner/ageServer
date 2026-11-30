@@ -222,7 +222,7 @@ export default function App() {
         if (cancelled) return
         setGames(list ?? [])
         try {
-          const opened = await ConfigService.OpenDefault()
+          const opened = await ConfigService.OpenStartup()
           if (!cancelled && opened) await loadDocument(opened)
         } catch (failure) {
           // No default document is the normal first run: the load screen stays

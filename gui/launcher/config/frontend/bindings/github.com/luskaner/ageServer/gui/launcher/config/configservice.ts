@@ -98,6 +98,14 @@ export function OpenPathAsGame(path: string, gameID: string): $CancellablePromis
 }
 
 /**
+ * OpenStartup opens the document the launcher named. A target that cannot be
+ * read is an error for the load screen, not a silent fallback to another file.
+ */
+export function OpenStartup(): $CancellablePromise<$models.Document | null> {
+    return $Call.ByID(568515056);
+}
+
+/**
  * SaveGame validates and saves a per-game document. The game is explicit, so
  * the destination keeps any name the user chose for it.
  */
