@@ -326,7 +326,7 @@ play.
 Afterward, it reverses any changes to allow the official launcher to connect to the official servers.
 </details>
 
-*Note: See the [launcher README](launcher/README.md) for more details.*
+*Note: See the [launcher README](gui/launcher/main/docs/README.md) for more details.*
 
 ## Simplest way to use it
 
@@ -374,10 +374,11 @@ Afterward, it reverses any changes to allow the official launcher to connect to 
 
 1. **Download** the proper *launcher* asset from latest
    stable [release](https://github.com/luskaner/ageServer/releases).
-2. If needed **edit the `launcher/resources/config.<game_title>.toml` and/or `launcher/resources/config.toml` files**.
-   You will need to edit the `Client.Executable` section to point to the game launcher path if using a custom launcher
+2. If needed **edit the launcher configuration** with the `config` window in the launcher archive, or edit the
+   `launcher/resources/config.<game_title>.toml` and/or `launcher/resources/config.toml` files by hand.
+   You will need to set `Client.Executable` to the game launcher path if using a custom launcher
    which you will need to use
-   a custom launcher for 100% offline play.
+   a custom launcher for 100% offline play. The `config` window is the editor; `bin/config` is the internal helper.
 3. **Run** the `start_...` script.
 
 *Note: If you have any issues run the `bin/config revert -a`.*
@@ -389,6 +390,7 @@ Afterward, it reverses any changes to allow the official launcher to connect to 
 1. **Download** the proper *battle-server-manager* asset from latest
    stable [release](https://github.com/luskaner/ageServer/releases).
 2. If needed **edit the `battle-server-manager/resources/config.<game_title>.toml`**.
+   The archive also contains `battle-server-config`, a window for editing these files without a text editor.
 3. **Run** the `start_...` script.
 
 </details>

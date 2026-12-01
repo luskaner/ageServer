@@ -353,13 +353,15 @@ func archToValues(architecture Architecture, b config.Build) mapset.Set[string] 
 	return res
 }
 
-func build(path, main string, operatingSystem OperatingSystem, architecture Architecture, instructionSet string) config.Build {
+func build(path, main string, operatingSystem OperatingSystem, architecture Architecture, instructionSet string, tags, env []string) config.Build {
 	b := config.Build{
 		ID:     buildName(path, operatingSystem, &architecture, instructionSet),
 		Main:   main,
 		Binary: path,
 		Goos:   []string{operatingSystem.Goos()},
 		Goarch: []string{architecture.Goarch()},
+		Tags:   tags,
+		Env:    env,
 	}
 	if tool := operatingSystem.Tool(); tool != "" {
 		b.Tool = tool
@@ -402,6 +404,8 @@ func mergeBuilds(path string, main string, operatingSystem OperatingSystem, buil
 	}
 	for _, currentBuild := range builds {
 		b.Goarch = append(b.Goarch, currentBuild.Goarch...)
+		b.Tags = append(b.Tags, currentBuild.Tags...)
+		b.Env = append(b.Env, currentBuild.Env...)
 		if len(currentBuild.Goarm) > 0 {
 			b.Goarm = append(b.Goarm, currentBuild.Goarm...)
 		}
@@ -422,6 +426,10 @@ func mergeBuilds(path string, main string, operatingSystem OperatingSystem, buil
 	slices.Sort(b.Goarm64)
 	slices.Sort(b.Go386)
 	slices.Sort(b.Goamd64)
+	slices.Sort(b.Tags)
+	b.Tags = slices.Compact(b.Tags)
+	slices.Sort(b.Env)
+	b.Env = slices.Compact(b.Env)
 	return b
 }
 
@@ -439,10 +447,10 @@ func (a *Archive) Builds(mergedOSes ...OperatingSystem) []config.Build {
 			for architecture, instructionSets := range architectures {
 				if !instructionSets.IsEmpty() {
 					for intructionSet := range instructionSets.Iter() {
-						osPathMainBuilds[operatingSystem][path][binary.main] = append(osPathMainBuilds[operatingSystem][path][binary.main], build(path, binary.main, operatingSystem, architecture, intructionSet))
+						osPathMainBuilds[operatingSystem][path][binary.main] = append(osPathMainBuilds[operatingSystem][path][binary.main], build(path, binary.main, operatingSystem, architecture, intructionSet, binary.TagsFor(operatingSystem.Goos()), binary.EnvFor(operatingSystem.Goos())))
 					}
 				} else {
-					osPathMainBuilds[operatingSystem][path][binary.main] = append(osPathMainBuilds[operatingSystem][path][binary.main], build(path, binary.main, operatingSystem, architecture, ""))
+					osPathMainBuilds[operatingSystem][path][binary.main] = append(osPathMainBuilds[operatingSystem][path][binary.main], build(path, binary.main, operatingSystem, architecture, "", binary.TagsFor(operatingSystem.Goos()), binary.EnvFor(operatingSystem.Goos())))
 				}
 			}
 		}
@@ -468,8 +476,19 @@ func (a *Archive) Builds(mergedOSes ...OperatingSystem) []config.Build {
 
 func archive(name string, overrideOsName OverrideOsName, operatingSystem OperatingSystem, architecture Architecture, instructionSet string, allBuilds []config.Build, files mapset.Set[File]) *config.Archive {
 	matchingBuildIds := mapset.NewSet[string]()
+	osName := operatingSystem.Name()
+	// Build ID patterns:
+	// - Per-arch: "{path}_{osName}_{arch}" (e.g., "launcher_mac_amd64")
+	// - Merged (universal macOS): "{path}_{osName}" (e.g., "launcher_mac")
+	// - Windows with instruction set: "{path}_{osName}_{arch}_{instr}" (e.g., "server_win7_amd64_sse2")
+	osNamePattern := "_" + osName + "_"
+	osNameSuffix := "_" + osName
 	for _, b := range allBuilds {
-		if b.Tool == operatingSystem.Tool() && slices.Contains(b.Goos, operatingSystem.Goos()) && slices.Contains(b.Goarch, architecture.Goarch()) {
+		// Match by Tool, Goos, Goarch, AND OS name in build ID (to distinguish win7 vs win10)
+		// For merged builds (no arch in ID), the ID ends with "_{osName}".
+		// For per-arch builds, the ID contains "_{osName}_".
+		matchesOS := strings.Contains(b.ID, osNamePattern) || strings.HasSuffix(b.ID, osNameSuffix)
+		if b.Tool == operatingSystem.Tool() && slices.Contains(b.Goos, operatingSystem.Goos()) && slices.Contains(b.Goarch, architecture.Goarch()) && matchesOS {
 			if instructionSet == "" {
 				matchingBuildIds.Add(b.ID)
 			} else if archValues := archToValues(architecture, b); archValues.Contains(instructionSet) {

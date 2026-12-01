@@ -16,6 +16,7 @@ import (
 	"github.com/knadh/koanf/v2"
 	"github.com/luskaner/ageServer/common"
 	"github.com/luskaner/ageServer/common/battleServer"
+	"github.com/luskaner/ageServer/common/bsManagerConfig"
 	"github.com/luskaner/ageServer/common/cmd/bsManager"
 	"github.com/luskaner/ageServer/common/cmdlog"
 	"github.com/luskaner/ageServer/common/executables"
@@ -249,16 +250,17 @@ func runStart(args []string) (err error, exitCode int) {
 
 func initConfig(fs *pflag.FlagSet, values *bsManager.StartValues) *internal.Configuration {
 	k := koanf.New(".")
+	defaultValues := bsManagerConfig.Defaults()
 	defaults := map[string]any{
-		"Region":               "auto",
-		"Name":                 "auto",
-		"Host":                 "auto",
-		"CertsPath":            "auto",
-		"Executable.Path":      "auto",
-		"Executable.ExtraArgs": []string{},
-		"Ports.Bs":             0,
-		"Ports.WebSocket":      0,
-		"Ports.OutOfBand":      0,
+		"Region":               defaultValues.Region,
+		"Name":                 defaultValues.Name,
+		"Host":                 defaultValues.Host,
+		"CertsPath":            defaultValues.CertsPath,
+		"Executable.Path":      defaultValues.Executable.Path,
+		"Executable.ExtraArgs": defaultValues.Executable.ExtraArgs,
+		"Ports.Bs":             defaultValues.Ports.Bs,
+		"Ports.WebSocket":      defaultValues.Ports.WebSocket,
+		"Ports.OutOfBand":      defaultValues.Ports.OutOfBand,
 	}
 
 	var fileCandidates []string

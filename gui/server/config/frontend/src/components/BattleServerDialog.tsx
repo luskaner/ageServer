@@ -12,7 +12,7 @@ import {
 import { IconNetwork } from '@tabler/icons-react';
 import { BattleServerConfig } from '../types';
 import { validateIPv4 } from '../validation';
-import { AutoManualCard } from './AutoManualCard';
+import { AutoManualCard } from '@ageserver/ui';
 import { IPv4Input } from './IPv4Input';
 
 /**

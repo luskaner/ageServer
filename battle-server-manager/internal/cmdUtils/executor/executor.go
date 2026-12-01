@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/luskaner/ageServer/common/bsManagerConfig"
 	"github.com/luskaner/ageServer/common/cmdlog"
 	"github.com/luskaner/ageServer/common/executor/exec"
 	"github.com/luskaner/ageServer/common/game"
@@ -33,18 +34,18 @@ func ExecuteBattleServer(gameId string, path string, region string, name string,
 	}
 	bsPort := fmt.Sprintf("%d", ports[0])
 	args := []string{
-		"-region", region,
-		"-name", name,
-		"-publicPort", bsPort,
-		"-relaybroadcastPort", "0",
-		"-simulationPeriod", fmt.Sprintf("%d", simulationPeriod),
-		"-bsPort", bsPort,
-		"-webSocketPort", fmt.Sprintf("%d", ports[1]),
-		"-sslCert", certFile,
-		"-sslKey", keyFile,
+		bsManagerConfig.FlagRegion, region,
+		bsManagerConfig.FlagName, name,
+		bsManagerConfig.FlagPublicPort, bsPort,
+		bsManagerConfig.FlagRelayBroadcastPort, "0",
+		bsManagerConfig.FlagSimulationPeriod, fmt.Sprintf("%d", simulationPeriod),
+		bsManagerConfig.FlagBsPort, bsPort,
+		bsManagerConfig.FlagWebSocketPort, fmt.Sprintf("%d", ports[1]),
+		bsManagerConfig.FlagSSLCert, certFile,
+		bsManagerConfig.FlagSSLKey, keyFile,
 	}
 	if ports[2] != -1 {
-		args = append(args, "-outOfBandPort", fmt.Sprintf("%d", ports[2]))
+		args = append(args, bsManagerConfig.FlagOutOfBandPort, fmt.Sprintf("%d", ports[2]))
 	}
 	args = append(args, extraArgs...)
 	options := exec.Options{

@@ -1,0 +1,64 @@
+/* The launcher configurator uses the same AppShell, WinUI navigation, settings
+   cards and drop zone as the server configurator. Only the field layout it
+   needs when a label and its fixed-width control no longer fit is kept here. */
+
+/* A launcher failure can ask the editor to show one setting. The card keeps a
+   yellow ring and a short glow until the editor clears the focus, which is how
+   a person finds the row after the section has scrolled into view. */
+.config-field-card--highlight {
+  border-color: var(--mantine-color-yellow-5) !important;
+  box-shadow:
+    0 0 0 2px var(--mantine-color-yellow-4),
+    0 0 24px color-mix(in srgb, var(--mantine-color-yellow-4) 45%, transparent);
+  scroll-margin-block: 96px;
+  animation: config-field-highlight 1.4s ease-in-out 2;
+}
+
+@keyframes config-field-highlight {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 2px var(--mantine-color-yellow-4),
+      0 0 24px color-mix(in srgb, var(--mantine-color-yellow-4) 45%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 5px color-mix(in srgb, var(--mantine-color-yellow-4) 65%, transparent),
+      0 0 32px color-mix(in srgb, var(--mantine-color-yellow-4) 55%, transparent);
+  }
+}
+
+@media (max-width: 820px) {
+  .config-field-row {
+    flex-wrap: wrap !important;
+    align-items: stretch !important;
+  }
+
+  .config-field-label,
+  .config-field-control {
+    flex: 1 1 100% !important;
+    min-width: 0 !important;
+  }
+
+  .config-field-control {
+    width: 100%;
+    justify-content: flex-start !important;
+  }
+
+  .config-field-control > .mantine-TextInput-root,
+  .config-field-control > .mantine-Select-root,
+  .config-field-control > .mantine-NumberInput-root {
+    width: 100% !important;
+  }
+
+  /* A path is a segmented control plus a text field and a browse button; on
+     one line it is wider than the content area. */
+  .config-path-row {
+    flex-wrap: wrap !important;
+  }
+
+  .config-path-row .mantine-TextInput-root {
+    flex: 1 1 200px;
+    width: auto !important;
+  }
+}

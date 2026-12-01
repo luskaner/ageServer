@@ -34,7 +34,8 @@ tasks:
     summary: Builds the application using native Go cross-compilation
     internal: true
     deps:
-      - task: common:go:mod:tidy
+      # No go:mod:tidy: this repository is a Go workspace; tidy inside one
+      # module cannot resolve the workspace modules.
       - task: common:build:frontend
         vars:
           BUILD_FLAGS:

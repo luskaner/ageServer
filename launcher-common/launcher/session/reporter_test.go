@@ -25,7 +25,12 @@ type recordingReporter struct {
 	launcher.Discard
 	steps  []string
 	fails  []string
+	warns  []string
 	faults []string
+}
+
+func (r *recordingReporter) Warn(format string, a ...any) {
+	r.warns = append(r.warns, fmt.Sprintf(format, a...))
 }
 
 func (r *recordingReporter) Step(format string, a ...any) {

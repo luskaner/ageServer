@@ -1,0 +1,76 @@
+version: '3'
+
+vars:
+  APP_NAME: "launcher-gui"
+  BIN_DIR: "bin"
+  PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "npm"}}'
+  # The configuration window uses 9245, so the two can be open at once.
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 9246}}'
+  # Target OS for build/package/run. Defaults to the host OS, and is overridden
+  # by `wails3 build GOOS=...` (or the GOOS env var) for cross-compilation. The
+  # tasks below dispatch to the matching platform Taskfile via this variable.
+  GOOS: '{{.GOOS | default OS}}'
+  EXE: '{{if eq OS "windows"}}.exe{{end}}'
+
+includes:
+  common: ./build/Taskfile.yml
+  windows: ./build/windows/Taskfile.yml
+  darwin: ./build/darwin/Taskfile.yml
+  linux: ./build/linux/Taskfile.yml
+
+tasks:
+  build:
+    summary: Builds the application
+    cmds:
+      - task: "{{.GOOS}}:build"
+
+  package:
+    summary: Packages a production build of the application
+    cmds:
+      - task: "{{.GOOS}}:package"
+
+  run:
+    summary: Runs the application
+    cmds:
+      - task: "{{.GOOS}}:run"
+
+  dev:
+    summary: Runs the application in development mode (WAILS_MCP=1 WAILS_MCP_PORT=9098 for the MCP server)
+    cmds:
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
+
+  # The development executable lives in bin/, and ChdirToExe leaves the working
+  # directory there, where there is no resources/, no helpers and no server.
+  # This task builds the same layout the archive has, inside bin/, so a
+  # development run can actually launch something:
+  #
+  #   bin/launcher-gui.exe
+  #   bin/resources/               config.toml + config.<game>.toml
+  #   bin/bin/                     helpers, resolved as Dir(exe) + File
+  #   bin/server/                  complete server (exe, resources/, bin/genCert)
+  #   bin/battle-server-manager/
+  dev:stage:
+    summary: Builds the helpers and the server into bin/ so a development run can launch
+    cmds:
+      - mkdir -p {{.BIN_DIR}}/resources {{.BIN_DIR}}/bin {{.BIN_DIR}}/server/resources {{.BIN_DIR}}/server/bin {{.BIN_DIR}}/battle-server-manager
+      - cp resources/config.toml {{.BIN_DIR}}/resources/
+      # The launcher resolves config.<game>.toml, never the template's own name;
+      # the release expands the template the same way.
+      - cp resources/config.game.toml {{.BIN_DIR}}/resources/config.age1.toml
+      - cp resources/config.game.toml {{.BIN_DIR}}/resources/config.age2.toml
+      - cp resources/config.game.toml {{.BIN_DIR}}/resources/config.age3.toml
+      - cp resources/config.game.toml {{.BIN_DIR}}/resources/config.age4.toml
+      - cp resources/config.game.toml {{.BIN_DIR}}/resources/config.athens.toml
+      - cp -r ../../../server/resources/config ../../../server/resources/responses ../../../server/resources/etc {{.BIN_DIR}}/server/resources/
+      - go build -C ../../../launcher-agent -o ../gui/launcher/main/bin/bin/agent{{.EXE}} .
+      - go build -C ../../../launcher-config -o ../gui/launcher/main/bin/bin/config{{.EXE}} .
+      - go build -C ../../../launcher-config-admin -o ../gui/launcher/main/bin/bin/config-admin{{.EXE}} .
+      - go build -C ../../../launcher-config-admin-agent -o ../gui/launcher/main/bin/bin/config-admin-agent{{.EXE}} .
+      - go build -C ../../../server -o ../gui/launcher/main/bin/server/server{{.EXE}} .
+      - go build -C ../../../server-genCert -o ../gui/launcher/main/bin/server/bin/genCert{{.EXE}} .
+      - go build -C ../../../battle-server-manager -o ../gui/launcher/main/bin/battle-server-manager/battle-server-manager{{.EXE}} .
+
+  setup:docker:
+    summary: Builds Docker image for cross-compilation (~800MB download)
+    cmds:
+      - task: common:setup:docker

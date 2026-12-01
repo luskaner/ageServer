@@ -9,13 +9,16 @@ godebug (
 
 use (
 	./config-helper
+	./gui/battle-server-manager/config
+	./gui/launcher/config
 	./tools/mock/game
 	./tools/mock/launcher
 	battle-server-broadcast
 	battle-server-manager
 	common
+	gui/common
+	gui/launcher/main
 	gui/server/config
-	launcher
 	launcher-agent
 	launcher-common
 	launcher-config

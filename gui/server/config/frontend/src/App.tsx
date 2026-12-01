@@ -3,13 +3,25 @@ import { Events } from '@wailsio/runtime';
 import { ConfigFile, ConfigService, Configuration } from '../bindings/changeme';
 import {
     AppConfig,
+    AVAILABLE_GAMES,
     BattleServerConfig,
     EmbeddedBattleServerConfig,
     EmbeddedBattleServerDefaults,
     errorMessage,
 } from './types';
+import { GameDocumentDialog } from './components/GameDocumentDialog';
 import { Screen1_FileLoad } from './components/Screen1_FileLoad';
 import { Screen2_ConfigEditor } from './components/Screen2_ConfigEditor';
+import { LoadingOverlay } from '@ageserver/ui';
+
+// A file name identifies a document only while it is config.toml or a
+// conventional config.<game>.toml. Anything else is loaded after the user
+// chooses its game.
+function isIdentifiedConfigPath(path: string): boolean {
+    const name = path.split(/[\\/]/).pop()?.toLowerCase() ?? '';
+    if (name === 'config.toml') return true;
+    return AVAILABLE_GAMES.some((game) => name === `config.${game.id}.toml`);
+}
 
 /**
  * The embedded battle server as the engine should hold it. The document may
@@ -43,8 +55,16 @@ function toEditorConfig(config: Configuration): AppConfig {
         Log: config.Log,
         GeneratePlatformUserId: config.GeneratePlatformUserId,
         Sign: { Enabled: config.Sign.Enabled, PlatformUserIdExceptions: config.Sign.PlatformUserIdExceptions ?? [] },
+        Safe: {
+            Enabled: config.Safe?.Enabled ?? 'auto',
+            PlatformUserIdExceptions: config.Safe?.PlatformUserIdExceptions ?? [],
+        },
         Authentication: config.Authentication as AppConfig['Authentication'],
         Internet: config.Internet,
+        Hosts: {
+            Modern: config.Hosts?.Modern ?? ['0.0.0.0'],
+            Legacy: config.Hosts?.Legacy ?? [],
+        },
         Games: {
             Enabled: config.Games.Enabled ?? [],
             age1: game(config.Games.age1.Hosts, config.Games.age1.BattleServers, config.Games.age1.EmbeddedBattleServer),
@@ -65,6 +85,16 @@ function toEditorConfig(config: Configuration): AppConfig {
             MaxTotalSize: '1GB',
             Expiry: '-1s',
         },
+        Api: {
+            Enabled: config.Api?.Enabled ?? true,
+        },
+        Mods: {
+            Enabled: config.Mods?.Enabled ?? true,
+            DBPath: config.Mods?.DBPath ?? 'resources/mods/mods.db',
+            UploadDir: config.Mods?.UploadDir ?? 'resources/mods/uploads',
+            MaxUploadSize: toEditorSize(config.Mods?.MaxUploadSize ?? '256MB'),
+            RequireAuthForRead: config.Mods?.RequireAuthForRead ?? false,
+        },
     };
 }
 
@@ -78,7 +108,11 @@ function toEditorSize(size: string): string {
 
 export function App() {
     const [loadedFile, setLoadedFile] = useState<ConfigFile | null>(null);
+    const [pendingGamePath, setPendingGamePath] = useState<string | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
+    // A document is read, parsed and validated in Go before the editor mounts:
+    // the overlay keeps the window honest while that happens.
+    const [busyLabel, setBusyLabel] = useState<string | null>(null);
     // The editor keeps its form state from the moment it mounts, so loading a
     // different document while it is open has to remount it: the key changes on
     // every load, including dropping the same file again after editing it.
@@ -108,29 +142,65 @@ export function App() {
 
     const showLoadedFile = (file: ConfigFile | null) => {
         if (!file) return;
+        // The document was chosen, so a question about the previous path is
+        // over: leaving it open would cover the document that just loaded.
+        setPendingGamePath(null);
         setLoadedFile(file);
         setLoadKey((key) => key + 1);
     };
 
+    const loadDocument = async (label: string, request: () => Promise<ConfigFile | null>) => {
+        setBusyLabel(label);
+        try {
+            showLoadedFile(await request());
+        } catch (error) {
+            setErrorMsg(errorMessage(error));
+        } finally {
+            setBusyLabel(null);
+        }
+    };
+
     const openConfigFile = () => {
         setErrorMsg(null);
-        ConfigService.OpenConfigFile()
-            .then(showLoadedFile)
-            .catch((error: unknown) => setErrorMsg(errorMessage(error)));
+        void loadDocument('Opening configuration…', () => ConfigService.OpenConfigFile());
+    };
+
+    const openConfigPath = (path: string) => {
+        setErrorMsg(null);
+        if (!isIdentifiedConfigPath(path)) {
+            setPendingGamePath(path);
+            return;
+        }
+        void loadDocument('Opening configuration…', () => ConfigService.OpenConfigFileAtPath(path));
     };
 
     const selectConfigFile = () => {
         setErrorMsg(null);
-        ConfigService.SelectConfigFile()
-            .then(showLoadedFile)
+        ConfigService.SelectConfigFilePath()
+            .then((path) => {
+                if (path) openConfigPath(path);
+            })
             .catch((error: unknown) => setErrorMsg(errorMessage(error)));
+    };
+
+    const openAsGame = (gameId: string) => {
+        if (!pendingGamePath) return;
+        const path = pendingGamePath;
+        setPendingGamePath(null);
+        setErrorMsg(null);
+        void loadDocument('Opening configuration…', () => ConfigService.OpenConfigFileAsGame(path, gameId));
     };
 
     const createConfigFile = () => {
         setErrorMsg(null);
-        ConfigService.OpenTemplate()
-            .then(showLoadedFile)
-            .catch((error: unknown) => setErrorMsg(errorMessage(error)));
+        void loadDocument('Creating configuration…', () => ConfigService.OpenTemplate());
+    };
+
+    // A per-game document is a document of its own: creating one loads only
+    // that file, and the editor never holds it together with config.toml.
+    const createGameConfigFile = (gameId: string) => {
+        setErrorMsg(null);
+        void loadDocument('Creating configuration…', () => ConfigService.OpenGameTemplate(gameId));
     };
 
     // Try the default configuration on startup. When there is none the load
@@ -149,31 +219,43 @@ export function App() {
                 setErrorMsg('No file path was received from the dropped item.');
                 return;
             }
-            setErrorMsg(null);
-            ConfigService.OpenConfigFileAtPath(droppedPath)
-                .then(showLoadedFile)
-                .catch((error: unknown) => setErrorMsg(errorMessage(error)));
+            openConfigPath(droppedPath);
         });
     }, []);
 
-    return loadedFile ? (
-        <Screen2_ConfigEditor
-            key={loadKey}
-            initialConfig={toEditorConfig(loadedFile.config!)}
-            backendValidationErrors={loadedFile.validationErrors ?? []}
-            embeddedDefaults={embeddedDefaults}
-            fileName={loadedFile.path}
-            isNew={!loadedFile.path}
-            onSaved={showLoadedFile}
-            onBack={() => setLoadedFile(null)}
-        />
-    ) : (
-        <Screen1_FileLoad
-            onSelectConfig={selectConfigFile}
-            onCreateConfig={createConfigFile}
-            errorMsg={errorMsg || undefined}
-            validationErrors={[]}
-        />
+    return (
+        <>
+            {loadedFile ? (
+                <Screen2_ConfigEditor
+                    key={loadKey}
+                    initialConfig={toEditorConfig(loadedFile.config!)}
+                    backendValidationErrors={loadedFile.validationErrors ?? []}
+                    embeddedDefaults={embeddedDefaults}
+                    fileName={loadedFile.path}
+                    isNew={loadedFile.new ?? !loadedFile.path}
+                    documentKind={loadedFile.kind === 'game' ? 'game' : 'main'}
+                    documentGame={loadedFile.game || undefined}
+                    suggestedName={loadedFile.suggestedName || undefined}
+                    onSaved={showLoadedFile}
+                    onBack={() => setLoadedFile(null)}
+                />
+            ) : (
+                <Screen1_FileLoad
+                    onSelectConfig={selectConfigFile}
+                    onCreateConfig={createConfigFile}
+                    onCreateGameConfig={createGameConfigFile}
+                    errorMsg={errorMsg || undefined}
+                    validationErrors={[]}
+                />
+            )}
+            <GameDocumentDialog
+                opened={pendingGamePath !== null}
+                path={pendingGamePath ?? ''}
+                onSelect={openAsGame}
+                onClose={() => setPendingGamePath(null)}
+            />
+            <LoadingOverlay opened={busyLabel !== null} label={busyLabel ?? undefined} />
+        </>
     );
 }
 

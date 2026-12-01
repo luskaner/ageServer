@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Name=Battle Server Manager Configurator
+Comment=Graphical editor for the ageServer launcher configuration
+Exec=/usr/local/bin/battle-server-config %u
+Terminal=false
+Type=Application
+Icon=battle-server-config
+Categories=Utility;
+StartupWMClass=battle-server-config

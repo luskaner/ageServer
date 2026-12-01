@@ -60,3 +60,220 @@ jobs:
           cache-dependency-path: '**/go.sum'
       - name: Test with race detector
         run: go test ./... -count=1 -race
+
+  go-test-gui-launcher:
+    name: go test (gui/launcher/main, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Windows is Wails' pure-Go backend, so it needs no tag.
+          - os: windows-latest
+            tags: ''
+          # Ubuntu checks the experimental CGO-free backend, which is what the
+          # launcher archive ships on Linux.
+          - os: ubuntu-latest
+            tags: '-tags purego'
+    defaults:
+      run:
+        working-directory: gui/launcher/main
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: '**/go.sum'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+      # The Go binary embeds frontend/dist, so the frontend has to exist before
+      # anything compiles it.
+      - name: Build the frontend
+        run: npm ci && npm run build
+        working-directory: gui/launcher/main/frontend
+      - name: Typecheck the frontend
+        run: npx tsc --noEmit
+        working-directory: gui/launcher/main/frontend
+      - name: Vet
+        run: go vet ${{ matrix.tags }} ./...
+        env:
+          CGO_ENABLED: '0'
+      # macOS is the one platform this job cannot run on: its taskbar code goes
+      # through the purego Objective-C runtime, which no runner here compiles, so
+      # a cross-check is what keeps it from breaking unnoticed.
+      - name: Vet for macOS
+        run: go vet -tags purego ./...
+        env:
+          GOOS: darwin
+          CGO_ENABLED: '0'
+      - name: Vet for Linux
+        if: matrix.os == 'windows-latest'
+        run: go vet -tags purego ./...
+        env:
+          GOOS: linux
+          CGO_ENABLED: '0'
+      - name: Test
+        run: go test ./... -count=1 ${{ matrix.tags }}
+        env:
+          CGO_ENABLED: '0'
+
+  go-test-gui-launcher-config:
+    name: go test (gui/launcher/config, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Windows is Wails' pure-Go backend, so it needs no tag.
+          - os: windows-latest
+            tags: ''
+          # Ubuntu checks the CGO-free backend the launcher archive ships on Linux.
+          - os: ubuntu-latest
+            tags: '-tags purego'
+    defaults:
+      run:
+        working-directory: gui/launcher/config
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: '**/go.sum'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+      # The Go binary embeds frontend/dist, so the frontend has to exist before
+      # anything compiles it.
+      - name: Build the frontend
+        run: npm ci && npm run build
+        working-directory: gui/launcher/config/frontend
+      - name: Typecheck the frontend
+        run: npx tsc --noEmit
+        working-directory: gui/launcher/config/frontend
+      - name: Vet
+        run: go vet ${{ matrix.tags }} ./...
+        env:
+          CGO_ENABLED: '0'
+      # macOS cannot run on this matrix, so a cross-check is what keeps its
+      # purego build from breaking unnoticed.
+      - name: Vet for macOS
+        run: go vet -tags purego ./...
+        env:
+          GOOS: darwin
+          CGO_ENABLED: '0'
+      - name: Vet for Linux
+        if: matrix.os == 'windows-latest'
+        run: go vet -tags purego ./...
+        env:
+          GOOS: linux
+          CGO_ENABLED: '0'
+      - name: Test
+        run: go test ./... -count=1 ${{ matrix.tags }}
+        env:
+          CGO_ENABLED: '0'
+
+  go-test-gui-battle-server-manager-config:
+    name: go test (gui/battle-server-manager/config, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Windows is Wails' pure-Go backend, so it needs no tag.
+          - os: windows-latest
+            tags: ''
+          # Ubuntu checks the CGO-free backend the manager archive ships on Linux.
+          - os: ubuntu-latest
+            tags: '-tags purego'
+    defaults:
+      run:
+        working-directory: gui/battle-server-manager/config
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: '**/go.sum'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+      # The Go binary embeds frontend/dist, so the frontend has to exist before
+      # anything compiles it.
+      - name: Build the frontend
+        run: npm ci && npm run build
+        working-directory: gui/battle-server-manager/config/frontend
+      - name: Typecheck the frontend
+        run: npx tsc --noEmit
+        working-directory: gui/battle-server-manager/config/frontend
+      - name: Vet
+        run: go vet ${{ matrix.tags }} ./...
+        env:
+          CGO_ENABLED: '0'
+      # macOS cannot run on this matrix, so a cross-check is what keeps its
+      # purego build from breaking unnoticed.
+      - name: Vet for macOS
+        run: go vet -tags purego ./...
+        env:
+          GOOS: darwin
+          CGO_ENABLED: '0'
+      - name: Vet for Linux
+        if: matrix.os == 'windows-latest'
+        run: go vet -tags purego ./...
+        env:
+          GOOS: linux
+          CGO_ENABLED: '0'
+      - name: Test
+        run: go test ./... -count=1 ${{ matrix.tags }}
+        env:
+          CGO_ENABLED: '0'
+
+  go-test-gui-common:
+    name: go test (gui/common, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Windows is Wails' pure-Go backend, so it needs no tag.
+          - os: windows-latest
+            tags: ''
+          # Ubuntu checks the experimental CGO-free backend; without the tag
+          # Wails' buildguard aborts. GOFLAGS=-tags purego does not parse.
+          - os: ubuntu-latest
+            tags: '-tags purego'
+    defaults:
+      run:
+        working-directory: gui/common
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: '**/go.sum'
+      - name: Vet
+        run: go vet ${{ matrix.tags }} ./...
+        env:
+          CGO_ENABLED: '0'
+      # macOS is the one platform this job cannot run on: its taskbar code goes
+      # through the purego Objective-C runtime, which no runner here compiles, so
+      # a cross-check is what keeps it from breaking unnoticed.
+      - name: Vet for macOS
+        run: go vet -tags purego ./...
+        env:
+          GOOS: darwin
+          CGO_ENABLED: '0'
+      - name: Vet for Linux
+        if: matrix.os == 'windows-latest'
+        run: go vet -tags purego ./...
+        env:
+          GOOS: linux
+          CGO_ENABLED: '0'
+      - name: Test
+        run: go test ./... -count=1 ${{ matrix.tags }}
+        env:
+          CGO_ENABLED: '0'

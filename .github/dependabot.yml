@@ -9,7 +9,10 @@ updates:
     directories: # Location of package manifests
       - "/common"
       - "/battle-server-*"
-      - "/launcher*"
+      - "/launcher-*"
+      - "/gui/common"
+      - "/gui/launcher/main"
+      - "/gui/server/config"
       - "/server"
       - "/server-genCert"
       - "/tools/scripts"

@@ -176,8 +176,8 @@ tasks:
   generate:bindings:
     summary: Generates bindings for the frontend
     run: once
-    deps:
-      - task: go:mod:tidy
+    # No go:mod:tidy: this repository is a Go workspace, and tidy run inside one
+    # module cannot resolve the workspace modules (it tries the proxy and fails).
     sources:
       - "**/*.[jt]s"
       - exclude: frontend/**/*

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Name=ageServer Launcher Configurator
+Comment=Graphical editor for the ageServer launcher configuration
+Exec=/usr/local/bin/launcher-config-gui %u
+Terminal=false
+Type=Application
+Icon=launcher-config-gui
+Categories=Utility;
+StartupWMClass=launcher-config-gui

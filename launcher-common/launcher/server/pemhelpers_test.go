@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"net"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
@@ -161,23 +162,8 @@ func TestBuildTargetAddrsBroadcast(t *testing.T) {
 	multicast := mapset.NewThreadUnsafeSet[netip.Addr]()
 
 	mapping := buildTargetAddrs(interfaces, multicast, ports)
-	if len(mapping) != 1 {
-		t.Fatalf("expected 1 source, got %d", len(mapping))
-	}
-
-	for source, targets := range mapping {
-		if source.IP.String() != "192.168.1.10" {
-			t.Errorf("source IP = %v, want 192.168.1.10", source.IP)
-		}
-		if len(targets) != 1 {
-			t.Fatalf("expected 1 broadcast target, got %d", len(targets))
-		}
-		if targets[0].IP.String() != "192.168.1.255" {
-			t.Errorf("broadcast IP = %v, want 192.168.1.255", targets[0].IP)
-		}
-		if targets[0].Port != 1234 {
-			t.Errorf("port = %d, want 1234", targets[0].Port)
-		}
+	if targets := targetsFor(mapping, "192.168.1.10"); !slices.Equal(targets, []string{"192.168.1.255:1234"}) {
+		t.Fatalf("targets = %v, want only the broadcast address on port 1234", targets)
 	}
 }
 
@@ -193,20 +179,8 @@ func TestBuildTargetAddrsMulticast(t *testing.T) {
 	multicast := mapset.NewThreadUnsafeSet[netip.Addr](mcastAddr)
 
 	mapping := buildTargetAddrs(interfaces, multicast, ports)
-	if len(mapping) != 1 {
-		t.Fatalf("expected 1 source, got %d", len(mapping))
-	}
-
-	for _, targets := range mapping {
-		if len(targets) != 1 {
-			t.Fatalf("expected 1 multicast target, got %d", len(targets))
-		}
-		if targets[0].IP.String() != "239.255.0.1" {
-			t.Errorf("multicast IP = %v, want 239.255.0.1", targets[0].IP)
-		}
-		if targets[0].Port != 5678 {
-			t.Errorf("port = %d, want 5678", targets[0].Port)
-		}
+	if targets := targetsFor(mapping, "10.0.0.1"); !slices.Equal(targets, []string{"239.255.0.1:5678"}) {
+		t.Fatalf("targets = %v, want only the multicast group on port 5678", targets)
 	}
 }
 
@@ -222,10 +196,14 @@ func TestBuildTargetAddrsBothFlags(t *testing.T) {
 	multicast := mapset.NewThreadUnsafeSet[netip.Addr](mcastAddr)
 
 	mapping := buildTargetAddrs(interfaces, multicast, ports)
-	for _, targets := range mapping {
-		if len(targets) != 2 {
-			t.Fatalf("expected 2 targets (broadcast + multicast), got %d", len(targets))
+	targets := targetsFor(mapping, "172.16.0.5")
+	for _, want := range []string{"172.16.255.255:80", "224.0.0.1:80"} {
+		if !slices.Contains(targets, want) {
+			t.Fatalf("targets = %v, want %s", targets, want)
 		}
+	}
+	if len(targets) != 2 {
+		t.Fatalf("targets = %v, want exactly the broadcast and multicast addresses", targets)
 	}
 }
 
@@ -240,10 +218,8 @@ func TestBuildTargetAddrsNoFlags(t *testing.T) {
 	multicast := mapset.NewThreadUnsafeSet[netip.Addr]()
 
 	mapping := buildTargetAddrs(interfaces, multicast, ports)
-	for _, targets := range mapping {
-		if len(targets) != 0 {
-			t.Fatalf("expected 0 targets (no flags), got %d", len(targets))
-		}
+	if targets := targetsFor(mapping, "10.0.0.1"); len(targets) != 0 {
+		t.Fatalf("targets = %v, want none without broadcast or multicast flags", targets)
 	}
 }
 
@@ -253,8 +229,11 @@ func TestBuildTargetAddrsEmpty(t *testing.T) {
 	multicast := mapset.NewThreadUnsafeSet[netip.Addr]()
 
 	mapping := buildTargetAddrs(interfaces, multicast, ports)
-	if len(mapping) != 0 {
-		t.Fatalf("expected empty mapping, got %d sources", len(mapping))
+	if targets := targetsFor(mapping, "127.0.0.1"); !slices.Equal(targets, []string{"127.0.0.1:80"}) {
+		t.Fatalf("targets = %v, want only the loopback query without interfaces", targets)
+	}
+	if len(mapping) != 1 {
+		t.Fatalf("expected only the loopback source, got %d sources", len(mapping))
 	}
 }
 
@@ -269,10 +248,8 @@ func TestBuildTargetAddrsMultiplePorts(t *testing.T) {
 	multicast := mapset.NewThreadUnsafeSet[netip.Addr]()
 
 	mapping := buildTargetAddrs(interfaces, multicast, ports)
-	for _, targets := range mapping {
-		if len(targets) != 3 {
-			t.Fatalf("expected 3 broadcast targets, got %d", len(targets))
-		}
+	if targets := targetsFor(mapping, "192.168.1.1"); len(targets) != 3 {
+		t.Fatalf("expected 3 broadcast targets, got %v", targets)
 	}
 }
 
@@ -289,7 +266,12 @@ func TestBuildTargetAddrsMultipleInterfaces(t *testing.T) {
 	multicast := mapset.NewThreadUnsafeSet[netip.Addr]()
 
 	mapping := buildTargetAddrs(interfaces, multicast, ports)
-	if len(mapping) != 2 {
-		t.Fatalf("expected 2 sources, got %d", len(mapping))
+	for _, ip := range []string{"192.168.1.1", "10.0.0.1"} {
+		if targets := targetsFor(mapping, ip); len(targets) != 1 {
+			t.Errorf("source %s has targets %v, want one broadcast address", ip, targets)
+		}
+	}
+	if len(mapping) != 3 {
+		t.Fatalf("expected the two interfaces plus loopback, got %d sources", len(mapping))
 	}
 }

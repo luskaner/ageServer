@@ -1,0 +1,1115 @@
+/* ===== Launcher shell (installer-style steps) =====
+   The window keeps the native Mica backdrop, so the rail and the cards are
+   translucent layers rather than opaque panels. The terminal is the one dark
+   surface: it reads as a console regardless of the desktop theme. */
+:root,
+[data-mantine-color-scheme='dark'] {
+    --launcher-rail-bg: rgba(255, 255, 255, 0.03);
+    --launcher-rail-border: rgba(255, 255, 255, 0.07);
+    --launcher-step-icon-bg: rgba(255, 255, 255, 0.045);
+    --launcher-step-icon-border: rgba(255, 255, 255, 0.08);
+    --launcher-step-line: rgba(255, 255, 255, 0.08);
+    --launcher-surface-bg: rgba(255, 255, 255, 0.05);
+    --launcher-surface-border: rgba(255, 255, 255, 0.07);
+    --launcher-surface-hover: rgba(255, 255, 255, 0.085);
+    --launcher-actions-bg: #171a20;
+    --launcher-launch-bar: rgba(255, 255, 255, 0.22);
+}
+
+[data-mantine-color-scheme='light'] {
+    --launcher-rail-bg: rgba(255, 255, 255, 0.5);
+    --launcher-rail-border: rgba(0, 0, 0, 0.07);
+    --launcher-step-icon-bg: rgba(255, 255, 255, 0.65);
+    --launcher-step-icon-border: rgba(0, 0, 0, 0.08);
+    --launcher-step-line: rgba(0, 0, 0, 0.09);
+    --launcher-surface-bg: rgba(255, 255, 255, 0.62);
+    --launcher-surface-border: rgba(0, 0, 0, 0.07);
+    --launcher-surface-hover: rgba(255, 255, 255, 0.92);
+    --launcher-actions-bg: #f5f5f6;
+    --launcher-launch-bar: rgba(0, 0, 0, 0.1);
+}
+
+.launcher-shell {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    height: 100vh;
+    overflow: hidden;
+}
+
+.launcher-rail {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 22px 12px 18px;
+    border-right: 1px solid var(--launcher-rail-border);
+    background: var(--launcher-rail-bg);
+}
+
+.launcher-brand {
+    padding: 0 8px;
+}
+
+/* ===== Pages =====
+   The rail is navigation, not progress: the pages, and under "Launch" the pages
+   of the run itself. A page of the run carries the mark of what happened to it,
+   and stays reachable once the run is over. */
+.launcher-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 22px 0 0;
+}
+
+.launcher-nav-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 40px;
+    padding: 8px;
+    border-radius: 4px;
+    color: var(--mantine-color-dimmed);
+    text-align: left;
+    /* The base is the step the window is on, or one it cannot reach: neither is
+       a target, so neither gets the pointer or a hover that suggests one. */
+    cursor: default;
+}
+
+/* A step the rail can open says so only through the pointer and a hover, the
+   same language the rest of the window uses for something clickable. */
+.launcher-nav-item--link {
+    cursor: pointer;
+}
+
+.launcher-nav-item--link:hover {
+    background: color-mix(in srgb, var(--mantine-color-text) 5%, transparent);
+    color: var(--mantine-color-text);
+}
+
+/* A step that cannot be opened reads as unavailable rather than as text of the
+   same weight: the dimming is what makes the locked rail legible at a glance. */
+.launcher-nav-item--static:not(.launcher-nav-item--active) {
+    opacity: 0.45;
+}
+
+.launcher-nav-item--active {
+    background: color-mix(in srgb, var(--mantine-color-text) 7%, transparent);
+    color: var(--mantine-color-text);
+}
+
+/* The same short accent bar as every WinUI navigation item in the
+   configurators, so a selected page reads the same in all three windows. */
+.launcher-nav-item--active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 3px;
+    height: 16px;
+    border-radius: 2px;
+    background: var(--mantine-primary-color-filled);
+    transform: translateY(-50%);
+}
+
+.launcher-nav-icon {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    color: var(--mantine-color-dimmed);
+}
+
+.launcher-nav-item--active .launcher-nav-icon {
+    color: var(--mantine-color-text);
+}
+
+.launcher-nav-label {
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0;
+}
+
+.launcher-nav-item--active .launcher-nav-label {
+    color: var(--mantine-color-text);
+}
+
+/* The pages of the run hang from "Launch": one line down the left that stays
+   behind them, and a mark per page instead of a second icon. */
+.launcher-nav-sub {
+    margin: 2px 0 4px 23px;
+    padding: 0 0 0 13px;
+    border-left: 1px solid var(--launcher-step-line);
+    list-style: none;
+}
+
+.launcher-nav-sub-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 3px 6px;
+    border-radius: 6px;
+    color: var(--mantine-color-dimmed);
+    text-align: left;
+}
+
+/* Only a page the rail can open responds to the pointer: the page being read and
+   one the run has not reached are not targets, so they never light up. */
+.launcher-nav-sub-item--link {
+    cursor: pointer;
+}
+
+.launcher-nav-sub-item--link:hover {
+    background: var(--app-card-row-hover, rgba(255, 255, 255, 0.05));
+}
+
+.launcher-nav-sub-item--active {
+    background: color-mix(in srgb, var(--mantine-color-text) 7%, transparent);
+    color: var(--mantine-color-text);
+}
+
+.launcher-nav-sub-mark {
+    display: grid;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    color: inherit;
+}
+
+.launcher-nav-sub-label {
+    font-size: 11.5px;
+    line-height: 1.25;
+}
+
+.launcher-nav-sub-item.is-done {
+    color: var(--mantine-color-green-7);
+}
+
+.launcher-nav-sub-item.is-failed {
+    color: var(--mantine-color-red-7);
+}
+
+.launcher-nav-sub-item.is-active {
+    color: var(--mantine-primary-color-filled);
+}
+
+.launcher-nav-sub-item.is-pending {
+    opacity: 0.55;
+}
+
+/* The page being read is where the window already is, and a page the run in
+   flight is not on is held until it ends: no pointer and no hover, but the same
+   shade as the active page it is. */
+.launcher-nav-sub-item--current {
+    cursor: default;
+}
+
+/* Not a page yet: it reads as a line of the list, not as somewhere to go. */
+.launcher-nav-sub-item--locked,
+.launcher-nav-sub-item--locked:hover {
+    background: transparent;
+    cursor: default;
+    opacity: 0.45;
+}
+
+/* A step the window cannot open is not a target at all, so it never reacts to
+   the pointer: no pointer image, no hover highlight and no press. The rail only
+   responds where a click would open something. */
+.launcher-nav-item--static:not(.launcher-nav-item--active),
+.launcher-nav-sub-item--current,
+.launcher-nav-sub-item--locked {
+    pointer-events: none;
+}
+
+/* The narrow rail carries the same pages in a menu, and a page that cannot be
+   opened is disabled there too: it must not light up either. */
+.launcher-compact-item[data-disabled]:hover {
+    background: transparent;
+}
+
+[data-mantine-color-scheme='dark'] .launcher-nav-sub-item.is-done {
+    color: var(--mantine-color-green-5);
+}
+
+[data-mantine-color-scheme='dark'] .launcher-nav-sub-item.is-failed {
+    color: var(--mantine-color-red-5);
+}
+
+.launcher-rail-footer {
+    margin-top: auto;
+    padding: 16px 8px 0;
+}
+
+/* The run's pages when the rail is a strip: one line that names the page being
+   read, and a menu with all of them. Hidden while the rail is vertical, where
+   the list itself has the room. */
+.launcher-compact {
+    display: none;
+}
+
+.launcher-compact-summary {
+    min-width: 0;
+}
+
+.launcher-compact-summary b {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--mantine-color-dimmed);
+}
+
+.launcher-compact-summary span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    line-height: 1.25;
+}
+
+/* The same three marks the vertical list uses, in the menu's menu items. */
+.launcher-compact-mark {
+    display: grid;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    color: var(--mantine-color-dimmed);
+}
+
+.launcher-compact-mark.is-done {
+    color: var(--mantine-color-green-7);
+}
+
+.launcher-compact-mark.is-failed {
+    color: var(--mantine-color-red-7);
+}
+
+.launcher-compact-mark.is-active {
+    color: var(--mantine-primary-color-filled);
+}
+
+[data-mantine-color-scheme='dark'] .launcher-compact-mark.is-done {
+    color: var(--mantine-color-green-5);
+}
+
+[data-mantine-color-scheme='dark'] .launcher-compact-mark.is-failed {
+    color: var(--mantine-color-red-5);
+}
+
+.launcher-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding: 22px 26px 14px 20px;
+}
+
+.launcher-main-header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-shrink: 0;
+    padding-bottom: 16px;
+}
+
+.launcher-main-actions {
+    margin-left: auto;
+}
+
+.launcher-main-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 6px 0 2px;
+}
+
+/* The launch page takes the height it is given, so the question's actions can
+   sit at the bottom of the scroll area even when the server list is short. */
+.launcher-launch-stack,
+.launcher-launch-page,
+.launcher-question {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+/* ===== Session plan =====
+   As many cards as fit: the browser takes a card of column-width and repeats it
+   across the row, so the count follows the window instead of a breakpoint, and
+   it balances the columns by content. A card is never split between two. */
+.launcher-plan {
+    column-width: 300px;
+    column-gap: var(--mantine-spacing-xs);
+}
+
+.launcher-plan > * {
+    break-inside: avoid;
+    margin-bottom: var(--mantine-spacing-xs);
+}
+
+/* One setting, on the line the whole configuration has to share. The description
+   owns the first line; the value and its badge own the second, at the two ends of
+   it. Nothing is squeezed and nothing breaks inside a word. */
+.launcher-plan-row {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 4px 0;
+}
+
+.launcher-plan-row + .launcher-plan-row {
+    border-top: 1px solid var(--app-card-border);
+}
+
+.launcher-plan-label {
+    font-size: 11px;
+    line-height: 1.3;
+    color: var(--mantine-color-dimmed);
+}
+
+.launcher-plan-tail {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.launcher-plan-value {
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+/* What an answer means, in the shade the current scheme can read: a tick for what
+   will happen, a cross for what will not, and an hourglass for what the launch
+   still decides. The icon takes the same colour through currentColor. */
+.launcher-plan-value[data-tone] {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.launcher-plan-value[data-tone] svg {
+    flex-shrink: 0;
+}
+
+.launcher-plan-value[data-tone='yes'] {
+    color: var(--mantine-color-green-8);
+}
+
+.launcher-plan-value[data-tone='no'] {
+    color: var(--mantine-color-red-8);
+}
+
+.launcher-plan-value[data-tone='auto'] {
+    color: var(--mantine-color-yellow-9);
+}
+
+[data-mantine-color-scheme='dark'] .launcher-plan-value[data-tone='yes'] {
+    color: var(--mantine-color-green-5);
+}
+
+[data-mantine-color-scheme='dark'] .launcher-plan-value[data-tone='no'] {
+    color: var(--mantine-color-red-5);
+}
+
+[data-mantine-color-scheme='dark'] .launcher-plan-value[data-tone='auto'] {
+    color: var(--mantine-color-yellow-5);
+}
+
+/* A badge is three letters and never the thing that gives way. */
+.launcher-plan-tail .mantine-Badge-root {
+    flex: 0 0 auto;
+}
+
+/* ===== Game cards ===== */
+.launcher-game {
+    display: block;
+    width: 100%;
+    padding: 12px 14px;
+    border: 1px solid var(--launcher-surface-border);
+    border-radius: 10px;
+    background: var(--launcher-surface-bg);
+    text-align: left;
+    transition:
+        background-color 120ms ease,
+        border-color 120ms ease;
+}
+
+.launcher-game:hover {
+    background: var(--launcher-surface-hover);
+    border-color: var(--mantine-primary-color-filled);
+}
+
+.launcher-game:focus-visible {
+    outline: 2px solid var(--mantine-primary-color-filled);
+    outline-offset: 2px;
+}
+
+.launcher-game-icon {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    border-radius: 10px;
+    background: var(--mantine-primary-color-light);
+    color: var(--mantine-primary-color-filled);
+}
+
+.launcher-game-mark {
+    font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    line-height: 1;
+}
+
+.launcher-game-chevron {
+    flex-shrink: 0;
+    color: var(--mantine-color-dimmed);
+}
+
+/* ===== Launching ===== */
+.launcher-running {
+    padding: 0;
+}
+
+.launcher-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* The server rows have two forms: the table above the rail's breakpoint and
+   stacked cards below it. The base is the wide one, and the breakpoint section
+   swaps them; the hide lives here, before that section, so the swap wins. */
+.launcher-server-cards {
+    display: none;
+}
+
+/* ===== Launch countdown =====
+   The wait before the session step launches by itself: a bar emptying inside the
+   button, so the countdown costs no room and reads as part of the button. */
+.launcher-launch {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+}
+
+.launcher-launch-countdown {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: -1;
+    background: var(--launcher-launch-bar);
+    /* The width is the time left, written by the countdown's state. A stylesheet
+       alone cannot carry it: with reduced motion the animation is off, and a bar
+       sized by one would be invisible while the timer still fires. */
+    transition: width 1s linear;
+}
+
+.launcher-launch-label {
+    position: relative;
+}
+
+/* How much of the wait is left, in seconds, inside the button: the bar alone says
+   that a wait exists, not how long it is. */
+.launcher-launch-seconds {
+    position: relative;
+    margin-left: 7px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.25);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+}
+
+/* ===== Result ===== */
+.launcher-result {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 16px;
+    border: 1px solid var(--launcher-surface-border);
+    border-radius: 10px;
+    background: var(--launcher-surface-bg);
+}
+
+.launcher-result--ok {
+    --launcher-result-accent: var(--mantine-color-teal-text);
+}
+
+.launcher-result--canceled {
+    --launcher-result-accent: var(--mantine-color-warning);
+}
+
+.launcher-result--failed {
+    --launcher-result-accent: var(--mantine-color-error);
+}
+
+.launcher-result-icon {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    border: 1px solid var(--launcher-surface-border);
+    background: var(--launcher-surface-hover);
+    color: var(--launcher-result-accent);
+}
+
+.launcher-result-path {
+    max-width: 380px;
+}
+
+.launcher-result-path .mantine-Badge-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.launcher-countdown {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.launcher-countdown-track {
+    height: 6px;
+    overflow: hidden;
+    border-radius: 999px;
+    border: 1px solid var(--launcher-surface-border);
+    background: var(--launcher-surface-bg);
+}
+
+.launcher-countdown-fill {
+    height: 100%;
+    border-radius: inherit;
+    background: var(--mantine-color-teal-filled);
+    transition: width 1s linear;
+}
+
+/* ===== Terminal disclosure ===== */
+.launcher-details {
+    flex-shrink: 0;
+    margin-top: 10px;
+    padding-top: 6px;
+    border-top: 1px solid var(--launcher-rail-border);
+}
+
+.launcher-details-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 4px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--mantine-color-dimmed);
+    font-family: inherit;
+    font-size: var(--mantine-font-size-xs);
+    text-align: left;
+}
+
+.launcher-details-toggle:hover {
+    color: var(--mantine-color-text);
+}
+
+.launcher-details-toggle > span:nth-of-type(1) {
+    flex: 1;
+}
+
+.launcher-details-chevron {
+    transition: transform 160ms ease;
+}
+
+.launcher-details-chevron--open {
+    transform: rotate(180deg);
+}
+
+.launcher-terminal {
+    position: relative;
+    margin-top: 8px;
+    overflow: hidden;
+    background: #000;
+}
+
+/* The copy action sits in the corner of the pane: it is a detail of reading the
+   log, not a control of the step, and it stays out of the text's way. */
+.launcher-terminal-copy {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    color: rgba(255, 255, 255, 0.55);
+    background: rgba(0, 0, 0, 0.45);
+}
+
+.launcher-terminal-copy:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.14);
+}
+
+.launcher-terminal-body {
+    height: 190px;
+    overflow: auto;
+    padding: 8px 12px 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: #d7d9de;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.launcher-terminal-body::-webkit-scrollbar {
+    width: 8px;
+}
+
+.launcher-terminal-body::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+}
+
+.launcher-terminal-line {
+    display: flex;
+    gap: 7px;
+}
+
+.launcher-terminal-line--step .launcher-terminal-glyph {
+    color: #60cdff;
+}
+
+.launcher-terminal-line--step .launcher-terminal-text {
+    color: #e8f4ff;
+    font-weight: 600;
+}
+
+.launcher-terminal-line--section .launcher-terminal-text {
+    color: #c9b6ff;
+    font-weight: 600;
+}
+
+.launcher-terminal-line--ok .launcher-terminal-glyph {
+    color: #7ee787;
+}
+
+.launcher-terminal-line--ok .launcher-terminal-text {
+    color: #b7f0bd;
+}
+
+.launcher-terminal-line--fail .launcher-terminal-glyph,
+.launcher-terminal-line--fault .launcher-terminal-glyph {
+    color: #ff7b72;
+}
+
+.launcher-terminal-line--fail .launcher-terminal-text,
+.launcher-terminal-line--fault .launcher-terminal-text {
+    color: #ffa198;
+}
+
+.launcher-terminal-line--warn .launcher-terminal-glyph {
+    color: #ffd479;
+}
+
+.launcher-terminal-line--warn .launcher-terminal-text {
+    color: #ffe2a4;
+}
+
+.launcher-terminal-line--info .launcher-terminal-text,
+.launcher-terminal-line--detail .launcher-terminal-text {
+    color: #9aa4b2;
+}
+
+.launcher-terminal-glyph {
+    width: 12px;
+    flex-shrink: 0;
+    color: rgba(255, 255, 255, 0.28);
+}
+
+.launcher-terminal-text {
+    min-width: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.launcher-terminal-empty {
+    color: #8b949e;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    /* The countdowns still run — the window does launch and close on its own —
+       so the bar stays: what goes is the slide, and each second becomes one
+       step instead. */
+    .launcher-launch-countdown,
+    .launcher-countdown-fill {
+        transition: none;
+    }
+}
+
+/* ===== A step at work =====
+   The page of the step that is running says so with a spinner and the run's own
+   sentence beside it. None of these steps has a length to report, so the bar
+   they used to show was a guess dressed as a measurement; a spinner promises
+   only that something is happening. */
+.launcher-step-running {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+    min-height: 36px;
+    padding: 6px 12px;
+    border: 1px solid var(--launcher-surface-border);
+    border-radius: var(--mantine-radius-md);
+    background: var(--launcher-surface-bg);
+}
+
+.launcher-step-running-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+/* ===== Narrow windows =====
+   The rail turns into a horizontal strip so the content keeps its width when
+   the window is narrowed; 1000 px is the intended size, 640 px the minimum. */
+@media (max-width: 820px) {
+    .launcher-shell {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    .launcher-rail {
+        flex-direction: row;
+        align-items: center;
+        gap: 14px;
+        padding: 10px 16px;
+        overflow-x: auto;
+        border-right: 0;
+        border-bottom: 1px solid var(--launcher-rail-border);
+    }
+
+    .launcher-brand,
+    .launcher-rail-footer {
+        display: none;
+    }
+
+    /* The rail is a strip of pages: the run's own pages stay one line each,
+       because a second row of them would eat the window. */
+    .launcher-nav {
+        flex-direction: row;
+        gap: 4px;
+        margin: 0;
+    }
+
+    .launcher-nav-item {
+        padding: 5px 8px;
+    }
+
+    .launcher-nav-label {
+        white-space: nowrap;
+    }
+
+    .launcher-nav-group {
+        display: contents;
+    }
+
+    /* A strip cannot carry a list of nine pages: they become one line and a
+       menu, and the window's own three pages stay reachable. */
+    .launcher-nav-sub {
+        display: none;
+    }
+
+    .launcher-compact {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex: 1;
+        min-width: 0;
+        margin-left: 8px;
+    }
+
+    .launcher-compact-summary {
+        flex: 1;
+    }
+
+    .launcher-main {
+        padding: 16px 18px 10px;
+    }
+
+    .launcher-servers-table {
+        display: none;
+    }
+
+    .launcher-server-cards {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+}
+
+/* The 640 px minimum: the strip has to fit the window's three pages, the run's
+   current one and the menu that carries the rest. The icons are the first thing
+   to go, because the labels already say which page is which. */
+@media (max-width: 680px) {
+    .launcher-rail {
+        gap: 8px;
+        padding: 8px 12px;
+    }
+
+    .launcher-nav-item {
+        gap: 5px;
+        padding: 4px 6px;
+    }
+
+    .launcher-nav-icon {
+        display: none;
+    }
+
+    .launcher-compact {
+        margin-left: auto;
+    }
+
+    .launcher-compact-summary span {
+        font-size: 11.5px;
+    }
+}
+
+/* A short window (the 640x480 minimum) cannot spare the log's full height:
+   the step would be squeezed to a sliver. Keep about four lines instead. */
+@media (max-height: 520px) {
+    .launcher-terminal-body {
+        height: 72px;
+    }
+}
+
+/* ===== The server question =====
+   The rows are what the search found, fastest first, and the table is the page
+   rather than a dialog over it: it needs the width, and it grows while the
+   person reads it. */
+.launcher-servers {
+    font-variant-numeric: tabular-nums;
+    /* The address column is the one that gives way: a long hostname list is cut
+       with an ellipsis instead of widening the table past the page. */
+    table-layout: fixed;
+}
+
+.launcher-servers .mantine-Table-th {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--mantine-color-dimmed);
+}
+
+/* An address and a latency are compared down a column, so they line up: a
+   proportional font makes 4 ms and 40 ms the same width of noise. */
+.launcher-server-ip {
+    font-family: var(--mantine-font-family-monospace);
+    letter-spacing: -0.01em;
+}
+
+/* The server list is the only part of the question that scrolls: the title and
+   the answers keep their place, and the last row is never hidden under the
+   footer. At the minimum size this gives the cards a real viewport instead of
+   the sliver a footer laid over them would leave. */
+.launcher-question-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 14px;
+    scrollbar-gutter: stable;
+}
+
+/* The answers under the server list belong to the question, not to the list:
+   they stay at the bottom of the page, above the terminal, while the addresses
+   scroll in their own area. */
+.launcher-question-actions {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 10px 8px;
+    border-top: 1px solid var(--launcher-surface-border);
+    background: var(--launcher-actions-bg);
+}
+
+/* A compact button is 26 px; the host field is 30. The row keeps every control
+   at the field's height so the split is flush and an error below it cannot
+   change the alignment of the buttons beside it. */
+.launcher-question-actions button {
+    min-height: 30px;
+}
+
+/* A server is one line: the address the run will use, then its hostnames. Its
+   other interfaces are the tooltip of that line, so a server answering from a
+   loopback, a LAN and a virtual interface at once does not make the row taller,
+   and only the hostnames that do not fit are cut. */
+.launcher-server-address-line {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.launcher-server-address-line--more {
+    cursor: help;
+}
+
+.launcher-server-hosts {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.launcher-server-used,
+.launcher-server-more {
+    flex: 0 0 auto;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+/* The other addresses of the server, shown on hover: one line for each, with
+   the hostnames that resolve to it beside the address. */
+.launcher-server-alternates {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    line-height: 1.35;
+}
+
+.launcher-server-alternate {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 1px 8px;
+}
+
+.launcher-server-alternate-host {
+    opacity: 0.72;
+}
+
+/* Every row is one line now, so the number, version, latency and button sit on
+   the same baseline as the address instead of at the top of a tall cell. */
+.launcher-servers td,
+.launcher-servers th {
+    vertical-align: middle;
+}
+
+/* Below the rail's breakpoint the table would need the body to scroll sideways
+   to reach its last column, "Use", so the same rows are cards: the latency,
+   version and button on one line, and the address the run will use under it. */
+.launcher-server-card {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 10px;
+    border: 1px solid var(--launcher-surface-border);
+    border-radius: 8px;
+    background: var(--launcher-surface-bg);
+}
+
+.launcher-server-card-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-variant-numeric: tabular-nums;
+}
+
+.launcher-server-card-use {
+    margin-left: auto;
+}
+
+/* The field and its button are one control: no gap, a shared height and only
+   the outside corners rounded. The error sits under the whole split, so it
+   cannot change the height of the field and shift the buttons beside it. */
+.launcher-host {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 0 1 320px;
+    min-width: 0;
+}
+
+.launcher-host-form {
+    display: flex;
+    flex-wrap: nowrap;
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    border-radius: var(--mantine-radius-default, 4px);
+    background: var(--mantine-color-default);
+    box-shadow: 0 0 0 1px var(--mantine-color-default-border);
+}
+
+.launcher-host-form:focus-within {
+    box-shadow: 0 0 0 1px var(--mantine-primary-color-filled);
+}
+
+.launcher-host-form--error,
+.launcher-host-form--error:focus-within {
+    box-shadow: 0 0 0 1px var(--mantine-color-error);
+}
+
+.launcher-host-input {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+}
+
+.launcher-host-input input {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.launcher-host-input input:focus {
+    border: 0;
+    box-shadow: none;
+}
+
+.launcher-host-connect {
+    flex: 0 0 auto;
+    border: 0;
+    border-left: 1px solid var(--mantine-color-default-border);
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.launcher-host-form--error .launcher-host-connect {
+    border-left-color: var(--mantine-color-error);
+}
+
+/* ===== The sentence of a step =====
+   What the step did, in the run's own words, under the page's hint. */
+.launcher-note {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--mantine-color-text);
+    opacity: 0.8;
+}

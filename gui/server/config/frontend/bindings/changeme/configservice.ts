@@ -7,10 +7,16 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as game$0 from "../github.com/luskaner/ageServer/common/game/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
- * CreateConfigFile validates a new document and creates it at the requested path.
+ * CreateConfigFile validates a new document and creates it at the requested
+ * path. The file name decides the kind: config.<game>.toml creates a per-game
+ * document, anything else the global configuration.
  */
 export function CreateConfigFile(path: string, configuration: $models.Configuration, overwrite: boolean): $CancellablePromise<$models.ConfigFile | null> {
     return $Call.ByID(539612519, path, configuration, overwrite);
@@ -25,6 +31,19 @@ export function EmbeddedBattleServerDefaults(): $CancellablePromise<{ [_ in stri
 }
 
 /**
+ * Games returns the supported game catalog in the order the interface shows it.
+ * 
+ * The catalog is shared with the launcher window and lives in common/game, so
+ * this is the binding that lets the editor read it instead of keeping a copy of
+ * its own in TypeScript. The frontend awaits it before the first render: the
+ * labels it builds from these entries translate configuration keys, and they
+ * cannot be asynchronous.
+ */
+export function Games(): $CancellablePromise<game$0.Info[] | null> {
+    return $Call.ByID(1546950102);
+}
+
+/**
  * OpenConfigFile tries the default configuration paths and returns the file's
  * path and raw contents. When there is no default file it returns no file and
  * the load screen stays in place: the native picker only opens when the user
@@ -36,6 +55,15 @@ export function OpenConfigFile(): $CancellablePromise<$models.ConfigFile | null>
 }
 
 /**
+ * OpenConfigFileAsGame loads a configuration whose file name does not identify
+ * its game. The window asks for the game first, then the file keeps the name it
+ * has on disk.
+ */
+export function OpenConfigFileAsGame(path: string, gameID: string): $CancellablePromise<$models.ConfigFile | null> {
+    return $Call.ByID(2826206717, path, gameID);
+}
+
+/**
  * OpenConfigFileAtPath loads a configuration dropped onto the application window.
  */
 export function OpenConfigFileAtPath(path: string): $CancellablePromise<$models.ConfigFile | null> {
@@ -43,24 +71,66 @@ export function OpenConfigFileAtPath(path: string): $CancellablePromise<$models.
 }
 
 /**
+ * OpenGameDocument opens the config.<game>.toml next to path, or a new document
+ * already aimed at that path when the file does not exist yet. It is the only
+ * way one document leads to another: the editor never holds two at once.
+ */
+export function OpenGameDocument(path: string, gameID: string): $CancellablePromise<$models.ConfigFile | null> {
+    return $Call.ByID(3369473508, path, gameID);
+}
+
+/**
+ * OpenGameTemplate loads a new per-game document for the given game. It is
+ * unsaved, so its save asks for the destination, with config.<game>.toml as
+ * the proposed name.
+ */
+export function OpenGameTemplate(gameID: string): $CancellablePromise<$models.ConfigFile | null> {
+    return $Call.ByID(3335646011, gameID);
+}
+
+/**
  * OpenTemplate loads the official server template as a new, unsaved document.
+ * The template ships with the server so a new document keeps its comments; an
+ * installation that does not carry it still gets a complete document generated
+ * from the server defaults, because creating a configuration cannot depend on a
+ * file the editor only uses as a starting point.
  */
 export function OpenTemplate(): $CancellablePromise<$models.ConfigFile | null> {
     return $Call.ByID(3590655485);
 }
 
 /**
- * SaveConfiguration validates and saves all editable configuration fields.
+ * SaveConfiguration validates and saves the loaded document. It writes exactly
+ * one file: the per-game document the path names, or the global configuration.
  */
 export function SaveConfiguration(path: string, configuration: $models.Configuration): $CancellablePromise<void> {
     return $Call.ByID(389537572, path, configuration);
 }
 
 /**
- * SaveConfigurationAs validates and saves an edited configuration to a new path.
+ * SaveConfigurationAs validates and saves an edited document to a new path.
+ * The destination's file name decides what is written, so a game document can
+ * be copied next to another configuration without touching its config.toml.
  */
 export function SaveConfigurationAs(sourcePath: string, destination: string, configuration: $models.Configuration, overwrite: boolean): $CancellablePromise<$models.ConfigFile | null> {
     return $Call.ByID(1881804132, sourcePath, destination, configuration, overwrite);
+}
+
+/**
+ * SaveGameConfiguration validates and saves one game's loaded document. The
+ * game is explicit because the file name may no longer identify it.
+ */
+export function SaveGameConfiguration(path: string, gameID: string, configuration: $models.Configuration): $CancellablePromise<void> {
+    return $Call.ByID(1377666126, path, gameID, configuration);
+}
+
+/**
+ * SaveGameConfigurationAs writes an edited game document to a new path. An
+ * empty source starts a new document; otherwise its comments are preserved. The
+ * game is explicit, so neither file name has to follow the conventional names.
+ */
+export function SaveGameConfigurationAs(sourcePath: string, destination: string, gameID: string, configuration: $models.Configuration, overwrite: boolean): $CancellablePromise<$models.ConfigFile | null> {
+    return $Call.ByID(1378406314, sourcePath, destination, gameID, configuration, overwrite);
 }
 
 /**
@@ -80,6 +150,15 @@ export function SelectConfigFile(): $CancellablePromise<$models.ConfigFile | nul
 }
 
 /**
+ * SelectConfigFilePath opens the native picker and returns the chosen path. The
+ * window needs the path before loading it, because a file whose name does not
+ * identify a game must ask the user which game it belongs to.
+ */
+export function SelectConfigFilePath(): $CancellablePromise<string> {
+    return $Call.ByID(3161923856);
+}
+
+/**
  * SelectConfigSaveAsDestination opens a native dialog for an existing configuration's new path.
  */
 export function SelectConfigSaveAsDestination(fileName: string): $CancellablePromise<string> {
@@ -93,6 +172,24 @@ export function SelectConfigSaveAsDestination(fileName: string): $CancellablePro
  */
 export function SelectCustomFilesFolder(): $CancellablePromise<string> {
     return $Call.ByID(1358461915);
+}
+
+/**
+ * SelectModsDatabasePath opens the native save dialog used for the mods SQLite
+ * file. Closing the picker is a normal answer: the empty path it returns keeps
+ * the setting as it is.
+ */
+export function SelectModsDatabasePath(): $CancellablePromise<string> {
+    return $Call.ByID(2929558412);
+}
+
+/**
+ * SelectModsUploadFolder opens the native directory picker used for the mods
+ * upload folder. Closing the picker is a normal answer: the empty path it
+ * returns leaves the setting as it is.
+ */
+export function SelectModsUploadFolder(): $CancellablePromise<string> {
+    return $Call.ByID(2297226543);
 }
 
 /**

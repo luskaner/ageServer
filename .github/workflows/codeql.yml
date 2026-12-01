@@ -27,6 +27,18 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: '1.27.4'
+          cache-dependency-path: '**/go.sum'
+      # The launcher embeds its frontend, and dist is not tracked: the Go build
+      # below cannot compile it until the bundle exists.
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+          cache: 'npm'
+          cache-dependency-path: gui/launcher/main/frontend/package-lock.json
+      - name: Build launcher frontend
+        run: npm ci && npm run build
+        working-directory: gui/launcher/main/frontend
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
@@ -40,7 +52,7 @@ jobs:
           targets=(
             "./server|server/server"
             "./server-genCert|server/bin/genCert"
-            "./launcher|launcher/launcher"
+            "./gui/launcher/main|launcher/launcher"
             "./launcher-agent|launcher/agent"
             "./launcher-config|launcher/bin/config"
             "./launcher-config-admin|launcher/bin/config-admin"
@@ -72,10 +84,18 @@ jobs:
 
               for target in "${current_targets[@]}"; do
                 IFS="|" read -r src dest <<< "$target"
-          
+
                 out_path="build/$os/$arch/$dest$ext"
-                echo "-> GOOS=$os GOARCH=$arch go build -o $out_path $src"
-                go build -o "$out_path" "$src"
+                # The launcher is a Wails app: its Unix builds use the CGO-free
+                # backend the archives ship, so the native Linux build needs no
+                # GTK/WebKit headers here either.
+                if [ "$src" = "./gui/launcher/main" ] && [ "$os" != "windows" ]; then
+                  echo "-> GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -tags purego -o $out_path $src"
+                  CGO_ENABLED=0 go build -tags purego -o "$out_path" "$src"
+                else
+                  echo "-> GOOS=$os GOARCH=$arch go build -o $out_path $src"
+                  go build -o "$out_path" "$src"
+                fi
               done
               echo "::endgroup::"
             done

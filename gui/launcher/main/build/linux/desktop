@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=ageServer Launcher
+Comment=ageServer launcher
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/launcher-gui %u
+Terminal=false
+Type=Application
+Icon=launcher-gui
+Categories=Utility;
+StartupWMClass=launcher-gui
+
+ 

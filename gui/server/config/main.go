@@ -5,6 +5,8 @@ import (
 
 	"log"
 
+	"github.com/luskaner/ageServer/gui/common/appearance"
+	"github.com/luskaner/ageServer/gui/common/backdrop"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -74,7 +76,7 @@ func main() {
 		URL:            "/",
 	})
 	// Some backdrops can only be applied once the native window exists.
-	setupWindowBackdrop(window)
+	backdrop.SetupWindowBackdrop(window)
 
 	// The desktop reports theme changes (light/dark scheme, accent colour) while
 	// the application runs; pass them on so the interface can follow along. A
@@ -83,7 +85,7 @@ func main() {
 	app.Event.OnApplicationEvent(events.Common.ThemeChanged, func(*application.ApplicationEvent) {
 		app.Event.Emit("system-theme-changed")
 	})
-	watchAccentColour(func(string) {
+	appearance.WatchAccentColour(func(string) {
 		app.Event.Emit("system-theme-changed")
 	})
 	window.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {

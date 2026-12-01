@@ -7,7 +7,7 @@ checklist that must be satisfied before a change is considered done.
 
 ## Workspace shape
 
-- `go.work` lists 17 modules and the repository root is **not** a module. Run Go
+- `go.work` lists 20 modules and the repository root is **not** a module. Run Go
   commands from a module directory (`server`, `common`, …), never from the root:
   `go build ./...` there fails with "directory prefix . does not contain modules
   listed in go.work".
@@ -17,8 +17,14 @@ checklist that must be satisfied before a change is considered done.
   windows-latest, for `common`, `launcher-common`, `launcher-config-admin`,
   `launcher-config`, `launcher-agent`, `launcher-config-admin-agent`, `server`,
   `battle-server-manager` and `tools/scripts`, it runs `go vet ./...` and
-  `go test ./... -count=1`, plus `-race` for `common` and `server`. Everything
-  below is what those jobs do, so run it locally first.
+  `go test ./... -count=1`, plus `-race` for `common` and `server`. `gui/common`
+  runs in its own job: Windows natively, Ubuntu with `CGO_ENABLED=0` and
+  `-tags purego`, as do `gui/launcher/main`, `gui/launcher/config` and
+  `gui/battle-server-manager/config`; each Wails app builds its frontend before
+  vetting and testing and also cross-vets Darwin and Linux. There is no console
+  launcher: `gui/launcher/main` is the launcher, and it is what the archives ship
+  as `launcher.exe`. Everything below is what those jobs do, so run it locally
+  first.
 - CI pins Go 1.27.4, the same version as `go.work` and every `go.mod`.
 
 ## After every change
@@ -47,9 +53,18 @@ build-tagged tests), type-check the other target as well:
 $env:GOOS='linux'; $env:CGO_ENABLED='0'; go vet ./...
 ```
 
-Two expected exceptions: `gui/server/config` needs CGO for Wails, so skip it in
-that run, and `config-helper` is Windows-only (`main_windows.go` defines `run`,
-which its untagged tests call), so it can only be vetted on Windows.
+Wails compiles on Linux and macOS in two ways: with cgo (GTK3/WebKit2GTK,
+Cocoa; what `wails3 build` uses) and, since v3.1.0, with its experimental
+CGO-free backend behind the `purego` tag. That backend is the cross-check for
+the Wails modules, and it needs neither a C toolchain nor GTK/WebKit:
+
+```text
+$env:GOOS='linux'; $env:CGO_ENABLED='0'; go vet -tags purego ./...
+```
+
+The exception that is left is `config-helper`: it is Windows-only
+(`main_windows.go` defines `run`, which its untagged tests call), so it can only
+be vetted on Windows.
 
 ### Keep the tree modern
 
@@ -89,13 +104,52 @@ minutes under `-race`.
 
 ### GUI configurator
 
-`gui/server/config` is Go + React and has its own instructions in
-`gui/server/config/AGENTS.md`; the minimum after a change there is:
+`gui/server/config` (the server configuration editor), `gui/launcher/main`
+(the launcher window), `gui/launcher/config` (the launcher configuration
+editor) and `gui/battle-server-manager/config` (the battle server manager
+configuration editor) are Go + React Wails apps, and all build their interface
+from the source kit in `gui/frontend`. Each app has its own `AGENTS.md`; the
+minimum after a change in any of them is:
 
 ```text
 go test ./...
 cd frontend && npx tsc --noEmit
 ```
+
+A change to `gui/frontend` is a change to all four apps: run `npx tsc --noEmit`
+and `npm run build` in each `frontend/`, because Vite resolves the kit's bare
+imports from the app that imports them.
+
+### Visual verification is part of done
+
+Any Wails change that can affect what a person sees or can click is not done
+from unit tests alone. Drive the real window in development mode with the MCP
+server enabled, exercise the affected states, and capture the window:
+
+```powershell
+$env:NODE_ENV='development'
+$env:WAILS_MCP='1'
+$env:WAILS_MCP_PORT='9100'   # launcher: 9098, server config: 9099, battle server manager: 9101
+wails3 dev -config ./build/config.yml -port 9247  # launcher: 9246, server config: 9245, battle server manager: 9248
+```
+
+Run it from the app directory. The MCP endpoint is
+`http://127.0.0.1:<MCP_PORT>/mcp`; it speaks JSON-RPC over HTTP and provides
+`windows_list`, `window_control`, `js_eval`, `dom_html`, `dom_query`,
+`screenshot_dom`, `mouse_*`, `keyboard_*`, `emit_event`, `wait_for_event` and
+`call_bound_method`. Use it instead of guessing from the DOM: `screenshot_dom`
+is a structural outline, so a real pixel capture still comes from the OS (on
+Windows, copy the window's client rect to a PNG). Review the load/empty state,
+the main editor pages, validation errors and warnings, a game document, dirty
+state, save/save-as and any modal or close guard the change touches. Check at
+least the default and minimum window sizes. Save the captures with the review
+notes (the app's `docs/ui/` is fine; it is excluded from git) and fix what the
+captures expose before committing. If a state cannot be reached in the dev
+layout, say which one and why in the final report; never claim a visual check
+that was not run.
+
+Do not run `npm run build` against a live `wails3 dev` session: writing
+`frontend/dist` can trigger a full reload and discard form state.
 
 ## Inspection reports (`docs/report`)
 
@@ -116,7 +170,7 @@ Treat every finding as a prompt to read the code, not as a defect to silence:
     required — value receivers for the read-only methods, pointer receivers for
     the mutators.
   * `i.A` (which is `[]any`) composite literals cannot elide the element type.
-  * The `CssUnusedSymbol` hits in `gui/server/config/frontend/public/style.css`
+  * The `CssUnusedSymbol` hits in `gui/frontend/src/style.css`
     are class names built at runtime (`app-infobar--${severity}`,
     `winui-nav-item`).
 - `DuplicatedCode` reports need a real extract-method refactor; that is a
@@ -126,8 +180,8 @@ Treat every finding as a prompt to read the code, not as a defect to silence:
 
 - `gofmt -l` on the touched modules prints nothing and the checks above pass.
 - `git status --short` lists only the files you meant to change: build artifacts
-  (`changeme.exe`, `config-helper.exe`, `gui/server/config/bin`) must not be
-  staged.
+  (`changeme.exe`, `config-helper.exe`, `gui/server/config/bin`,
+  `gui/launcher/main/bin`) must not be staged.
 - Commits are GPG-signed in this repository. Create them with `git commit -S`
   (and `commit.gpgsign=true`), then confirm with `git verify-commit HEAD`
   before pushing.

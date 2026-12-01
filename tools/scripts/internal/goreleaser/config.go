@@ -6,7 +6,13 @@ import (
 	"strings"
 )
 
+// launcherModule is where the launcher's resources live: the window is the
+// launcher now, and its module owns the config.toml, the per-game template and
+// the start scripts the archives ship.
+const launcherModule = `gui/launcher/main`
+
 const configSource = `%s/resources/config.game.toml`
+const serverConfigSource = `%s/resources/config/config.game.toml`
 const scriptSource = `%s/resources/{{.BaseOS}}/%s.{{.SrcScriptExt}}`
 const gameScriptSource = `%s/resources/{{.BaseOS}}/start_{{.Game}}.{{.SrcScriptExt}}`
 const baseScriptSource = `common/resources/start.{{.SrcScriptExt}}`
@@ -36,6 +42,16 @@ func generate(currentWindowsOS OperatingSystem) error {
 	serverArchive.AddDocFiles("docs", nil, nil, "LICENSE", "server/README.md", "server/BattleServers.md")
 	serverArchive.AddSrcDstFile("server/resources/responses", "resources/responses")
 	serverArchive.AddSrcDstFile("server/resources/config", "resources/config")
+	// The per-game template lives outside the copied directory on purpose: a
+	// raw copy of it would land unreplaced, and AddConfigFiles would put the
+	// generated file at resources/<game>.toml without the config/ folder.
+	serverArchive.AddSrcOsDstFile(
+		NewTemplate[FileData]("server/resources/config/config.game.toml"),
+		nil,
+		func(string) Renders[FileData] {
+			return NewTemplate[FileData]("resources/config/config.{{.Game}}.toml")
+		},
+		nil, 0, true)
 	serverArchive.AddSrcDstFile("server/resources/etc", "resources/etc")
 	serverArchive.AddScriptFiles("", NewTemplate[FileData](baseScriptSource), nil, nil, false, false)
 	serverArchive.AddScriptFiles("", NewTemplate[FileData](fmt.Sprintf(gameScriptSource, `server`)), nil, nil, true, true)
@@ -65,20 +81,53 @@ func generate(currentWindowsOS OperatingSystem) error {
 	battleServerManagerArchive.AddConfigFiles("", NewTemplate[FileData](fmt.Sprintf(configSource, `battle-server-manager`)), true)
 	battleServerManager := NewBinary("./battle-server-manager", Targets64)
 	battleServerManagerArchive.AddMainBinary(battleServerManager)
+	// The configuration editor is a Wails app, but it belongs to the manager's
+	// archive: users configure the manager they already installed. A separate
+	// binary keeps the CLI usable on a headless machine.
+	guiBattleServerConfig := NewBinary("./gui/battle-server-manager/config", Targets64)
+	guiBattleServerConfig.AddTags(OSLinux.Goos(), "purego")
+	guiBattleServerConfig.AddTags(OSMacOS.Goos(), "purego")
+	guiBattleServerConfig.AddEnv(OSLinux.Goos(), "CGO_ENABLED=0")
+	guiBattleServerConfig.AddEnv(OSMacOS.Goos(), "CGO_ENABLED=0")
+	battleServerManagerArchive.AddBinaryWithDestination(guiBattleServerConfig, "battle-server-config")
+	battleServerManagerArchive.AddDocFiles("docs", func(source string) Renders[FileData] {
+		ext := filepath.Ext(source)
+		root := strings.TrimSuffix(source, ext)
+		return LiteralString[FileData](fmt.Sprintf("%s%s%s", root, "-config", ext))
+	}, nil, "gui/battle-server-manager/config/README.md")
 	// Launcher archive
 	launcherArchive := NewArchive("launcher", Targets64, overrideWindowsName)
-	launcherArchive.AddSrcDstFile("launcher/resources/config.toml", "resources/config.toml")
+	launcherArchive.AddSrcDstFile(launcherModule+"/resources/config.toml", "resources/config.toml")
 	launcherArchive.AddScriptFiles("", NewTemplate[FileData](baseScriptSource), nil, nil, false, false)
-	launcherArchive.AddScriptFiles("", NewTemplate[FileData](fmt.Sprintf(gameScriptSource, `launcher`)), nil, nil, true, true)
-	launcherArchive.AddConfigFiles("", NewTemplate[FileData](fmt.Sprintf(configSource, `launcher`)), true)
-	launcherArchive.AddDocFiles("docs", nil, nil, "launcher/README.md", "LICENSE")
+	launcherArchive.AddScriptFiles("", NewTemplate[FileData](fmt.Sprintf(gameScriptSource, launcherModule)), nil, nil, true, true)
+	launcherArchive.AddConfigFiles("", NewTemplate[FileData](fmt.Sprintf(configSource, launcherModule)), true)
+	launcherArchive.AddDocFiles("docs", nil, nil, launcherModule+"/docs/README.md", "LICENSE")
 	launcherArchive.AddDocFiles("docs", func(source string) Renders[FileData] {
 		ext := filepath.Ext(source)
 		root := strings.TrimSuffix(source, ext)
 		return LiteralString[FileData](fmt.Sprintf("%s%s%s", root, "-config", ext))
 	}, nil, "launcher-config/README.md")
-	launcher := NewBinary("./launcher", Targets64)
-	launcherArchive.AddMainBinary(launcher)
+	// The window is the launcher: it ships at the archive's root under the name
+	// users already invoke (`launcher.exe`, `launcher`). The explicit destination
+	// is what names it — AddMainBinary would take the last element of the module
+	// path ("main") — and it follows the archive's platforms: the fork's legacy
+	// toolchain builds Windows 7 x86-64, and the Wails CGO-free backend (purego)
+	// makes Linux and macOS cross-compilable without GTK/WebKit or a macOS SDK.
+	guiLauncher := NewBinary("./"+launcherModule, Targets64)
+	guiLauncher.AddTags(OSLinux.Goos(), "purego")
+	guiLauncher.AddTags(OSMacOS.Goos(), "purego")
+	guiLauncher.AddEnv(OSLinux.Goos(), "CGO_ENABLED=0")
+	guiLauncher.AddEnv(OSMacOS.Goos(), "CGO_ENABLED=0")
+	launcherArchive.AddBinaryWithDestination(guiLauncher, "launcher")
+	// The configurator is a separate program at the archive root. It is not
+	// the internal privileged helper, which keeps its `bin/config` destination.
+	guiLauncherConfig := NewBinary("./gui/launcher/config", Targets64)
+	guiLauncherConfig.AddTags(OSLinux.Goos(), "purego")
+	guiLauncherConfig.AddTags(OSMacOS.Goos(), "purego")
+	guiLauncherConfig.AddEnv(OSLinux.Goos(), "CGO_ENABLED=0")
+	guiLauncherConfig.AddEnv(OSMacOS.Goos(), "CGO_ENABLED=0")
+	launcherArchive.AddBinaryWithDestination(guiLauncherConfig, "config")
+	launcherArchive.AddDocFiles("docs", nil, nil, "gui/launcher/config/README-configurator.md")
 	launcherAgent := NewBinary("./launcher-agent", Targets64)
 	launcherArchive.AddAuxiliarBinary(launcherAgent)
 	launcherConfig := NewBinary("./launcher-config", Targets64)
