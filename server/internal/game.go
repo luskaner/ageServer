@@ -6,6 +6,7 @@ var (
 	V190 uint16 = 190
 	V193 uint16 = 193
 	V194 uint16 = 194
+	V197 uint16 = 197
 )
 
 func SinceTheBalticPowers(game string, clientLibVersion uint16) bool {
