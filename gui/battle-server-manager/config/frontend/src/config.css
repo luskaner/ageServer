@@ -1,0 +1,36 @@
+/* The manager editor uses the same kit, shell and cards as the other two
+   configurators. Only the focus ring a validation shortcut paints and the
+   narrow path layout are app-local. */
+.config-field-card--highlight {
+  border-color: var(--mantine-color-yellow-5) !important;
+  box-shadow:
+    0 0 0 2px var(--mantine-color-yellow-4),
+    0 0 24px color-mix(in srgb, var(--mantine-color-yellow-4) 45%, transparent);
+  scroll-margin-block: 96px;
+  animation: bsm-field-highlight 1.4s ease-in-out 2;
+}
+
+@keyframes bsm-field-highlight {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 2px var(--mantine-color-yellow-4),
+      0 0 24px color-mix(in srgb, var(--mantine-color-yellow-4) 45%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 5px color-mix(in srgb, var(--mantine-color-yellow-4) 65%, transparent),
+      0 0 32px color-mix(in srgb, var(--mantine-color-yellow-4) 55%, transparent);
+  }
+}
+
+@media (max-width: 820px) {
+  .config-path-row {
+    flex-wrap: wrap !important;
+  }
+
+  .config-path-row .mantine-TextInput-root {
+    flex: 1 1 200px;
+    width: auto !important;
+  }
+}

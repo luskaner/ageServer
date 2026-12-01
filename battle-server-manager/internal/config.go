@@ -1,21 +1,11 @@
 package internal
 
-type Executable struct {
-	Path      string
-	ExtraArgs []string
-}
+import "github.com/luskaner/ageServer/common/bsManagerConfig"
 
-type Ports struct {
-	Bs        int
-	WebSocket int
-	OutOfBand int
-}
+// The manager and its editor edit the same document, so the types live in the
+// common package; these aliases keep the manager's call sites unchanged.
+type Executable = bsManagerConfig.Executable
 
-type Configuration struct {
-	Region     string
-	Name       string
-	Host       string
-	CertsPath  string
-	Executable Executable
-	Ports      Ports
-}
+type Ports = bsManagerConfig.Ports
+
+type Configuration = bsManagerConfig.Configuration

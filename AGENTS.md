@@ -7,7 +7,7 @@ checklist that must be satisfied before a change is considered done.
 
 ## Workspace shape
 
-- `go.work` lists 18 modules and the repository root is **not** a module. Run Go
+- `go.work` lists 20 modules and the repository root is **not** a module. Run Go
   commands from a module directory (`server`, `common`, …), never from the root:
   `go build ./...` there fails with "directory prefix . does not contain modules
   listed in go.work".
@@ -19,7 +19,8 @@ checklist that must be satisfied before a change is considered done.
   `battle-server-manager` and `tools/scripts`, it runs `go vet ./...` and
   `go test ./... -count=1`, plus `-race` for `common` and `server`. `gui/common`
   runs in its own job: Windows natively, Ubuntu with `CGO_ENABLED=0` and
-  `-tags purego`, as does `gui/launcher/main`, which builds its frontend before
+  `-tags purego`, as do `gui/launcher/main`, `gui/launcher/config` and
+  `gui/battle-server-manager/config`; each Wails app builds its frontend before
   vetting and testing and also cross-vets Darwin and Linux. There is no console
   launcher: `gui/launcher/main` is the launcher, and it is what the archives ship
   as `launcher.exe`. Everything below is what those jobs do, so run it locally
@@ -104,17 +105,18 @@ minutes under `-race`.
 ### GUI configurator
 
 `gui/server/config` (the server configuration editor), `gui/launcher/main`
-(the launcher window) and `gui/launcher/config` (the launcher configuration
-editor) are Go + React Wails apps, and all build their interface from the source
-kit in `gui/frontend`. Each app has its own `AGENTS.md`; the minimum after a
-change in any of them is:
+(the launcher window), `gui/launcher/config` (the launcher configuration
+editor) and `gui/battle-server-manager/config` (the battle server manager
+configuration editor) are Go + React Wails apps, and all build their interface
+from the source kit in `gui/frontend`. Each app has its own `AGENTS.md`; the
+minimum after a change in any of them is:
 
 ```text
 go test ./...
 cd frontend && npx tsc --noEmit
 ```
 
-A change to `gui/frontend` is a change to all three apps: run `npx tsc --noEmit`
+A change to `gui/frontend` is a change to all four apps: run `npx tsc --noEmit`
 and `npm run build` in each `frontend/`, because Vite resolves the kit's bare
 imports from the app that imports them.
 
@@ -127,8 +129,8 @@ server enabled, exercise the affected states, and capture the window:
 ```powershell
 $env:NODE_ENV='development'
 $env:WAILS_MCP='1'
-$env:WAILS_MCP_PORT='9100'   # launcher: 9098, server config: 9099
-wails3 dev -config ./build/config.yml -port 9247  # launcher: 9246, server config: 9245
+$env:WAILS_MCP_PORT='9100'   # launcher: 9098, server config: 9099, battle server manager: 9101
+wails3 dev -config ./build/config.yml -port 9247  # launcher: 9246, server config: 9245, battle server manager: 9248
 ```
 
 Run it from the app directory. The MCP endpoint is

@@ -81,6 +81,20 @@ func generate(currentWindowsOS OperatingSystem) error {
 	battleServerManagerArchive.AddConfigFiles("", NewTemplate[FileData](fmt.Sprintf(configSource, `battle-server-manager`)), true)
 	battleServerManager := NewBinary("./battle-server-manager", Targets64)
 	battleServerManagerArchive.AddMainBinary(battleServerManager)
+	// The configuration editor is a Wails app, but it belongs to the manager's
+	// archive: users configure the manager they already installed. A separate
+	// binary keeps the CLI usable on a headless machine.
+	guiBattleServerConfig := NewBinary("./gui/battle-server-manager/config", Targets64)
+	guiBattleServerConfig.AddTags(OSLinux.Goos(), "purego")
+	guiBattleServerConfig.AddTags(OSMacOS.Goos(), "purego")
+	guiBattleServerConfig.AddEnv(OSLinux.Goos(), "CGO_ENABLED=0")
+	guiBattleServerConfig.AddEnv(OSMacOS.Goos(), "CGO_ENABLED=0")
+	battleServerManagerArchive.AddBinaryWithDestination(guiBattleServerConfig, "battle-server-config")
+	battleServerManagerArchive.AddDocFiles("docs", func(source string) Renders[FileData] {
+		ext := filepath.Ext(source)
+		root := strings.TrimSuffix(source, ext)
+		return LiteralString[FileData](fmt.Sprintf("%s%s%s", root, "-config", ext))
+	}, nil, "gui/battle-server-manager/config/README.md")
 	// Launcher archive
 	launcherArchive := NewArchive("launcher", Targets64, overrideWindowsName)
 	launcherArchive.AddSrcDstFile(launcherModule+"/resources/config.toml", "resources/config.toml")

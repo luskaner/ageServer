@@ -390,6 +390,7 @@ Afterward, it reverses any changes to allow the official launcher to connect to 
 1. **Download** the proper *battle-server-manager* asset from latest
    stable [release](https://github.com/luskaner/ageServer/releases).
 2. If needed **edit the `battle-server-manager/resources/config.<game_title>.toml`**.
+   The archive also contains `battle-server-config`, a window for editing these files without a text editor.
 3. **Run** the `start_...` script.
 
 </details>

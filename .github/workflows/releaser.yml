@@ -31,6 +31,7 @@ jobs:
             gui/server/config/frontend/package-lock.json
             gui/launcher/main/frontend/package-lock.json
             gui/launcher/config/frontend/package-lock.json
+            gui/battle-server-manager/config/frontend/package-lock.json
       - name: Build frontend
         run: |
           cd gui/server/config/frontend
@@ -44,6 +45,11 @@ jobs:
       - name: Build launcher config frontend
         run: |
           cd gui/launcher/config/frontend
+          npm ci
+          npm run build
+      - name: Build battle server manager config frontend
+        run: |
+          cd gui/battle-server-manager/config/frontend
           npm ci
           npm run build
       - name: Set up Go legacy

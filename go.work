@@ -9,6 +9,7 @@ godebug (
 
 use (
 	./config-helper
+	./gui/battle-server-manager/config
 	./gui/launcher/config
 	./tools/mock/game
 	./tools/mock/launcher
