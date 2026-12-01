@@ -283,6 +283,7 @@ func TestAllRoutes_AuthenticatedAndAnonymous(t *testing.T) {
 	// anonymous paths that must NOT require session (mirror sessionMiddleware.go)
 	anonymous := map[string]bool{
 		"/game/msstore/getStoreTokens":      true,
+		"/game/login/prelogin":              true,
 		"/game/login/platformlogin":         true,
 		"/game/news/getNews":                true,
 		"/game/Challenge/getChallenges":     true,
@@ -418,6 +419,7 @@ func buildExpectedRoutes(gameId string) []routeCase {
 
 	// login: platformlogin is special - needs form body, but we test via direct handler not session
 	// use form body for login
+	routes = append(routes, rc{"POST", "/game/login/prelogin", "callNum=0&clientLibVersion=197&connect_id=&language=en&title=" + gameId, nil})
 	routes = append(routes, rc{"POST", "/game/login/platformlogin", "accountType=STEAM&platformUserID=76561198000000001&alias=test&title=" + gameId + "&macAddress=00:11:22:33:44:55&clientLibVersion=200", nil})
 	add("POST", "/game/login/logout")
 	// readSession blocks 19s via WaitForMessages; tested separately with seeded message

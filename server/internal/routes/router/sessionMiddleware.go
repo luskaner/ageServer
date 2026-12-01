@@ -10,6 +10,7 @@ import (
 
 var sessAnonymousPaths = map[string]bool{
 	"/game/msstore/getStoreTokens":      true,
+	"/game/login/prelogin":              true,
 	"/game/login/platformlogin":         true,
 	"/wss/":                             true,
 	"/game/news/getNews":                true,

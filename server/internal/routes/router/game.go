@@ -102,6 +102,7 @@ func (g *Game) InitializeRoutes(gameId string, _ http.Handler) http.Handler {
 		}
 	}
 	loginHandler = LoginUserMiddleware(loginHandler).ServeHTTP
+	loginGroup.HandleFunc("POST", "/prelogin", login.Prelogin)
 	loginGroup.HandleFunc("POST", "/platformlogin", loginHandler)
 	loginGroup.HandleFunc("POST", "/logout", login.Logout)
 	loginGroup.HandleFunc("POST", "/readSession", login.ReadSession)
