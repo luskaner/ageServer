@@ -180,6 +180,13 @@ func Platformlogin(w http.ResponseWriter, r *http.Request) {
 		0,     // shouldUseClientSync: 0 = disabled (server-authoritative sync), 1 = enabled (client-side prediction)
 		relayServers,
 	)
+	if req.ClientLibVersion >= i.V197 {
+		// Client library 197 reads four more top-level fields after relayServers.
+		// The official service answers empty/placeholder values for them
+		// (AoE4 capture of 2026-12-01); older clients stop at relayServers, so
+		// appending them unconditionally would change their layout.
+		response = append(response, nil, i.A{}, 0, "Result title loc string")
+	}
 	expiration := time.Now().Add(time.Hour).UTC().Format(http.TimeFormat)
 	w.Header().Set("Set-Cookie", fmt.Sprintf("reliclink=%d; Expires=%s; Max-Age=3600", u.GetReliclink(), expiration))
 	w.Header().Set("Request-Context", "appId=cid-v1:d21b644d-4116-48ea-a602-d6167fb46535")
