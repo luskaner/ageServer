@@ -26,7 +26,7 @@ import { InfoBar } from '@ageserver/ui';
 import { IPv4Input } from './IPv4Input';
 import { SectionHeading } from '@ageserver/ui';
 import { SettingCard } from '@ageserver/ui';
-import { AutoManualCard } from './AutoManualCard';
+import { AutoManualCard } from '@ageserver/ui';
 
 export interface GameInfo {
     id: string;
@@ -189,14 +189,6 @@ export const GameSection: React.FC<GameSectionProps> = ({
                 </InfoBar>
             )}
 
-            <SectionHeading level="section" spaced>
-                Battle servers
-            </SectionHeading>
-            <Text size="xs" c="dimmed" mb={2}>
-                Whatever is configured here, the server also uses the battle servers the battle-server-manager finds
-                on this PC.
-            </Text>
-
             <SettingCard
                 icon={<IconServerCog size={20} stroke={1.6} />}
                 title="Standalone"
@@ -254,7 +246,7 @@ export const GameSection: React.FC<GameSectionProps> = ({
                             );
                         })}
                         <Button
-                            variant="subtle"
+                            variant="default"
                             size="compact-sm"
                             w="fit-content"
                             leftSection={<IconPlus size={15} stroke={1.8} />}

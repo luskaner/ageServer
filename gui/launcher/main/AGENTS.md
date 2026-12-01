@@ -48,7 +48,13 @@ back to, no mode to honour and no `Reason` to explain.
 
 The rail is navigation, so the steps it can reach are targets and the rest are
 not: the step being shown is never clickable, and a step the window cannot open
-is drawn dimmed with no pointer or hover. From `Session`, `Game` goes back to the
+is drawn dimmed with no pointer or hover. It is the same WinUI rail as the two
+configurators: 240 px, `AppBrand` at the top, 40 px items with an 18 px icon and
+a 14 px label, and an accent bar on the active item. The header carries the page
+title and a one-line subtitle, with no icon tile; the title uses the shared
+`.app-page-title` type (20 px, 650) and the window keeps `AppBrand` as its only
+brand mark. The game picker names each title and edition, not the configuration
+id. From `Session`, `Game` goes back to the
 picker and `Launch` starts the run the Launch button would. From `Launch` both
 are open at any time, and opening one asks a question instead of moving the
 window by itself: while the run is still in flight it is *Do you want to stop

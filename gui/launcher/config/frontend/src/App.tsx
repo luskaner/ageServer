@@ -33,19 +33,27 @@ import {
   IconFolderOpen,
   IconFolders,
   IconNetwork,
-  IconRefresh,
   IconServer,
   IconSettings,
+  IconSpeakerphone,
   IconTerminal2,
 } from '@tabler/icons-react'
 import { Events } from '@wailsio/runtime'
-import { InfoBar } from '@ageserver/ui'
+import {
+  AppBrand,
+  InfoBar,
+  IssueSummary,
+  LoadingOverlay,
+  WINUI_NAV_ITEM_CLASS,
+  WINUI_NAV_ITEM_CSS,
+  WINUI_NAV_ITEM_STYLES,
+} from '@ageserver/ui'
 import { ConfigService, SystemService } from '../bindings/github.com/luskaner/ageServer/gui/launcher/config'
 import { HighlightedFieldContext } from './components/Fields'
 import { GlobalPage, type GlobalSection } from './pages/GlobalPage'
 import { GamePage, type GameSection } from './pages/GamePage'
 import type { Document, GameForm, Info, MainForm, ValidationError } from './types'
-import { gameName, normalizeGame, normalizeMain } from './types'
+import { normalizeGame, normalizeMain } from './types'
 
 const GLOBAL_NAV_ITEMS = [
   {
@@ -57,6 +65,11 @@ const GLOBAL_NAV_ITEMS = [
     key: 'server',
     label: 'Server',
     icon: <IconNetwork size={18} stroke={1.6} />,
+  },
+  {
+    key: 'announcement',
+    label: 'Announcement',
+    icon: <IconSpeakerphone size={18} stroke={1.6} />,
   },
   {
     key: 'programs',
@@ -93,18 +106,25 @@ const GAME_NAV_ITEMS = [
   },
 ] as const
 
-const GAME_SECTION_INFO: Record<GameSection, { subtitle: string; noStoreSubtitle?: string }> = {
+const GAME_SECTION_INFO: Record<
+  GameSection,
+  { title: string; subtitle: string; noStoreSubtitle?: string }
+> = {
   commands: {
+    title: 'Commands',
     subtitle: 'Commands that run around the launch.',
   },
   client: {
+    title: 'Game client',
     subtitle: 'The game launcher and where the game is installed.',
     noStoreSubtitle: 'The game launcher.',
   },
   certificates: {
+    title: 'Certificates',
     subtitle: 'The server certificate this game trusts from its own store.',
   },
   isolation: {
+    title: 'Isolation',
     subtitle: 'How isolated data is kept per launcher and game.',
   },
 }
@@ -117,6 +137,10 @@ const GLOBAL_SECTION_INFO: Record<GlobalSection, { title: string; subtitle: stri
   server: {
     title: 'Server',
     subtitle: 'When and where the launcher starts or finds an ageServer.',
+  },
+  announcement: {
+    title: 'Announcement',
+    subtitle: 'How the launcher and its battle server are announced on the LAN.',
   },
   programs: {
     title: 'Server programs',
@@ -135,22 +159,6 @@ const DIALOG_CLASS_NAMES = {
 }
 const DIALOG_OVERLAY_PROPS = { backgroundOpacity: 0.6, blur: 2 }
 
-// Same WinUI navigation item as the server configurator: a neutral rounded
-// hover/selected fill and a short accent bar, not Mantine's accent-tinted row.
-const NAV_ITEM_CLASS = 'winui-nav-item'
-const NAV_ITEM_STYLES = { root: { borderRadius: 4, paddingBlock: 8, paddingInline: 8 } }
-const NAV_ITEM_CSS = `
-  .${NAV_ITEM_CLASS} [data-position='left'] { color: var(--mantine-color-dimmed); }
-  @media (hover: hover) {
-    .${NAV_ITEM_CLASS}:hover { background-color: color-mix(in srgb, var(--mantine-color-text) 5%, transparent); }
-  }
-  .${NAV_ITEM_CLASS}[data-active] {
-    background-color: color-mix(in srgb, var(--mantine-color-text) 7%, transparent);
-    color: var(--mantine-color-text);
-  }
-  .${NAV_ITEM_CLASS}[data-active] [data-position='left'] { color: var(--mantine-color-text); }
-`
-
 function failureText(failure: unknown): string {
   if (failure instanceof Error) return failure.message
   return String(failure)
@@ -163,13 +171,71 @@ function isGameTemplate(path: string): boolean {
 function isIdentifiedConfigPath(path: string, games: Info[]): boolean {
   const base = path.split(/[\\/]/).pop()?.toLowerCase() ?? ''
   if (base === 'config.toml' || base === 'config.game.toml') return true
-  return games.some((entry) => base === `config.${entry.id}.toml`)
+  const gameID = configGameID(path)
+  // The listener that handles a drop can run before the catalog has loaded.
+  // A name shaped like a game document is left to Go, which knows the catalog
+  // and validates the identifier, instead of asking which game it belongs to.
+  if (!gameID) return false
+  if (games.length === 0) return true
+  return games.some((entry) => entry.id.toLowerCase() === gameID)
+}
+
+/** The game identifier a `config.<game>.toml` name carries, if any. */
+function configGameID(path: string): string | null {
+  const base = path.split(/[\\/]/).pop()?.toLowerCase() ?? ''
+  const match = /^config\.(.+)\.toml$/.exec(base)
+  return match?.[1] ?? null
+}
+
+// The titles the pages give these settings. A validation summary cannot read
+// them from the page that is not painted, so the ones a message can point at
+// are also named here; the fallback below covers anything else.
+const ISSUE_LABELS: Record<string, string> = {
+  'Config.CanAddHost': 'Add a local DNS entry',
+  'Config.Log': 'Log more information',
+  'Config.CanUseInternet': 'Allow internet lookups',
+  'Config.Certificate.CanTrustInPc': 'Trust the server certificate on this PC',
+  'Config.Certificate.CanTrustInGame': 'Trust the certificate in the game',
+  'Config.CanBroadcastBattleServer': 'Broadcast the battle server',
+  'Server.Start': 'Start the server',
+  'Server.Stop': 'Stop the server',
+  'Server.Host': 'Server host',
+  'Server.Games': 'Games to serve',
+  'Server.SingleAutoSelect': 'Auto-select a single discovered server',
+  'Server.StartWithoutConfirmation': 'Start without confirmation',
+  'Server.AnnouncePorts': 'Announce ports',
+  'Server.AnnounceMulticastGroups': 'Multicast groups',
+  'Server.Executable': 'Server executable',
+  'Server.ExecutableArgs': 'Server arguments',
+  'Server.Api.Host': 'API host',
+  'Server.BattleServerManager.Run': 'When to run the manager',
+  'Server.BattleServerManager.Executable': 'Manager executable',
+  'Server.BattleServerManager.ExecutableArgs': 'Manager arguments',
+  'Config.SetupCommand': 'Setup command',
+  'Config.RevertCommand': 'Revert command',
+  'Client.Executable': 'Client executable',
+  'Client.ExecutableArgs': 'Client arguments',
+  'Client.Path': 'Game installation path',
+  'Client.Isolation.Metadata': 'Isolate metadata',
+  'Client.Isolation.Profiles': 'Isolate profiles',
+  'Client.Isolation.Path': 'Isolation path',
+}
+
+/** A readable name for the setting a validation issue points at. */
+function issueLabel(field: string): string {
+  const known = ISSUE_LABELS[field]
+  if (known) return known
+  const parts = field.split('.').filter((part) => !/^\d+$/.test(part))
+  const name = parts[parts.length - 1] ?? field
+  const spaced = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ')
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
 }
 
 /** The section that holds a global setting named by a launcher failure. */
 function globalSectionForField(field: string): GlobalSection {
   if (field === 'Server.Executable' || field === 'Server.ExecutableArgs') return 'programs'
-  if (field === 'Server.AnnouncePorts' || field === 'Server.AnnounceMulticastGroups') return 'programs'
+  if (field === 'Server.AnnouncePorts' || field === 'Server.AnnounceMulticastGroups') return 'announcement'
+  if (field === 'Config.CanBroadcastBattleServer') return 'announcement'
   if (field === 'Server.Api.Host') return 'programs'
   if (field.startsWith('Server.BattleServerManager.')) return 'manager'
   if (field.startsWith('Server.')) return 'server'
@@ -186,6 +252,10 @@ function gameSectionForField(field: string): GameSection {
 
 export default function App() {
   const [games, setGames] = useState<Info[]>([])
+  // The drop listener outlives the render that registered it: it reads the
+  // catalog through this ref so a document dropped after the first render is
+  // still matched against the games Go knows.
+  const gamesRef = useRef<Info[]>([])
   const [document, setDocument] = useState<Document | null>(null)
   const [globalSection, setGlobalSection] = useState<GlobalSection>('general')
   const [gameSection, setGameSection] = useState<GameSection>('commands')
@@ -207,19 +277,27 @@ export default function App() {
   const [highlightField, setHighlightField] = useState<string | null>(null)
   const [navbarOpened, navbarHandlers] = useDisclosure(true)
   const [overlayNavbarOpened, overlayNavbarHandlers] = useDisclosure(false)
+  // Label of the operation that covers the window, or null when idle.
+  const [busy, setBusy] = useState<string | null>(null)
   const isNarrowWindow = useMediaQuery('(max-width: 47.99375em)')
   const sidebarOpened = isNarrowWindow ? overlayNavbarOpened : navbarOpened
   const toggleSidebar = isNarrowWindow ? overlayNavbarHandlers.toggle : navbarHandlers.toggle
   const dirtyRef = useRef(false)
+  // The values the current document arrived with: Go validated them already,
+  // so the live pass only has something to ask once the form differs from them.
+  const validatedJson = useRef('')
 
   const form = document?.kind === 'main' ? main : game
-  const formJson = form ? JSON.stringify(form) : ''
+  const formJson = useMemo(() => (form ? JSON.stringify(form) : ''), [form])
   const dirty = Boolean(document && formJson !== initial)
   const errors = useMemo(() => issues.filter((issue) => issue.severity === 'error'), [issues])
   const warnings = useMemo(() => issues.filter((issue) => issue.severity === 'warning'), [issues])
 
   const loadDocument = async (next: Document | null | undefined) => {
     if (!next) return
+    // A document has been chosen, so the question about the previous path is
+    // over: a dialog left over it would cover the document that just loaded.
+    setPendingGamePath(null)
     // Opening a document by hand leaves the focus of the launcher's failure
     // behind; only the startup sequence sets it again after this load.
     setStartupFocus(null)
@@ -232,12 +310,14 @@ export default function App() {
       setMain(normalized)
       setGame(null)
       setInitial(JSON.stringify(normalized))
+      validatedJson.current = JSON.stringify(normalized)
     } else {
       if (document?.kind !== 'game' || document.game !== next.game) setGameSection('commands')
       const normalized = normalizeGame(next.gameForm)
       setGame(normalized)
       setMain(null)
       setInitial(JSON.stringify(normalized))
+      validatedJson.current = JSON.stringify(normalized)
     }
     setIssues(next.validationErrors ?? [])
   }
@@ -248,7 +328,8 @@ export default function App() {
       try {
         const list = await ConfigService.Games()
         if (cancelled) return
-        setGames(list ?? [])
+        gamesRef.current = list ?? []
+        setGames(gamesRef.current)
         try {
           const opened = await ConfigService.OpenStartup()
           if (!cancelled && opened) {
@@ -299,6 +380,8 @@ export default function App() {
   // have to agree on every rule.
   useEffect(() => {
     if (!document || !form) return
+    if (formJson === validatedJson.current) return
+    const validating = formJson
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
@@ -307,6 +390,7 @@ export default function App() {
               ? await ConfigService.ValidateMain(main as MainForm)
               : await ConfigService.ValidateGame(game as GameForm, document.game, document.mainPath)
           setIssues(next ?? [])
+          validatedJson.current = validating
         } catch (failure) {
           setError(failureText(failure))
         }
@@ -349,19 +433,40 @@ export default function App() {
     setGameTemplate(null)
   }
 
+  // The overlay covers the window while Go reads or writes the document, so a
+  // slow disk cannot look like a frozen form. The label says what is happening.
+  const withBusy = async <T,>(label: string, action: () => Promise<T>): Promise<T> => {
+    setBusy(label)
+    try {
+      return await action()
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const openPath = async (path: string) => {
     if (isGameTemplate(path)) {
       backToLoad()
       setGameTemplate(path)
       return
     }
-    if (!isIdentifiedConfigPath(path, games)) {
+    let knownGames = gamesRef.current
+    if (knownGames.length === 0) {
+      try {
+        knownGames = (await ConfigService.Games()) ?? []
+        gamesRef.current = knownGames
+        setGames(knownGames)
+      } catch {
+        // Opening the document reports the failure with more context.
+      }
+    }
+    if (!isIdentifiedConfigPath(path, knownGames)) {
       setError(null)
       setPendingGamePath(path)
       return
     }
     try {
-      await loadDocument(await ConfigService.OpenPath(path))
+      await loadDocument(await withBusy('Opening configuration…', () => ConfigService.OpenPath(path)))
     } catch (failure) {
       setError(failureText(failure))
       setDocument(null)
@@ -373,7 +478,9 @@ export default function App() {
     const path = pendingGamePath
     setPendingGamePath(null)
     try {
-      await loadDocument(await ConfigService.OpenPathAsGame(path, gameID))
+      await loadDocument(
+        await withBusy('Opening configuration…', () => ConfigService.OpenPathAsGame(path, gameID)),
+      )
     } catch (failure) {
       setError(failureText(failure))
       setDocument(null)
@@ -392,7 +499,7 @@ export default function App() {
   const createMain = async () => {
     try {
       setGlobalSection('general')
-      await loadDocument(await ConfigService.CreateMain())
+      await loadDocument(await withBusy('Creating configuration…', () => ConfigService.CreateMain()))
     } catch (failure) {
       setError(failureText(failure))
     }
@@ -400,7 +507,7 @@ export default function App() {
 
   const createGame = async (gameID: string) => {
     try {
-      await loadDocument(await ConfigService.CreateGame(gameID))
+      await loadDocument(await withBusy('Creating configuration…', () => ConfigService.CreateGame(gameID)))
     } catch (failure) {
       setError(failureText(failure))
     }
@@ -409,7 +516,9 @@ export default function App() {
   const openGameTemplate = async (gameID: string) => {
     if (!gameTemplate) return
     try {
-      const opened = await ConfigService.OpenGameTemplate(gameTemplate, gameID)
+      const opened = await withBusy('Opening configuration…', () =>
+        ConfigService.OpenGameTemplate(gameTemplate, gameID),
+      )
       setGameTemplate(null)
       await loadDocument(opened)
     } catch (failure) {
@@ -489,30 +598,10 @@ export default function App() {
     </Modal>
   )
 
-  const reload = () => {
-    if (!document) return
-    guard(() => {
-      void (async () => {
-        try {
-          if (document.kind === 'main' && document.new) {
-            await loadDocument(await ConfigService.CreateMain())
-          } else if (document.kind === 'game' && document.new) {
-            await loadDocument(await ConfigService.CreateGame(document.game))
-          } else if (document.kind === 'game') {
-            await loadDocument(await ConfigService.OpenPathAsGame(document.path, document.game))
-          } else {
-            await loadDocument(await ConfigService.OpenPath(document.path))
-          }
-        } catch (failure) {
-          setError(failureText(failure))
-        }
-      })()
-    })
-  }
-
   const save = async (saveAs: boolean): Promise<boolean> => {
     if (!document || !form || saving) return false
     setSaving(true)
+    setBusy('Saving configuration…')
     setError(null)
     try {
       let path = document.path
@@ -542,38 +631,12 @@ export default function App() {
       return false
     } finally {
       setSaving(false)
+      setBusy(null)
     }
   }
 
   const saveAndContinue = async (continueAfterSave: () => void) => {
     if (await save(false)) continueAfterSave()
-  }
-
-  const reveal = async () => {
-    if (!document) return
-    try {
-      await SystemService.Reveal(document.path)
-    } catch (failure) {
-      setError(failureText(failure))
-    }
-  }
-
-  const pickExecutable = async (apply: (path: string) => void) => {
-    try {
-      const path = await ConfigService.SelectExecutable()
-      if (path) apply(path)
-    } catch (failure) {
-      setError(failureText(failure))
-    }
-  }
-
-  const pickFolder = async (apply: (path: string) => void) => {
-    try {
-      const path = await ConfigService.SelectFolder()
-      if (path) apply(path)
-    } catch (failure) {
-      setError(failureText(failure))
-    }
   }
 
   useEffect(() => {
@@ -678,7 +741,10 @@ export default function App() {
     !hasCertificateStore && gameSection === 'certificates' ? 'commands' : gameSection
   const activeGameSection = GAME_SECTION_INFO[activeGameSectionKey]
   const gameNavItems = GAME_NAV_ITEMS.filter((item) => hasCertificateStore || item.key !== 'certificates')
-  const title = document.kind === 'main' ? activeSection.title : gameName(games, document.game)
+  // The header names the page being edited, like every other page: the game
+  // document's sections are its navigation, and the game is identified by the
+  // window title and the file at the foot of the rail.
+  const title = document.kind === 'main' ? activeSection.title : activeGameSection.title
   const subtitle =
     document.kind === 'main'
       ? activeSection.subtitle
@@ -710,7 +776,7 @@ export default function App() {
               />
               <Box style={{ minWidth: 0 }}>
                 <Group gap="xs" wrap="nowrap">
-                  <Title order={3}>{title}</Title>
+                  <Text className="app-page-title">{title}</Text>
                   {dirty && (
                     <Badge size="xs" color="yellow" variant="light">
                       Unsaved
@@ -731,35 +797,27 @@ export default function App() {
                 >
                   Save
                 </Button>
-                <Menu position="bottom-end" width={210}>
-                  <Menu.Target>
-                    <Button px={8} aria-label="More save options">
-                      <IconChevronDown size={16} />
-                    </Button>
-                  </Menu.Target>
-                  <Menu.Dropdown>
-                    <Menu.Item
-                      leftSection={<IconDeviceFloppy size={16} />}
-                      onClick={() => void save(true)}
-                      disabled={errors.length > 0 || saving}
-                    >
-                      Save as…
-                    </Menu.Item>
-                    <Menu.Item leftSection={<IconRefresh size={16} />} onClick={reload}>
-                      Reload
-                    </Menu.Item>
-                    <Menu.Item leftSection={<IconFolderOpen size={16} />} onClick={() => void reveal()}>
-                      Open folder
-                    </Menu.Item>
-                    <Menu.Divider />
-                    <Menu.Item
-                      leftSection={<IconFilePlus size={16} />}
-                      onClick={() => guard(() => void createMain())}
-                    >
-                      New global configuration
-                    </Menu.Item>
-                  </Menu.Dropdown>
-                </Menu>
+                {/* The same advanced options as the server configurator: a new
+                    document already knows where it goes, so only an existing
+                    one offers the save-as dropdown. */}
+                {!document.new && (
+                  <Menu position="bottom-end" width={190}>
+                    <Menu.Target>
+                      <Button px={8} aria-label="More save options" disabled={errors.length > 0 || saving}>
+                        <IconChevronDown size={16} />
+                      </Button>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      <Menu.Item
+                        leftSection={<IconDeviceFloppy size={16} />}
+                        onClick={() => void save(true)}
+                        disabled={errors.length > 0 || saving}
+                      >
+                        Save as…
+                      </Menu.Item>
+                    </Menu.Dropdown>
+                  </Menu>
+                )}
               </Button.Group>
             </Group>
           </Group>
@@ -777,7 +835,10 @@ export default function App() {
               : undefined
           }
         >
-          <style>{NAV_ITEM_CSS}</style>
+          <style>{WINUI_NAV_ITEM_CSS}</style>
+          <AppShell.Section px={20} pt="sm" pb={2}>
+            <AppBrand product="Launcher Configurator" />
+          </AppShell.Section>
           <AppShell.Section grow component={ScrollArea} px={12} py="sm">
             {document.kind === 'main' ? (
               GLOBAL_NAV_ITEMS.map((item) => (
@@ -790,33 +851,25 @@ export default function App() {
                     setGlobalSection(item.key)
                     if (isNarrowWindow) overlayNavbarHandlers.close()
                   }}
-                  className={NAV_ITEM_CLASS}
-                  styles={NAV_ITEM_STYLES}
+                  className={WINUI_NAV_ITEM_CLASS}
+                  styles={WINUI_NAV_ITEM_STYLES}
                 />
               ))
             ) : (
-              <>
-                <Group gap={8} px={8} py={6} wrap="nowrap">
-                  <IconDeviceGamepad2 size={18} stroke={1.6} />
-                  <Text size="sm" fw={600} truncate>
-                    {gameName(games, document.game)}
-                  </Text>
-                </Group>
-                {gameNavItems.map((item) => (
-                  <NavLink
-                    key={item.key}
-                    label={item.label}
-                    leftSection={item.icon}
-                    active={activeGameSectionKey === item.key}
-                    onClick={() => {
-                      setGameSection(item.key)
-                      if (isNarrowWindow) overlayNavbarHandlers.close()
-                    }}
-                    className={NAV_ITEM_CLASS}
-                    styles={NAV_ITEM_STYLES}
-                  />
-                ))}
-              </>
+              gameNavItems.map((item) => (
+                <NavLink
+                  key={item.key}
+                  label={item.label}
+                  leftSection={item.icon}
+                  active={activeGameSectionKey === item.key}
+                  onClick={() => {
+                    setGameSection(item.key)
+                    if (isNarrowWindow) overlayNavbarHandlers.close()
+                  }}
+                  className={WINUI_NAV_ITEM_CLASS}
+                  styles={WINUI_NAV_ITEM_STYLES}
+                />
+              ))
             )}
           </AppShell.Section>
           <AppShell.Section px={12} py="xs">
@@ -857,15 +910,15 @@ export default function App() {
           <Stack gap="md" maw={1080}>
             {error && <InfoBar severity="error">{error}</InfoBar>}
             {errors.length > 0 && (
-              <InfoBar severity="error">
-                {errors.length} error{errors.length === 1 ? '' : 's'} block saving:{' '}
-                {[...new Set(errors.map((issue) => issue.field))].join(', ')}.
-              </InfoBar>
+              <IssueSummary tone="error" issues={errors} labelFor={issueLabel} onSelect={setStartupFocus} />
             )}
             {warnings.length > 0 && (
-              <InfoBar severity="warning">
-                {warnings.length} warning{warnings.length === 1 ? '' : 's'}; they do not block saving.
-              </InfoBar>
+              <IssueSummary
+                tone="warning"
+                issues={warnings}
+                labelFor={issueLabel}
+                onSelect={setStartupFocus}
+              />
             )}
             <HighlightedFieldContext.Provider value={highlightField}>
             {document.kind === 'main' ? (
@@ -876,23 +929,8 @@ export default function App() {
                 issues={issues}
                 sources={document.sources ?? {}}
                 onChange={setMain}
-                onBrowseServer={() =>
-                  void pickExecutable((path) =>
-                    setMain((current) => (current ? { ...current, server: { ...current.server, executable: path } } : current)),
-                  )
-                }
-                onBrowseManager={() =>
-                  void pickExecutable((path) =>
-                    setMain((current) =>
-                      current
-                        ? {
-                            ...current,
-                            battleServerManager: { ...current.battleServerManager, executable: path },
-                          }
-                        : current,
-                    ),
-                  )
-                }
+                onBrowseServer={() => ConfigService.SelectExecutable()}
+                onBrowseManager={() => ConfigService.SelectExecutable()}
               />
             ) : (
               <GamePage
@@ -903,21 +941,9 @@ export default function App() {
                 issues={issues}
                 sources={document.sources ?? {}}
                 onChange={setGame}
-                onBrowseClient={() =>
-                  void pickExecutable((path) =>
-                    setGame((current) => (current ? { ...current, client: { ...current.client, executable: path } } : current)),
-                  )
-                }
-                onBrowseClientPath={() =>
-                  void pickFolder((path) =>
-                    setGame((current) => (current ? { ...current, client: { ...current.client, path } } : current)),
-                  )
-                }
-                onBrowseIsolationPath={() =>
-                  void pickFolder((path) =>
-                    setGame((current) => (current ? { ...current, isolation: { ...current.isolation, path } } : current)),
-                  )
-                }
+                onBrowseClient={() => ConfigService.SelectExecutable()}
+                onBrowseClientPath={() => ConfigService.SelectFolder()}
+                onBrowseIsolationPath={() => ConfigService.SelectFolder()}
               />
             )}
             </HighlightedFieldContext.Provider>
@@ -927,6 +953,7 @@ export default function App() {
 
       {gameTemplateDialog}
       {gameSelectionDialog}
+      <LoadingOverlay opened={busy !== null} label={busy ?? undefined} />
 
       <Modal
         opened={pending !== null}

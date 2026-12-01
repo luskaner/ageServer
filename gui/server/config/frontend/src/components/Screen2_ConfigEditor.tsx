@@ -7,7 +7,6 @@ import {
     Button,
     Group,
     Input,
-    List,
     Menu,
     Modal,
     NavLink,
@@ -17,9 +16,7 @@ import {
     Select,
     Stack,
     Text,
-    Title,
     Tooltip,
-    UnstyledButton,
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { useDebouncedValue, useDisclosure, useMediaQuery } from '@mantine/hooks';
@@ -33,7 +30,6 @@ import {
     IconClock,
     IconDatabase,
     IconDeviceFloppy,
-    IconDeviceGamepad2,
     IconFile,
     IconFiles,
     IconFolder,
@@ -52,13 +48,15 @@ import {
     IconWorld,
 } from '@tabler/icons-react';
 import { AppConfig, AVAILABLE_GAMES, EmbeddedBattleServerDefaults, ValidationErrors, errorMessage, fieldLabel, humanMessage } from '../types';
-import { AutoManualCard } from './AutoManualCard';
-import { FolderPickerInput } from './FolderPickerInput';
 import { GameSection } from './GameSection';
 import { IPv4Input } from './IPv4Input';
-import { InfoBar } from '@ageserver/ui';
+import { AppBrand, InfoBar, IssueSummary } from '@ageserver/ui';
 import { SectionHeading } from '@ageserver/ui';
 import { WinUICheckbox } from '@ageserver/ui';
+import { AutoManualCard } from '@ageserver/ui';
+import { LoadingOverlay } from '@ageserver/ui';
+import { PathPickerInput } from '@ageserver/ui';
+import { WINUI_NAV_ITEM_CLASS, WINUI_NAV_ITEM_CSS, WINUI_NAV_ITEM_STYLES } from '@ageserver/ui';
 import { PlatformUserIdExceptionsCard } from './PlatformUserIdExceptionsCard';
 import { CheckboxSettingCard } from '@ageserver/ui';
 import { SettingCard } from '@ageserver/ui';
@@ -278,7 +276,7 @@ const ListenerCard: React.FC<{
                         </Stack>
                     ))}
                     <Button
-                        variant="subtle"
+                        variant="default"
                         size="compact-sm"
                         w="fit-content"
                         leftSection={<IconPlus size={15} stroke={1.8} />}
@@ -361,7 +359,13 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
     // every keystroke.
     const [validationValues, setValidationValues] = useState<AppConfig>(initialConfig); // Validation rules live in Go (ConfigService.ValidateConfiguration). The
     // frontend only asks Go to evaluate them and renders the resulting errors.
+    // The document was already validated when it opened. The reference to the
+    // values keeps that first pass from asking Go the same question again, even
+    // when development mode mounts the effect twice.
+    const validatedValues = useRef(initialConfig);
     useEffect(() => {
+        if (validationValues === validatedValues.current) return;
+        validatedValues.current = validationValues;
         let cancelled = false;
         ConfigService.ValidateConfiguration(toServiceConfiguration(validationValues))
             .then((result) => {
@@ -394,7 +398,10 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
     // that are already shown (which reads as the summary flickering).
     const [liveValues, setLiveValues] = useState<AppConfig>(initialConfig);
     const [debouncedValues] = useDebouncedValue(form.values, 200);
+    const liveValidatedValues = useRef(initialConfig);
     useEffect(() => {
+        if (debouncedValues === liveValidatedValues.current) return;
+        liveValidatedValues.current = debouncedValues;
         let cancelled = false;
         ConfigService.ValidateConfiguration(toServiceConfiguration(debouncedValues))
             .then((result) => {
@@ -434,7 +441,9 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
     const liveIsCurrent = liveValues === form.values;
     const allErrors = currentMessages(errors, liveIssues.errors, liveIsCurrent);
     const allWarnings = currentMessages(warnings, liveIssues.warnings, liveIsCurrent);
-    const errorEntries = Object.entries(allErrors); // Save follows the live pass: the messages above are a snapshot taken when a
+    const errorEntries = Object.entries(allErrors);
+    const warningEntries = Object.entries(allWarnings);
+    // Save follows the live pass: the messages above are a snapshot taken when a
     // control was left, so a value typed right now is not in it yet. Warnings are
     // advisories and never block saving.
     const hasErrors = Object.keys(liveIssues.errors).length > 0;
@@ -470,6 +479,9 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
     const [confirmRequest, setConfirmRequest] = useState<{ message: string; resolve: (ok: boolean) => void } | null>(
         null,
     );
+    // A save reads and rewrites the whole document: the overlay covers the
+    // window while it happens instead of leaving the form looking frozen.
+    const [busyLabel, setBusyLabel] = useState<string | null>(null);
     const askConfirmation = (message: string) =>
         new Promise<boolean>((resolve) => setConfirmRequest({ message, resolve }));
     const answerConfirmation = (confirmed: boolean) => {
@@ -499,6 +511,7 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
     };
     const handleSave = async () => {
         if (hasErrors) return;
+        setBusyLabel('Saving configuration…');
         try {
             if (!isNew) {
                 if (gameDocument) {
@@ -533,10 +546,13 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
             }
         } catch (error) {
             showErrorToast(`Error saving configuration: ${errorMessage(error)}`);
+        } finally {
+            setBusyLabel(null);
         }
     };
     const handleSaveAs = async () => {
         if (hasErrors) return;
+        setBusyLabel('Saving configuration…');
         try {
             const destination = await ConfigService.SelectConfigSaveAsDestination(fileName);
             if (!destination) return;
@@ -556,10 +572,18 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
             }
         } catch (error) {
             showErrorToast(`Error saving configuration: ${errorMessage(error)}`);
+        } finally {
+            setBusyLabel(null);
         }
     };
     const authLabel = AUTH_OPTIONS.find((option) => option.value === config.Authentication)?.label ?? 'Disabled';
     const section = sectionInfo(activeSection);
+    // A game document has one page, so its header names that page instead of
+    // repeating the game: the game is identified by the window title and the
+    // file at the foot of the rail.
+    const headerSection = isGameDocument
+        ? { title: 'Battle servers', subtitle: 'Battle servers and the embedded battle server for this game.' }
+        : section;
     // A per-game document carries only that game: the global pages belong to
     // config.toml, which is a document of its own.
     const navItems: Array<{ key: StaticSectionKey; label: string; icon: React.ReactNode }> = isGameDocument
@@ -574,9 +598,6 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
               { key: 'sign', label: 'Sign', icon: <IconSignature size={18} stroke={1.6} /> },
               { key: 'safe', label: 'Safe', icon: <IconShieldCheck size={18} stroke={1.6} /> },
           ];
-    const gameDocumentPage = isGameDocument
-        ? AVAILABLE_GAMES.find((game) => game.id === documentGame) ?? AVAILABLE_GAMES[0]
-        : undefined;
     // A page whose whole feature hangs on one switch carries it next to the
     // title, the way a game page carries the game's, so the page itself only
     // lists the settings that switch turns on.
@@ -595,8 +616,6 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
     // a subtle highlight on hover and when selected instead of an accent
     // fill. The states cannot go through the styles prop (it only supports
     // flat properties), so they live in this small stylesheet.
-    const winuiNavItemClass = 'winui-nav-item';
-    const winuiNavItemCss = `        .${winuiNavItemClass} [data-position='left'] {            color: var(--mantine-color-dimmed);        }        @media (hover: hover) {            .${winuiNavItemClass}:hover {                background-color: color-mix(in srgb, var(--mantine-color-text) 5%, transparent);            }        }        .${winuiNavItemClass}[data-active] {            background-color: color-mix(in srgb, var(--mantine-color-text) 7%, transparent);            color: var(--mantine-color-text);        }        .${winuiNavItemClass}[data-active] [data-position='left'] {            color: var(--mantine-color-text);        }    `;
     const renderStaticNavItem = (item: { key: StaticSectionKey; label: string; icon: React.ReactNode }) => (
         <NavLink
             key={item.key}
@@ -604,18 +623,8 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
             leftSection={item.icon}
             active={activeSection === item.key}
             onClick={() => selectSection(item.key)}
-            className={winuiNavItemClass}
-            styles={{
-                root: {
-                    // WinUI 3 navigation item: rounded. The inset comes from the
-                    // section padding (the items are width: 100%, so a margin
-                    // would overflow the pane and bring up a horizontal
-                    // scrollbar).
-                    borderRadius: 4,
-                    paddingBlock: 8,
-                    paddingInline: 8,
-                },
-            }}
+            className={WINUI_NAV_ITEM_CLASS}
+            styles={WINUI_NAV_ITEM_STYLES}
         />
     );
     return (
@@ -642,9 +651,9 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                             aria-label={sidebarOpened ? 'Hide sidebar' : 'Show sidebar'}
                         />
                         <Box style={{ minWidth: 0 }}>
-                            <Title order={3}>{section.title}</Title>
+                            <Text className="app-page-title">{headerSection.title}</Text>
                             <Text size="xs" c="dimmed" truncate>
-                                {section.subtitle}
+                                {headerSection.subtitle}
                             </Text>
                         </Box>
                     </Group>
@@ -709,21 +718,18 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                         : undefined
                 }
             >
-                <style>{winuiNavItemCss}</style>
+                <style>{WINUI_NAV_ITEM_CSS}</style>
+                <AppShell.Section px={20} pt="sm" pb={2}>
+                    <AppBrand product="Server Configurator" />
+                </AppShell.Section>
                 <AppShell.Section grow component={ScrollArea} px={12} py="sm">
-                    {gameDocumentPage && (
+                    {isGameDocument && (
                         <NavLink
-                            label={gameDocumentPage.name}
-                            leftSection={<IconDeviceGamepad2 size={18} stroke={1.6} />}
+                            label="Battle servers"
+                            leftSection={<IconNetwork size={18} stroke={1.6} />}
                             active
-                            className={winuiNavItemClass}
-                            styles={{
-                                root: {
-                                    borderRadius: 4,
-                                    paddingBlock: 8,
-                                    paddingInline: 8,
-                                },
-                            }}
+                            className={WINUI_NAV_ITEM_CLASS}
+                            styles={WINUI_NAV_ITEM_STYLES}
                         />
                     )}
                     {navItems.map(renderStaticNavItem)}
@@ -731,8 +737,14 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                 <AppShell.Section px={12} py="xs">
                     <Group gap={8} wrap="nowrap">
                         <Box w={8} h={8} bg="teal" style={{ borderRadius: 999, flexShrink: 0 }} />
-                        <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>
-                            {fileName || suggestedName || 'New configuration'}
+                        <Text
+                            size="xs"
+                            c="dimmed"
+                            truncate
+                            style={{ flex: 1 }}
+                            title={fileName || suggestedName}
+                        >
+                            {fileName.split(/[\\/]/).pop() || suggestedName || 'New configuration'}
                         </Text>
                         <Tooltip label="Open another configuration file" withArrow openDelay={400}>
                             <ActionIcon
@@ -771,28 +783,24 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                     end. */}
                 <Stack gap="md" maw={1080}>
                     {errorEntries.length > 0 && (
-                        <InfoBar severity="error">
-                            <Text size="sm" fw={600} mb={6}>
-                                {errorEntries.length} validation {errorEntries.length === 1 ? 'error' : 'errors'}
-                            </Text>
-                            <List size="sm" spacing={4}>
-                                {errorEntries.map(([field, message]) => (
-                                    <List.Item key={`${field}-${message}`}>
-                                        <UnstyledButton
-                                            onClick={() => selectSection(sectionForField(field))}
-                                            style={{ textAlign: 'left' }}
-                                        >
-                                            <Text size="sm">
-                                                <Text span fw={600}>
-                                                    {fieldLabel(field)}
-                                                </Text>
-                                                : {message}
-                                            </Text>
-                                        </UnstyledButton>
-                                    </List.Item>
-                                ))}
-                            </List>
-                        </InfoBar>
+                        <IssueSummary
+                            tone="error"
+                            issues={errorEntries.flatMap(([field, message]) =>
+                                message === undefined ? [] : [{ field, message }],
+                            )}
+                            labelFor={fieldLabel}
+                            onSelect={(field) => selectSection(sectionForField(field))}
+                        />
+                    )}
+                    {warningEntries.length > 0 && (
+                        <IssueSummary
+                            tone="warning"
+                            issues={warningEntries.flatMap(([field, message]) =>
+                                message === undefined ? [] : [{ field, message }],
+                            )}
+                            labelFor={fieldLabel}
+                            onSelect={(field) => selectSection(sectionForField(field))}
+                        />
                     )}
                     {/* SECTION 1: GENERAL */}
                     {activeSection === 'general' && (
@@ -1002,7 +1010,17 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                                 onCommit={requestValidation}
                                 disabled={!config.CustomFiles.Enabled}
                             >
-                                {(manual) => <FolderPickerInput {...manual} onSelect={requestValidation} />}
+                                {(manual) => (
+                                    <PathPickerInput
+                                        {...manual}
+                                        readOnly
+                                        picker={() => ConfigService.SelectCustomFilesFolder()}
+                                        onSelect={requestValidation}
+                                        ariaLabel="Custom files folder"
+                                        placeholder="No folder selected"
+                                        failureTitle="Folder not selected"
+                                    />
+                                )}
                             </AutoManualCard>
                             <SettingCard
                                 icon={<IconFile size={20} stroke={1.6} />}
@@ -1076,8 +1094,9 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                                 disabled={!config.Mods.Enabled}
                             >
                                 {(manual) => (
-                                    <FolderPickerInput
+                                    <PathPickerInput
                                         {...manual}
+                                        readOnly
                                         onSelect={requestValidation}
                                         picker={() => ConfigService.SelectModsDatabasePath()}
                                         ariaLabel="Mods database file"
@@ -1097,8 +1116,9 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                                 disabled={!config.Mods.Enabled}
                             >
                                 {(manual) => (
-                                    <FolderPickerInput
+                                    <PathPickerInput
                                         {...manual}
+                                        readOnly
                                         onSelect={requestValidation}
                                         picker={() => ConfigService.SelectModsUploadFolder()}
                                         ariaLabel="Mods upload folder"
@@ -1257,6 +1277,7 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                     )}
                 </Stack>
             </AppShell.Main>
+            <LoadingOverlay opened={busyLabel !== null} label={busyLabel ?? undefined} />
             <Modal
                 opened={confirmRequest !== null}
                 onClose={() => answerConfirmation(false)}

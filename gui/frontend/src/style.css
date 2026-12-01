@@ -198,6 +198,16 @@ textarea {
     --app-infobar-icon: var(--app-infobar-error-icon);
 }
 
+/* ===== Page header =====
+   Every window names the page it shows with the same type, so moving between
+   the launcher and either configurator does not change the header's weight. */
+.app-page-title {
+    font-size: 20px;
+    font-weight: 650;
+    line-height: 1.2;
+    color: var(--mantine-color-text);
+}
+
 /* ===== Navigation pane (WinUI 3 NavigationView) =====
    The selected item is a rounded fill with a short accent bar on its leading
    edge, which is what tells a Windows 11 navigation item apart from a web

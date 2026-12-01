@@ -10,7 +10,7 @@ import {
   IconPlayerPlay,
   IconTerminal2,
 } from '@tabler/icons-react'
-import { LogEntry } from '@ageserver/ui'
+import { AppBrand, LogEntry } from '@ageserver/ui'
 import { TerminalView } from './TerminalView'
 
 /**
@@ -38,6 +38,8 @@ export interface LaunchPage {
 interface LauncherShellProps {
   active: LauncherStepKey
   title: string
+  /** The sentence under the title, in the same place every window puts it. */
+  subtitle: string
   actions?: React.ReactNode
   /** The way into the configuration editor, next to the page's own actions. */
   configuration?: React.ReactNode
@@ -84,6 +86,7 @@ interface LauncherShellProps {
 export const LauncherShell: React.FC<LauncherShellProps> = ({
   active,
   title,
+  subtitle,
   actions,
   configuration,
   entries,
@@ -104,8 +107,6 @@ export const LauncherShell: React.FC<LauncherShellProps> = ({
   useEffect(() => {
     if (detailsOpen) setDetails(true)
   }, [detailsOpen])
-  const current = STEPS.find((step) => step.key === active) ?? STEPS[0]
-  const CurrentIcon = current.icon
   const withDetails = entries.length > 0 || running
 
   const pages = launchPages ?? []
@@ -115,14 +116,7 @@ export const LauncherShell: React.FC<LauncherShellProps> = ({
   return (
     <div className="launcher-shell">
       <aside className="launcher-rail">
-        <Stack gap={0} className="launcher-brand">
-          <Text size="sm" fw={700} lh={1.1}>
-            ageServer
-          </Text>
-          <Text size="xs" c="dimmed" lh={1.2}>
-            Launcher
-          </Text>
-        </Stack>
+        <AppBrand product="Launcher" className="launcher-brand" />
 
         <nav className="launcher-nav">
           {STEPS.map((step) => {
@@ -269,11 +263,11 @@ export const LauncherShell: React.FC<LauncherShellProps> = ({
 
       <main className="launcher-main">
         <header className="launcher-main-header">
-          <span className="launcher-main-icon" aria-hidden="true">
-            <CurrentIcon size={22} stroke={1.7} />
-          </span>
           <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
-            <Text className="launcher-main-title">{title}</Text>
+            <Text className="app-page-title launcher-main-title">{title}</Text>
+            <Text size="xs" c="dimmed" truncate>
+              {subtitle}
+            </Text>
           </Stack>
           {(actions || configuration) && (
             <Group gap="sm" wrap="nowrap" className="launcher-main-actions">

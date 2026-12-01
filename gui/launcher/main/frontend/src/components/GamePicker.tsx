@@ -1,5 +1,5 @@
 import React from 'react'
-import { Badge, Group, SimpleGrid, Stack, Text, UnstyledButton } from '@mantine/core'
+import { Group, SimpleGrid, Stack, Text, UnstyledButton } from '@mantine/core'
 import { IconChevronRight } from '@tabler/icons-react'
 import { InfoBar } from '@ageserver/ui'
 import { GameView } from '../../bindings/github.com/luskaner/ageServer/gui/launcher'
@@ -11,10 +11,9 @@ interface GamePickerProps {
 }
 
 /**
- * Step 1: one card per supported title. The card carries the title, the edition
- * it is and the identifier the configuration uses; the configuration files stay
- * off the card, because they say nothing about the game and a person choosing a
- * game is not choosing a file.
+ * Step 1: one card per supported title. The card carries the title and the
+ * edition it is; the identifier the configuration uses and its files stay off
+ * the card, because a person choosing a game is not choosing a file.
  */
 export const GamePicker: React.FC<GamePickerProps> = ({ games, onSelect }) => {
   const noneConfigured = games.every((game) => !game.mainConfigPath)
@@ -41,21 +40,9 @@ export const GamePicker: React.FC<GamePickerProps> = ({ games, onSelect }) => {
                   <span className="launcher-game-mark">{presentation.mark}</span>
                 </span>
                 <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
-                  <Group gap="xs" wrap="nowrap">
-                    <Text size="sm" fw={600} truncate>
-                      {presentation.title}
-                    </Text>
-                    {/* The identifier as the configuration writes it: badges
-                        upper-case their label by default, which would turn
-                        age2 into AGE2. */}
-                    <Badge
-                      size="xs"
-                      variant="light"
-                      style={{ flexShrink: 0, textTransform: 'none', fontFamily: 'monospace' }}
-                    >
-                      {game.id}
-                    </Badge>
-                  </Group>
+                  <Text size="sm" fw={600} truncate>
+                    {presentation.title}
+                  </Text>
                   <Text size="xs" c="dimmed" truncate>
                     {presentation.edition}
                   </Text>

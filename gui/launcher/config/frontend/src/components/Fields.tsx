@@ -3,23 +3,43 @@ import {
   ActionIcon,
   Box,
   Button,
-  Card,
   Group,
   NumberInput,
-  SegmentedControl,
-  Select,
   Stack,
   Text,
   TextInput,
 } from "@mantine/core";
 import {
+  IconApi,
+  IconArrowBackUp,
   IconArrowDown,
   IconArrowUp,
-  IconFolderOpen,
+  IconBroadcast,
+  IconClock,
+  IconDatabase,
+  IconDeviceGamepad2,
+  IconFolder,
+  IconLogs,
+  IconId,
+  IconNetwork,
+  IconPlayerPlay,
+  IconPlayerStop,
   IconPlus,
+  IconSettings,
+  IconShield,
+  IconShieldCheck,
+  IconSpeakerphone,
+  IconTerminal2,
   IconTrash,
+  IconWorld,
 } from "@tabler/icons-react";
-import { WinUICheckbox } from "@ageserver/ui";
+import {
+  AutoManualCard,
+  ChoiceSelect,
+  PathPickerInput,
+  SettingCard,
+  WinUICheckbox,
+} from "@ageserver/ui";
 import type { ValidationError } from "../types";
 
 export interface FieldProps {
@@ -38,6 +58,45 @@ export interface FieldProps {
 /** The field a launcher error asked the editor to show, or null. */
 export const HighlightedFieldContext = React.createContext<string | null>(null)
 
+// The icon column is part of the row, not decoration: it is what makes every
+// launcher setting read like the server configurator's and keeps the messages
+// under a row aligned with its title.
+const FIELD_ICONS: Record<string, React.ReactNode> = {
+  "Config.CanAddHost": <IconNetwork size={20} stroke={1.6} />,
+  "Config.Log": <IconLogs size={20} stroke={1.6} />,
+  "Config.CanUseInternet": <IconWorld size={20} stroke={1.6} />,
+  "Config.Certificate.CanTrustInPc": <IconShieldCheck size={20} stroke={1.6} />,
+  "Config.Certificate.CanTrustInGame": <IconShield size={20} stroke={1.6} />,
+  "Config.CanBroadcastBattleServer": <IconBroadcast size={20} stroke={1.6} />,
+  "Server.Start": <IconPlayerPlay size={20} stroke={1.6} />,
+  "Server.Stop": <IconPlayerStop size={20} stroke={1.6} />,
+  "Server.Host": <IconNetwork size={20} stroke={1.6} />,
+  "Server.Games": <IconDeviceGamepad2 size={20} stroke={1.6} />,
+  "Server.SingleAutoSelect": <IconSettings size={20} stroke={1.6} />,
+  "Server.StartWithoutConfirmation": <IconPlayerPlay size={20} stroke={1.6} />,
+  "Server.AnnouncePorts": <IconSpeakerphone size={20} stroke={1.6} />,
+  "Server.AnnounceMulticastGroups": <IconBroadcast size={20} stroke={1.6} />,
+  "Server.Executable": <IconTerminal2 size={20} stroke={1.6} />,
+  "Server.ExecutableArgs": <IconTerminal2 size={20} stroke={1.6} />,
+  "Server.Api.Host": <IconApi size={20} stroke={1.6} />,
+  "Server.BattleServerManager.Run": <IconClock size={20} stroke={1.6} />,
+  "Server.BattleServerManager.Executable": <IconTerminal2 size={20} stroke={1.6} />,
+  "Server.BattleServerManager.ExecutableArgs": <IconTerminal2 size={20} stroke={1.6} />,
+  "Config.SetupCommand": <IconTerminal2 size={20} stroke={1.6} />,
+  "Config.RevertCommand": <IconArrowBackUp size={20} stroke={1.6} />,
+  "Client.Executable": <IconTerminal2 size={20} stroke={1.6} />,
+  "Client.ExecutableArgs": <IconTerminal2 size={20} stroke={1.6} />,
+  "Client.Path": <IconFolder size={20} stroke={1.6} />,
+  "Client.Isolation.Metadata": <IconDatabase size={20} stroke={1.6} />,
+  "Client.Isolation.Profiles": <IconId size={20} stroke={1.6} />,
+  "Client.Isolation.Path": <IconFolder size={20} stroke={1.6} />,
+}
+
+/** The icon of a setting, by the key the editor and Go share. */
+export function fieldIcon(field?: string): React.ReactNode {
+  return (field && FIELD_ICONS[field]) || <IconSettings size={20} stroke={1.6} />
+}
+
 /** One setting row: title, control and the messages for the field. */
 export const Field: React.FC<FieldProps> = ({
   label,
@@ -50,73 +109,18 @@ export const Field: React.FC<FieldProps> = ({
   children,
 }) => {
   const highlightedField = React.useContext(HighlightedFieldContext)
-  const highlighted = field !== undefined && highlightedField === field
-  const ref = React.useRef<HTMLDivElement>(null)
-
-  // The section is painted before this effect runs, so the row can scroll itself
-  // into view once the launcher has selected the section that holds it.
-  React.useEffect(() => {
-    if (!highlighted) return
-    const frame = window.requestAnimationFrame(() =>
-      ref.current?.scrollIntoView({ block: "center", behavior: "smooth" }),
-    )
-    return () => window.cancelAnimationFrame(frame)
-  }, [highlighted])
-
   return (
-    <Card
-      ref={ref}
-      withBorder
-      radius="md"
-      p="md"
-      data-config-field={field}
-      className={
-        highlighted
-          ? "app-card config-field-card config-field-card--highlight"
-          : "app-card config-field-card"
-      }
-      style={{ borderColor: error ? "var(--mantine-color-error)" : "var(--app-card-border)" }}
-    >
-      <Group
-        className="config-field-row"
-        justify="space-between"
-        align={stack ? "stretch" : "center"}
-        wrap={stack ? "wrap" : "nowrap"}
-        gap="md"
-      >
-        <Box className="config-field-label" style={{ flex: 1, minWidth: 220 }}>
-          <Text size="sm" fw={600}>
-            {label}
-          </Text>
-          {description && (
-            <Text size="xs" c="dimmed" mt={2}>
-              {description}
-            </Text>
-          )}
-        </Box>
-        <Box
-          className="config-field-control"
-          style={
-            stack
-              ? { width: "100%" }
-              : { flexShrink: 0, minWidth: 220, display: "flex", justifyContent: "flex-end" }
-          }
-        >
-          {control}
-        </Box>
-      </Group>
-      {children}
-      {error && (
-        <Text size="xs" c="red" mt={6}>
-          {error}
-        </Text>
-      )}
-      {warning && (
-        <Text size="xs" mt={6} style={{ color: "var(--mantine-color-warning)" }}>
-          {warning}
-        </Text>
-      )}
-    </Card>
+    <SettingCard
+      icon={fieldIcon(field)}
+      title={label}
+      description={description}
+      field={field}
+      highlighted={field !== undefined && highlightedField === field}
+      error={error}
+      warning={warning}
+      control={stack ? undefined : control}
+      children={stack ? control : children}
+    />
   )
 }
 
@@ -161,14 +165,12 @@ export const CheckboxField: React.FC<{
     error={error}
     warning={warning}
     control={
-      <Box w="100%" style={{ display: "flex", justifyContent: "flex-end" }}>
-        <WinUICheckbox
-          checked={checked}
-          onChange={onChange}
-          label={checked ? "Enabled" : "Disabled"}
-          ariaLabel={label}
-        />
-      </Box>
+      <WinUICheckbox
+        checked={checked}
+        onChange={onChange}
+        label={checked ? "Enabled" : "Disabled"}
+        ariaLabel={label}
+      />
     }
   />
 );
@@ -192,17 +194,11 @@ export const SelectField: React.FC<{
     error={error}
     warning={warning}
     control={
-      <Select
-        // Keep a value copied from another platform visible instead of
-        // silently showing an empty select: the Go error names what is wrong.
-        data={(value && !options.includes(value) ? [...options, value] : options).map((option) => ({
-          value: option,
-          label: option,
-        }))}
+      <ChoiceSelect
         value={value}
-        onChange={(next) => onChange(next ?? "")}
-        allowDeselect={false}
-        w={220}
+        options={options}
+        onChange={onChange}
+        ariaLabel={label}
       />
     }
   />
@@ -237,51 +233,61 @@ export const TextField: React.FC<{
   />
 );
 
+/**
+ * A path whose automatic value is `auto`: the switch turns Custom on and the
+ * collapsible under the row holds the value and its native picker. The path is
+ * kept editable because it may contain environment variables.
+ */
 export const PathField: React.FC<{
   label: string;
   description?: string;
   source?: string;
   field?: string;
   value: string;
-  onBrowse: () => void;
+  onBrowse: () => Promise<string>;
   onChange: (value: string) => void;
+  placeholder?: string;
   error?: string;
   warning?: string;
-}> = ({ label, description, source, field, value, onBrowse, onChange, error, warning }) => (
-  <Field
-    label={label}
-    description={description}
-    source={source}
-    field={field}
-    error={error}
-    warning={warning}
-    control={
-      <Group gap={6} wrap="nowrap" className="config-path-row">
-        <SegmentedControl
-          data={[
-            { label: "Automatic", value: "auto" },
-            { label: "Custom", value: "custom" },
-          ]}
-          value={value === "auto" ? "auto" : "custom"}
-          onChange={(next) => onChange(next === "auto" ? "auto" : "")}
+}> = ({
+  label,
+  description,
+  source,
+  field,
+  value,
+  onBrowse,
+  onChange,
+  placeholder,
+  error,
+  warning,
+}) => {
+  const highlightedField = React.useContext(HighlightedFieldContext);
+  return (
+    <AutoManualCard
+      icon={fieldIcon(field)}
+      title={label}
+      description={description}
+      field={field}
+      highlighted={field !== undefined && highlightedField === field}
+      error={error}
+      warning={warning}
+      value={value}
+      onChange={onChange}
+      switchOn="custom"
+      labels={["Custom", "Automatic"]}
+    >
+      {(manual) => (
+        <PathPickerInput
+          {...manual}
+          picker={onBrowse}
+          ariaLabel={`Browse ${label}`}
+          placeholder={placeholder ?? "path"}
+          failureTitle={`${label} not selected`}
         />
-        {value !== "auto" && (
-          <>
-            <TextInput
-              value={value}
-              onChange={(event) => onChange(event.currentTarget.value)}
-              w={230}
-              placeholder="path"
-            />
-            <ActionIcon variant="light" size="lg" onClick={onBrowse} aria-label={`Browse ${label}`}>
-              <IconFolderOpen size={16} />
-            </ActionIcon>
-          </>
-        )}
-      </Group>
-    }
-  />
-);
+      )}
+    </AutoManualCard>
+  );
+};
 
 export const ArgumentsField: React.FC<{
   label: string;
@@ -374,7 +380,8 @@ export const PortsField: React.FC<{
         ))}
         <Button
           size="compact-sm"
-          variant="light"
+          variant="default"
+          w="fit-content"
           leftSection={<IconPlus size={14} />}
           onClick={() => onChange([...value, 31978])}
         >
@@ -431,7 +438,7 @@ const StringRows: React.FC<{
     ))}
     <Button
       size="compact-sm"
-      variant="light"
+      variant="default"
       leftSection={<IconPlus size={14} />}
       onClick={() => onChange([...value, ""])}
       w="fit-content"

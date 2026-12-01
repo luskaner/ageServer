@@ -12,7 +12,10 @@
   the game explicitly instead of requiring the conventional name. The same
   applies to save-as: a renamed game document stays a game document.
 - A new document starts from `resources/config.toml` or
-  `resources/config.game.toml`, so its comments survive the first save.
+  `resources/config.game.toml` when they are there, so its comments survive the
+  first save. A template is not required: `launcher.TemplateDocument` writes the
+  document from the built-in defaults when no template file is found, so
+  creating a configuration never depends on an installation detail.
 - Saving compares the submitted form with the initial one and writes only changed
   keys through `launcher.SaveDocument` (`common/tomledit` underneath). Unknown
   keys, comments, ordering and untouched values stay byte-for-byte. A second save
@@ -28,9 +31,39 @@
 - A game document uses the same one-section-at-a-time rail as the global one:
   Commands, Game client, Certificates and Isolation. The cards stay mounted and
   use `hidden`, so moving between sections never discards edits.
+- The global rail is General, Server, Announcement, Server programs and Battle
+  server manager. **Announcement** is the hybrid page: its **Send** group holds
+  `Config.CanBroadcastBattleServer`, and its **Listen** group holds
+  `Server.AnnouncePorts` and `Server.AnnounceMulticastGroups`.
+- A setting whose values are `auto`, `true`, `false` or `required` shows them as
+  Automatic, Yes, No and As required through the shared `ChoiceSelect`; the
+  document keeps the stored value untouched.
+- A path or executable uses the shared `AutoManualCard` with
+  `switchOn="custom"`: the switch on means Custom, and the value plus its native
+  picker sit in the collapsible the row opens. The row title never holds the
+  Automatic/Custom control. Settings use the shared `SettingCard` with a
+  monochrome icon per key (`FIELD_ICONS`), so the row, its icon column and its
+  inline error/warning read as in the server configurator.
+- The header menu is the server configurator's: only **Save as…**, and only for
+  a document that already exists. Reload, Open folder and New global
+  configuration are not offered.
+- The game name is already the window title, so the sidebar lists only the
+  game's sections; the page header names the section, so page content never
+  repeats its title. The header is the shared one: `AppBrand` over the rail,
+  `.app-page-title` (20 px, 650) and a dimmed one-line subtitle. The footer names
+  the document by its base name, with the full path in the tooltip.
+- Reading or writing a document runs under the shared `LoadingOverlay`, which
+  blocks the window while Go works. The document already carries Go's
+  validation, so the first live validation pass after a load or save is skipped.
 - Validation is Go-only: the window calls `ValidateMain`/`ValidateGame` for live
   feedback and the save methods validate again. Warnings do not block; a TOML
-  syntax error prevents opening the editor.
+  syntax error prevents opening the editor. The summary above the page is the
+  shared `IssueSummary`: it lists every issue with its setting title and message,
+  and selecting one opens the section and highlights the row; a warning count is
+  never shown alone.
+- A dropped `config.<game>.toml` is matched against the catalog Go loaded. The
+  drop listener reads that catalog through a ref, so a file dropped before
+  `Games()` resolves still opens as its game instead of asking for it.
 - `ValidateGame` receives the sibling `config.toml` path so `Server.Games` and
   other cross-document rules are checked against the real main document.
 - The announce-port range is enforced by `ValidateAnnouncePorts`, called from

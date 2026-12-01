@@ -90,6 +90,10 @@ export function OpenGameTemplate(gameID: string): $CancellablePromise<$models.Co
 
 /**
  * OpenTemplate loads the official server template as a new, unsaved document.
+ * The template ships with the server so a new document keeps its comments; an
+ * installation that does not carry it still gets a complete document generated
+ * from the server defaults, because creating a configuration cannot depend on a
+ * file the editor only uses as a starting point.
  */
 export function OpenTemplate(): $CancellablePromise<$models.ConfigFile | null> {
     return $Call.ByID(3590655485);

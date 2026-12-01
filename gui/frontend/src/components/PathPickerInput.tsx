@@ -2,36 +2,43 @@ import React, { useEffect, useRef } from 'react';
 import { Button, Group, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconFolderOpen } from '@tabler/icons-react';
-import { ConfigService } from '../../bindings/changeme';
-import { ManualValueProps } from './AutoManualCard';
 
-export interface FolderPickerInputProps extends ManualValueProps {
+export interface PathPickerInputProps {
+    value: string;
+    onChange: (value: string) => void;
+    /** Native picker to open; an empty answer keeps the current path. */
+    picker: () => Promise<string>;
+    disabled?: boolean;
     /** Called once a path was picked, so the new value can be validated. */
     onSelect?: () => void;
-    /** Native picker to open; the custom files folder by default. */
-    picker?: () => Promise<string>;
     /** Accessible name of the path field. */
     ariaLabel?: string;
     /** Text shown while no path was picked. */
     placeholder?: string;
     /** Title of the notification shown when the picker fails. */
     failureTitle?: string;
+    /** Keeps the path read-only, so it can only be chosen in the native dialog. */
+    readOnly?: boolean;
+    /** Text of the browse button. */
+    browseLabel?: string;
 }
 
 /**
- * Path shown read-only next to the button that opens a platform picker: the
- * path is chosen in the native dialog, never typed by hand. With the default
- * picker it selects the custom files folder; the mods page passes its own.
+ * Path shown next to the button that opens a platform picker. The custom files
+ * folder and the mods paths are only chosen there; a custom launcher or server
+ * path stays editable, because it may contain environment variables.
  */
-export const FolderPickerInput: React.FC<FolderPickerInputProps> = ({
+export const PathPickerInput: React.FC<PathPickerInputProps> = ({
     value,
     onChange,
+    picker,
     disabled = false,
     onSelect,
-    picker = () => ConfigService.SelectCustomFilesFolder(),
-    ariaLabel = 'Custom files folder',
-    placeholder = 'No folder selected',
-    failureTitle = 'Folder not selected',
+    ariaLabel = 'Path',
+    placeholder = 'No path selected',
+    failureTitle = 'Path not selected',
+    readOnly = false,
+    browseLabel = 'Browse…',
 }) => {
     // The native picker is modal, so the button has no busy state to show: it
     // looks the same while the dialog is open. The flag only keeps a second
@@ -52,16 +59,16 @@ export const FolderPickerInput: React.FC<FolderPickerInputProps> = ({
         return () => window.removeEventListener('focus', releasePicker);
     }, []);
 
-    const pickFolder = async () => {
+    const pick = async () => {
         if (picking.current) return;
         picking.current = true;
         const generation = ++pickGeneration.current;
         try {
             // Closing the picker answers with an empty path, which keeps the
-            // folder that is already set.
-            const folder = await picker();
-            if (!folder) return;
-            onChange(folder);
+            // path that is already set.
+            const picked = await picker();
+            if (!picked) return;
+            onChange(picked);
             onSelect?.();
         } catch (error) {
             notifications.show({
@@ -79,7 +86,8 @@ export const FolderPickerInput: React.FC<FolderPickerInputProps> = ({
         <Group gap={0} wrap="nowrap" align="center" w="100%">
             <TextInput
                 value={value}
-                readOnly
+                readOnly={readOnly}
+                onChange={(event) => onChange(event.currentTarget.value)}
                 disabled={disabled}
                 placeholder={placeholder}
                 aria-label={ariaLabel}
@@ -87,7 +95,7 @@ export const FolderPickerInput: React.FC<FolderPickerInputProps> = ({
                 style={{ flex: 1, minWidth: 0 }}
                 styles={{
                     input: {
-                        cursor: 'default',
+                        cursor: readOnly ? 'default' : undefined,
                         borderTopRightRadius: 0,
                         borderBottomRightRadius: 0,
                     },
@@ -96,7 +104,7 @@ export const FolderPickerInput: React.FC<FolderPickerInputProps> = ({
             <Button
                 variant="default"
                 leftSection={<IconFolderOpen size={16} stroke={1.6} />}
-                onClick={pickFolder}
+                onClick={pick}
                 disabled={disabled}
                 styles={{
                     root: {
@@ -107,7 +115,7 @@ export const FolderPickerInput: React.FC<FolderPickerInputProps> = ({
                     },
                 }}
             >
-                Browse…
+                {browseLabel}
             </Button>
         </Group>
     );

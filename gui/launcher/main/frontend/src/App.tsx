@@ -722,6 +722,7 @@ export default function App() {
       <LauncherShell
         active="game"
         title="Choose a game"
+        subtitle="Pick the Age of Empires game this session will use."
         entries={log}
         version={version}
         configuration={<ConfigurationMenu games={games} />}
@@ -746,6 +747,7 @@ export default function App() {
       <LauncherShell
         active="session"
         title={presentation ? presentation.title : plan.game.name}
+        subtitle="Review what this launch will do before it starts."
         entries={log}
         version={version}
         configuration={<ConfigurationMenu games={games} game={plan.game} />}
@@ -781,6 +783,7 @@ export default function App() {
         <LauncherShell
         active="launch"
         title={currentPage ? currentPage.label : 'Launching'}
+        subtitle="Follow the launch, or read any step back once it has ended."
         entries={log}
         version={version}
         configuration={<ConfigurationMenu games={games} game={plan?.game ?? game} />}

@@ -74,7 +74,7 @@ export const PlatformUserIdExceptionsCard: React.FC<PlatformUserIdExceptionsCard
                             </Stack>
                         ))}
                         <Button
-                            variant="subtle"
+                            variant="default"
                             size="compact-sm"
                             w="fit-content"
                             leftSection={<IconPlus size={15} stroke={1.8} />}

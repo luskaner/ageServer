@@ -10,6 +10,7 @@ const KIT_PACKAGES = [
   "react",
   "react-dom",
   "@mantine/core",
+  "@mantine/hooks",
   "@mantine/notifications",
   "@tabler/icons-react",
   "@wailsio/runtime",

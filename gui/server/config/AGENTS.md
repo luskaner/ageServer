@@ -29,6 +29,9 @@ never holds two files at once:
   only the `Games.*` issues;
 - a new document comes from `OpenTemplate` (main) or `OpenGameTemplate`/
   `OpenGameDocument` (game, `New` with the proposed `SuggestedName`).
+  `OpenTemplate` uses the shipped template when it exists and otherwise
+  generates the document from `serverDefaults()`, so creating a configuration
+  never depends on `resources/config/config.toml` being installed.
   `CreateConfigFile`/`SaveConfigurationAs` write the main document, while
   `SaveGameConfiguration`/`SaveGameConfigurationAs` write a game document with
   its game passed explicitly. A renamed game document therefore keeps its game
@@ -144,10 +147,11 @@ says once that the certificate class only changes what the address presents.
 
 ### Game page
 
-A `config.<game>.toml` document is a single page: its only sidebar row is the
-game itself, and the global pages belong to `config.toml`. The page title is
-the game name and the page holds a
-**Battle servers** section with two cards:
+A `config.<game>.toml` document is a single page: its only sidebar row is
+**Battle servers**, and the global pages belong to `config.toml`. The header
+names the page (**Battle servers**), never the game; the game stays in the window
+title and in the file name below the rail (base name, full path in the tooltip).
+The page holds two cards:
 
 - **Standalone**: the battle servers this document announces. The right side
   lists their regions separated by commas (the region is unique within the
@@ -162,9 +166,9 @@ the game name and the page holds a
   a battle server of its own, because the embedded one only starts when it does
   not. `0` means "the server decides" for every port.
 
-The section says, once, that the server also uses the battle servers the
-battle-server-manager finds on the PC: neither card above describes the whole
-picture, and a user must not read "None" as "no battle server at all".
+The server also uses the battle servers the battle-server-manager finds on the
+PC: neither card describes the whole picture, and a user must not read "None"
+as "no battle server at all".
 
 A game that is not in `Games.Enabled` is read-only: its two cards are passed
 `disabled`, so they keep their summary but cannot be opened, and the page says
@@ -223,7 +227,10 @@ working directory, where `resources` lives.
 
 Validation lives in Go (`validateConfiguration`) and the frontend only renders
 it through `ConfigService.ValidateConfiguration`. Errors block saving; warnings
-do not. It mirrors what the server would do at startup:
+do not. The summary above the page is the shared `IssueSummary`: it lists both kinds with
+the setting label, the message and a shortcut to the section, so a count is never
+shown alone. It
+mirrors what the server would do at startup:
 
 - authentication values and the `GeneratePlatformUserId`/Internet combinations;
 - supported games;
@@ -268,6 +275,9 @@ do not. It mirrors what the server would do at startup:
 The interface follows Fluent 2 as Windows 11 draws it (WinUI 3), and the same
 element always looks the same way:
 
+- Every window carries `AppBrand` over the rail and draws its page name with
+  `.app-page-title` (20 px, 650) plus a dimmed one-line subtitle, so the launcher
+  and both configurators share their header type.
 - `SettingCard` is the only row component: layer fill, hairline stroke, a 20 px
   monochrome icon (never a tinted tile), a semibold 14 px title, a 12 px dimmed
   description, the current value in the normal text colour and the control at
@@ -303,6 +313,19 @@ from `main.tsx` before the Mantine styles, so Vite hot-reloads them; the old
 `common/game` (through `ConfigService.Games()`) before the first render: the
 labels of `fieldLabel`/`humanMessage` are synchronous and would otherwise print
 `age2` instead of the game name.
+
+The kit in `gui/frontend` owns the components both windows share:
+`AutoManualCard` (automatic/manual and automatic/custom rows with their
+collapsible), `PathPickerInput` (path field plus native picker), `ChoiceSelect`
+(Automatic / Yes / No / As required wording for stored values), `LoadingOverlay`
+(the blocking busy surface used while a document is read or written) and
+`WinUINav` (the navigation item class and its stylesheet). The server configurator
+keeps only the components specific to its own configuration model.
+
+A document arrives already validated by Go, so `Screen2_ConfigEditor` skips the
+first blur pass and the first live pass; only edits ask Go again. Loading a
+document in `App.tsx` and saving it in the editor run under `LoadingOverlay`,
+because reading and rewriting the whole document can take a noticeable moment.
 
 ## Development
 

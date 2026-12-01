@@ -1,6 +1,6 @@
 import React from 'react';
-import { Box, Card, Collapse, Group, Input, Text, UnstyledButton } from '@mantine/core';
-import { IconAlertTriangle, IconChevronDown } from '@tabler/icons-react';
+import { Box, Card, Collapse, Group, Text, UnstyledButton } from '@mantine/core';
+import { IconAlertCircle, IconAlertTriangle, IconChevronDown } from '@tabler/icons-react';
 
 export interface SettingCardProps {
     /** Icon shown at the start of the row, in the same weight as any other. */
@@ -33,6 +33,10 @@ export interface SettingCardProps {
      * is never nested in another card.
      */
     variant?: 'card' | 'inline';
+    /** The configuration key this row edits, when an error or a launch can point at it. */
+    field?: string;
+    /** Paints the row as the one a launcher failure asked this window to show. */
+    highlighted?: boolean;
 }
 
 /**
@@ -66,12 +70,35 @@ export const SettingCard: React.FC<SettingCardProps> = ({
     warning,
     disabled = false,
     variant = 'card',
+    field,
+    highlighted = false,
 }) => {
+    const cardRef = React.useRef<HTMLDivElement>(null);
+
+    // The section is painted before this effect runs, so the row can scroll
+    // itself into view once the launcher has selected the section that holds it.
+    React.useEffect(() => {
+        if (!highlighted) return;
+        const frame = window.requestAnimationFrame(() =>
+            cardRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }),
+        );
+        return () => window.cancelAnimationFrame(frame);
+    }, [highlighted]);
     // A disabled setting has nothing to reveal: its row no longer toggles the
     // details and the chevron is gone, so the collapsible cannot be opened.
     const expandable = Boolean(onToggle) && !disabled;
     const open = expandable && expanded;
     const inline = variant === 'inline';
+    // The messages and the revealed content line up with the title: inside a
+    // card the row adds its own horizontal padding, while an inline row does
+    // not, so the same icon column needs a different left offset.
+    const contentIndent = inline
+        ? icon
+            ? `calc(${ICON_COLUMN}px + var(--mantine-spacing-md))`
+            : 0
+        : icon
+          ? INDENT
+          : 'var(--mantine-spacing-md)';
     const row = (
         <Group wrap="nowrap" justify="space-between" gap="md" px={inline ? 0 : 'md'} py="sm">
             <Group wrap="nowrap" gap="md" style={{ flex: 1, minWidth: 0 }}>
@@ -137,9 +164,16 @@ export const SettingCard: React.FC<SettingCardProps> = ({
                 row
             )}
             {error && (
-                <Input.Error pb="sm" my={0} pr={inline ? 0 : 'md'} pl={icon ? INDENT : 0}>
-                    {error}
-                </Input.Error>
+                <Group gap={6} wrap="nowrap" align="flex-start" pb="sm" pr={inline ? 0 : 'md'} pl={contentIndent}>
+                    <IconAlertCircle
+                        size={14}
+                        stroke={1.8}
+                        style={{ color: 'var(--mantine-color-error)', flexShrink: 0, marginTop: 2 }}
+                    />
+                    <Text size="xs" c="red">
+                        {error}
+                    </Text>
+                </Group>
             )}
             {warning && (
                 <Group
@@ -148,7 +182,7 @@ export const SettingCard: React.FC<SettingCardProps> = ({
                     align="flex-start"
                     pb="sm"
                     pr={inline ? 0 : 'md'}
-                    pl={icon ? INDENT : 0}
+                    pl={contentIndent}
                 >
                     <IconAlertTriangle
                         size={14}
@@ -161,13 +195,13 @@ export const SettingCard: React.FC<SettingCardProps> = ({
                 </Group>
             )}
             {children && (
-                <Box px={inline ? 0 : 'md'} pb="sm">
+                <Box pr={inline ? 0 : 'md'} pl={contentIndent} pb="sm">
                     {children}
                 </Box>
             )}
             {details && (
                 <Collapse expanded={open}>
-                    <Box pt="sm" pb="md" pr={inline ? 0 : 'md'} pl={icon ? INDENT : 0}>
+                    <Box pt="sm" pb="md" pr={inline ? 0 : 'md'} pl={contentIndent}>
                         {details}
                     </Box>
                 </Collapse>
@@ -179,10 +213,18 @@ export const SettingCard: React.FC<SettingCardProps> = ({
 
     return (
         <Card
+            ref={cardRef}
             withBorder
             radius="md"
             p={0}
-            className={disabled ? 'app-card app-card--disabled' : 'app-card'}
+            data-config-field={field}
+            className={[
+                'app-card',
+                disabled ? 'app-card--disabled' : '',
+                highlighted ? 'config-field-card--highlight' : '',
+            ]
+                .filter(Boolean)
+                .join(' ')}
             style={{
                 borderColor: error || invalid ? 'var(--mantine-color-error)' : 'var(--app-card-border)',
             }}

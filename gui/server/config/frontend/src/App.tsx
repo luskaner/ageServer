@@ -12,6 +12,7 @@ import {
 import { GameDocumentDialog } from './components/GameDocumentDialog';
 import { Screen1_FileLoad } from './components/Screen1_FileLoad';
 import { Screen2_ConfigEditor } from './components/Screen2_ConfigEditor';
+import { LoadingOverlay } from '@ageserver/ui';
 
 // A file name identifies a document only while it is config.toml or a
 // conventional config.<game>.toml. Anything else is loaded after the user
@@ -109,6 +110,9 @@ export function App() {
     const [loadedFile, setLoadedFile] = useState<ConfigFile | null>(null);
     const [pendingGamePath, setPendingGamePath] = useState<string | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
+    // A document is read, parsed and validated in Go before the editor mounts:
+    // the overlay keeps the window honest while that happens.
+    const [busyLabel, setBusyLabel] = useState<string | null>(null);
     // The editor keeps its form state from the moment it mounts, so loading a
     // different document while it is open has to remount it: the key changes on
     // every load, including dropping the same file again after editing it.
@@ -138,15 +142,27 @@ export function App() {
 
     const showLoadedFile = (file: ConfigFile | null) => {
         if (!file) return;
+        // The document was chosen, so a question about the previous path is
+        // over: leaving it open would cover the document that just loaded.
+        setPendingGamePath(null);
         setLoadedFile(file);
         setLoadKey((key) => key + 1);
     };
 
+    const loadDocument = async (label: string, request: () => Promise<ConfigFile | null>) => {
+        setBusyLabel(label);
+        try {
+            showLoadedFile(await request());
+        } catch (error) {
+            setErrorMsg(errorMessage(error));
+        } finally {
+            setBusyLabel(null);
+        }
+    };
+
     const openConfigFile = () => {
         setErrorMsg(null);
-        ConfigService.OpenConfigFile()
-            .then(showLoadedFile)
-            .catch((error: unknown) => setErrorMsg(errorMessage(error)));
+        void loadDocument('Opening configuration…', () => ConfigService.OpenConfigFile());
     };
 
     const openConfigPath = (path: string) => {
@@ -155,9 +171,7 @@ export function App() {
             setPendingGamePath(path);
             return;
         }
-        ConfigService.OpenConfigFileAtPath(path)
-            .then(showLoadedFile)
-            .catch((error: unknown) => setErrorMsg(errorMessage(error)));
+        void loadDocument('Opening configuration…', () => ConfigService.OpenConfigFileAtPath(path));
     };
 
     const selectConfigFile = () => {
@@ -174,25 +188,19 @@ export function App() {
         const path = pendingGamePath;
         setPendingGamePath(null);
         setErrorMsg(null);
-        ConfigService.OpenConfigFileAsGame(path, gameId)
-            .then(showLoadedFile)
-            .catch((error: unknown) => setErrorMsg(errorMessage(error)));
+        void loadDocument('Opening configuration…', () => ConfigService.OpenConfigFileAsGame(path, gameId));
     };
 
     const createConfigFile = () => {
         setErrorMsg(null);
-        ConfigService.OpenTemplate()
-            .then(showLoadedFile)
-            .catch((error: unknown) => setErrorMsg(errorMessage(error)));
+        void loadDocument('Creating configuration…', () => ConfigService.OpenTemplate());
     };
 
     // A per-game document is a document of its own: creating one loads only
     // that file, and the editor never holds it together with config.toml.
     const createGameConfigFile = (gameId: string) => {
         setErrorMsg(null);
-        ConfigService.OpenGameTemplate(gameId)
-            .then(showLoadedFile)
-            .catch((error: unknown) => setErrorMsg(errorMessage(error)));
+        void loadDocument('Creating configuration…', () => ConfigService.OpenGameTemplate(gameId));
     };
 
     // Try the default configuration on startup. When there is none the load
@@ -246,6 +254,7 @@ export function App() {
                 onSelect={openAsGame}
                 onClose={() => setPendingGamePath(null)}
             />
+            <LoadingOverlay opened={busyLabel !== null} label={busyLabel ?? undefined} />
         </>
     );
 }

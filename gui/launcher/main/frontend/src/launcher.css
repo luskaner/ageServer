@@ -31,7 +31,7 @@
 
 .launcher-shell {
     display: grid;
-    grid-template-columns: 248px minmax(0, 1fr);
+    grid-template-columns: 240px minmax(0, 1fr);
     height: 100vh;
     overflow: hidden;
 }
@@ -40,7 +40,7 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    padding: 22px 16px 18px;
+    padding: 22px 12px 18px;
     border-right: 1px solid var(--launcher-rail-border);
     background: var(--launcher-rail-bg);
 }
@@ -61,12 +61,14 @@
 }
 
 .launcher-nav-item {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 12px;
     width: 100%;
-    padding: 7px 8px;
-    border-radius: 8px;
+    min-height: 40px;
+    padding: 8px;
+    border-radius: 4px;
     color: var(--mantine-color-dimmed);
     text-align: left;
     /* The base is the step the window is on, or one it cannot reach: neither is
@@ -81,7 +83,7 @@
 }
 
 .launcher-nav-item--link:hover {
-    background: var(--launcher-surface-hover);
+    background: color-mix(in srgb, var(--mantine-color-text) 5%, transparent);
     color: var(--mantine-color-text);
 }
 
@@ -92,32 +94,41 @@
 }
 
 .launcher-nav-item--active {
-    background: var(--mantine-primary-color-light);
+    background: color-mix(in srgb, var(--mantine-color-text) 7%, transparent);
     color: var(--mantine-color-text);
+}
+
+/* The same short accent bar as every WinUI navigation item in the
+   configurators, so a selected page reads the same in all three windows. */
+.launcher-nav-item--active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 3px;
+    height: 16px;
+    border-radius: 2px;
+    background: var(--mantine-primary-color-filled);
+    transform: translateY(-50%);
 }
 
 .launcher-nav-icon {
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
+    width: 18px;
+    height: 18px;
     flex-shrink: 0;
-    border-radius: 9px;
-    border: 1px solid var(--launcher-step-icon-border);
-    background: var(--launcher-step-icon-bg);
     color: var(--mantine-color-dimmed);
 }
 
 .launcher-nav-item--active .launcher-nav-icon {
-    border-color: transparent;
-    background: var(--mantine-primary-color-filled);
-    color: var(--mantine-primary-color-contrast);
+    color: var(--mantine-color-text);
 }
 
 .launcher-nav-label {
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.01em;
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0;
 }
 
 .launcher-nav-item--active .launcher-nav-label {
@@ -155,7 +166,7 @@
 }
 
 .launcher-nav-sub-item--active {
-    background: var(--mantine-primary-color-light);
+    background: color-mix(in srgb, var(--mantine-color-text) 7%, transparent);
     color: var(--mantine-color-text);
 }
 
@@ -298,7 +309,7 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    padding: 22px 26px 14px;
+    padding: 22px 26px 14px 20px;
 }
 
 .launcher-main-header {
@@ -307,23 +318,6 @@
     gap: 14px;
     flex-shrink: 0;
     padding-bottom: 16px;
-}
-
-.launcher-main-icon {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    flex-shrink: 0;
-    border-radius: 12px;
-    background: var(--mantine-primary-color-light);
-    color: var(--mantine-primary-color-filled);
-}
-
-.launcher-main-title {
-    font-size: 20px;
-    font-weight: 650;
-    line-height: 1.2;
 }
 
 .launcher-main-actions {
@@ -859,10 +853,6 @@
 
     .launcher-main {
         padding: 16px 18px 10px;
-    }
-
-    .launcher-main-icon {
-        display: none;
     }
 
     .launcher-servers-table {

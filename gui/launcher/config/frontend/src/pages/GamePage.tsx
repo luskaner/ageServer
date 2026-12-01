@@ -1,13 +1,14 @@
 import React from "react";
-import { ActionIcon, Group, SegmentedControl, Select, Stack, TextInput } from "@mantine/core";
-import { IconFolderOpen } from "@tabler/icons-react";
+import { Select, Stack } from "@mantine/core";
+import { AutoManualCard, choiceOptions, PathPickerInput } from "@ageserver/ui";
 import {
   ArgumentsField,
   CheckboxField,
-  Field,
+  HighlightedFieldContext,
   PathField,
   SectionCard,
   SelectField,
+  fieldIcon,
   issueFor,
 } from "../components/Fields";
 import type { GameForm, ValidationError } from "../types";
@@ -23,9 +24,9 @@ interface Props {
   issues: ValidationError[];
   sources: Record<string, string | undefined>;
   onChange: (form: GameForm) => void;
-  onBrowseClient: () => void;
-  onBrowseClientPath: () => void;
-  onBrowseIsolationPath: () => void;
+  onBrowseClient: () => Promise<string>;
+  onBrowseClientPath: () => Promise<string>;
+  onBrowseIsolationPath: () => Promise<string>;
 }
 
 const OFFICIAL = "auto";
@@ -60,9 +61,9 @@ export const GamePage: React.FC<Props> = ({
   const source = (key: string) => sources[key];
   const error = (field: string) => issueFor(issues, field, "error");
   const warning = (field: string) => issueFor(issues, field, "warning");
+  const highlightedField = React.useContext(HighlightedFieldContext);
   const options = officialOptions(gameID);
   const knownOfficial = ["auto", "steam", "msstore", "steam_crossover", "steam_wine"];
-  const isOfficial = knownOfficial.includes(form.client.executable);
   // A document copied from another platform may hold a keyword this one does
   // not offer. It stays visible so the error names the value being rejected.
   const selectOptions = options.includes(form.client.executable)
@@ -71,16 +72,11 @@ export const GamePage: React.FC<Props> = ({
 
   return (
     <Stack gap="md">
-      <SectionCard
-        hidden={section !== "commands"}
-        title="Commands"
-        description="Run around the launch; an empty list disables the command."
-      >
+      <SectionCard hidden={section !== "commands"}>
         <ArgumentsField
           label="Setup command"
           description="Runs before anything is configured. It must exit with 0 for the launch to continue."
           source={source("Config.SetupCommand")}
-
           field="Config.SetupCommand"
           value={form.setupCommand}
           onChange={(value) => update((draft) => (draft.setupCommand = value))}
@@ -91,7 +87,6 @@ export const GamePage: React.FC<Props> = ({
           label="Revert command"
           description="Runs after the game exits and everything has been reverted, or earlier on an error."
           source={source("Config.RevertCommand")}
-
           field="Config.RevertCommand"
           value={form.revertCommand}
           onChange={(value) => update((draft) => (draft.revertCommand = value))}
@@ -100,67 +95,45 @@ export const GamePage: React.FC<Props> = ({
         />
       </SectionCard>
 
-      <SectionCard
-        hidden={section !== "client"}
-        title="Game client"
-        description={
-          hasCertificateStore
-            ? "Which launcher starts the game and where it is installed."
-            : "Which launcher starts the game."
-        }
-      >
-        <Field
-          label="Client executable"
-          description="'auto' uses the official launcher available on this platform; a custom executable must be an absolute path."
-          source={source("Client.Executable")}
-
+      <SectionCard hidden={section !== "client"}>
+        <AutoManualCard
+          icon={fieldIcon("Client.Executable")}
+          title="Client executable"
+          description="Official uses the launcher available on this platform; Custom is a launcher of your own, with an absolute path."
           field="Client.Executable"
+          highlighted={highlightedField === "Client.Executable"}
           error={error("Client.Executable")}
           warning={warning("Client.Executable")}
-          stack
-          control={
-            <Group gap={6} wrap="nowrap">
-              <SegmentedControl
-                data={[
-                  { label: "Official", value: "official" },
-                  { label: "Custom", value: "custom" },
-                ]}
-                value={isOfficial ? "official" : "custom"}
-                onChange={(value) =>
-                  update((draft) => (draft.client.executable = value === "official" ? OFFICIAL : ""))
-                }
-              />
-              {isOfficial ? (
-                <Select
-                  data={selectOptions.map((option) => ({ value: option, label: option }))}
-                  value={form.client.executable}
-                  onChange={(value) => update((draft) => (draft.client.executable = value ?? OFFICIAL))}
-                  allowDeselect={false}
-                  style={{ flex: 1 }}
-                />
-              ) : (
-                <>
-                  <TextInput
-                    value={form.client.executable}
-                    onChange={(event) =>
-                      update((draft) => (draft.client.executable = event.currentTarget.value))
-                    }
-                    placeholder="path to the game launcher"
-                    style={{ flex: 1 }}
-                  />
-                  <ActionIcon variant="light" size="lg" onClick={onBrowseClient} aria-label="Browse client executable">
-                    <IconFolderOpen size={16} />
-                  </ActionIcon>
-                </>
-              )}
-            </Group>
+          value={form.client.executable}
+          onChange={(value) => update((draft) => (draft.client.executable = value))}
+          isAutomatic={(value) => knownOfficial.includes(value)}
+          automaticValue={OFFICIAL}
+          switchOn="custom"
+          labels={["Custom", "Official"]}
+          automaticContent={
+            <Select
+              data={choiceOptions(selectOptions)}
+              value={form.client.executable}
+              onChange={(value) => update((draft) => (draft.client.executable = value ?? OFFICIAL))}
+              allowDeselect={false}
+              aria-label="Official launcher"
+            />
           }
-        />
+        >
+          {(manual) => (
+            <PathPickerInput
+              {...manual}
+              picker={onBrowseClient}
+              ariaLabel="Browse client executable"
+              placeholder="path to the game launcher"
+              failureTitle="Client executable not selected"
+            />
+          )}
+        </AutoManualCard>
         <ArgumentsField
           label="Client arguments"
           description="Used with a custom launcher. {HostFilePath}, {CertFilePath}, {ApiCertFilePath} and {SigKeyFilePath} are replaced by the launcher."
           source={source("Client.ExecutableArgs")}
-
           field="Client.ExecutableArgs"
           value={form.client.executableArgs}
           onChange={(value) => update((draft) => (draft.client.executableArgs = value))}
@@ -170,9 +143,8 @@ export const GamePage: React.FC<Props> = ({
         {hasCertificateStore && (
           <PathField
             label="Game installation path"
-            description="'auto' derives it from an official launcher. A custom launcher needs it because the game has a certificate store."
+            description="Automatic derives it from an official launcher. A custom launcher needs it because the game has a certificate store."
             source={source("Client.Path")}
-
             field="Client.Path"
             value={form.client.path}
             onChange={(value) => update((draft) => (draft.client.path = value))}
@@ -184,16 +156,11 @@ export const GamePage: React.FC<Props> = ({
       </SectionCard>
 
       {hasCertificateStore && (
-        <SectionCard
-          hidden={section !== "certificates"}
-          title="Certificates"
-          description="The server certificate this game trusts from its own store."
-        >
+        <SectionCard hidden={section !== "certificates"}>
           <CheckboxField
             label="Trust the server certificate in the game"
             description="Overrides the global setting for this game only; leave the global value as the default for the others."
             source={source("Config.Certificate.CanTrustInGame")}
-
             field="Config.Certificate.CanTrustInGame"
             checked={form.certificate.canTrustInGame}
             onChange={(checked) => update((draft) => (draft.certificate.canTrustInGame = checked))}
@@ -203,21 +170,12 @@ export const GamePage: React.FC<Props> = ({
         </SectionCard>
       )}
 
-      <SectionCard
-        hidden={section !== "isolation"}
-        title="Isolation"
-        description={
-          gameID === "age1"
-            ? "Keeps profiles apart per launcher and game."
-            : "Keeps profiles and metadata apart per launcher and game."
-        }
-      >
+      <SectionCard hidden={section !== "isolation"}>
         {gameID !== "age1" && (
           <SelectField
             label="Isolate metadata"
-            description="'required' resolves to true with an official launcher and false otherwise."
+            description="As required resolves to yes with an official launcher and no otherwise."
             source={source("Client.Isolation.Metadata")}
-
             field="Client.Isolation.Metadata"
             value={form.isolation.metadata}
             options={["required", "true", "false"]}
@@ -230,7 +188,6 @@ export const GamePage: React.FC<Props> = ({
           label="Isolate profiles"
           description="May conflict with cloud saves; disable cloud sync in the game launcher when enabling it."
           source={source("Client.Isolation.Profiles")}
-
           field="Client.Isolation.Profiles"
           value={form.isolation.profiles}
           options={["required", "true", "false"]}
@@ -240,9 +197,8 @@ export const GamePage: React.FC<Props> = ({
         />
         <PathField
           label="Isolation path"
-          description="Where isolated data is kept. On Linux and macOS a custom launcher with isolation needs a real path; 'auto' derives it from an official launcher."
+          description="Where isolated data is kept. On Linux and macOS a custom launcher with isolation needs a real path; Automatic derives it from an official launcher."
           source={source("Client.Isolation.Path")}
-
           field="Client.Isolation.Path"
           value={form.isolation.path}
           onChange={(value) => update((draft) => (draft.isolation.path = value))}
