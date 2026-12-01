@@ -257,6 +257,38 @@ func TestOpenConfigFileWithoutDefaultKeepsTheLoadScreen(t *testing.T) {
 	}
 }
 
+func TestOpenTemplateWorksWithoutAShippedTemplate(t *testing.T) {
+	// A bare installation has no resources/config/config.toml next to the
+	// editor: the new document is generated from the server defaults instead of
+	// failing.
+	t.Chdir(t.TempDir())
+	file, err := (&ConfigService{}).OpenTemplate()
+	if err != nil {
+		t.Fatalf("OpenTemplate returned an error: %v", err)
+	}
+	if file == nil || file.Config == nil {
+		t.Fatal("OpenTemplate returned no document")
+	}
+	if file.Config.Announcement.Port != 31978 {
+		t.Errorf("generated template announcement port = %d, want 31978", file.Config.Announcement.Port)
+	}
+	document, err := prepareConfigurationDocument([]byte(file.Content), *file.Config)
+	if err != nil {
+		t.Fatalf("prepareConfigurationDocument() error = %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := writeNewConfigFile(path, document); err != nil {
+		t.Fatalf("write generated configuration: %v", err)
+	}
+	read, err := (&ConfigService{}).readMainConfigFile(path)
+	if err != nil {
+		t.Fatalf("readMainConfigFile(generated) error = %v", err)
+	}
+	if read.Config.CustomFiles.Folder != "resources/custom-files" {
+		t.Errorf("generated CustomFiles.Folder = %q, want resources/custom-files", read.Config.CustomFiles.Folder)
+	}
+}
+
 func TestValidateConfiguration(t *testing.T) {
 	cases := []struct {
 		name       string

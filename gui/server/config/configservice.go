@@ -130,18 +130,36 @@ func (s *ConfigService) OpenConfigFileAsGame(path string, gameID string) (*Confi
 }
 
 // OpenTemplate loads the official server template as a new, unsaved document.
+// The template ships with the server so a new document keeps its comments; an
+// installation that does not carry it still gets a complete document generated
+// from the server defaults, because creating a configuration cannot depend on a
+// file the editor only uses as a starting point.
 func (s *ConfigService) OpenTemplate() (*ConfigFile, error) {
 	path, err := templateConfigPath()
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read configuration template %q: %w", path, err)
-	}
-	config, err := parseConfiguration(content)
-	if err != nil {
-		return nil, fmt.Errorf("parse configuration template %q: %w", path, err)
+	var content []byte
+	var config *Configuration
+	if err == nil {
+		content, err = os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read configuration template %q: %w", path, err)
+		}
+		config, err = parseConfiguration(content)
+		if err != nil {
+			return nil, fmt.Errorf("parse configuration template %q: %w", path, err)
+		}
+	} else {
+		defaults := serverDefaults()
+		config = &defaults
+		content, err = configurationDocument(
+			[]byte("# ageServer configuration.\n# Generated from the built-in defaults.\n\n"),
+			*config,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("generate configuration template: %w", err)
+		}
 	}
 	return &ConfigFile{
 		Content:          string(content),
@@ -2659,9 +2677,6 @@ func templateConfigPath() (string, error) {
 	}
 	path, err := firstExistingPath(candidates, "configuration template")
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("configuration template %q was not found", configFileName)
-		}
 		return "", err
 	}
 	return path, nil

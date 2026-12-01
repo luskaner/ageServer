@@ -180,6 +180,49 @@ func TestTemplateDocumentUsesGeneratedGameFile(t *testing.T) {
 	}
 }
 
+func TestTemplateDocumentFallsBackToBuiltInDefaults(t *testing.T) {
+	// An installation without the shipped templates still creates a complete
+	// document: the editor cannot require a file it only uses as a starting
+	// point.
+	t.Chdir(t.TempDir())
+	mainContent, err := TemplateDocument(DocumentKindMain, "")
+	if err != nil {
+		t.Fatalf("TemplateDocument(main) error = %v", err)
+	}
+	if strings.Contains(string(mainContent), "Games =") {
+		t.Errorf("generated main template pins Server.Games:\n%s", mainContent)
+	}
+	mainPath := filepath.Join(t.TempDir(), "config.toml")
+	writeTestFile(t, mainPath, string(mainContent))
+	configuration, _, _, err := ReadDocument(mainPath, "")
+	if err != nil {
+		t.Fatalf("ReadDocument(generated main) error = %v", err)
+	}
+	if configuration.Server.Start != "auto" {
+		t.Errorf("generated main Server.Start = %q, want auto", configuration.Server.Start)
+	}
+	if len(configuration.Server.AnnouncePorts) != 1 || configuration.Server.AnnouncePorts[0] != 31978 {
+		t.Errorf("generated main Server.AnnouncePorts = %v, want [31978]", configuration.Server.AnnouncePorts)
+	}
+
+	gameContent, err := TemplateDocument(DocumentKindGame, "age2")
+	if err != nil {
+		t.Fatalf("TemplateDocument(game) error = %v", err)
+	}
+	gamePath := filepath.Join(t.TempDir(), "config.age2.toml")
+	writeTestFile(t, gamePath, string(gameContent))
+	gameConfiguration, _, _, err := ReadDocument("", gamePath)
+	if err != nil {
+		t.Fatalf("ReadDocument(generated game) error = %v", err)
+	}
+	if gameConfiguration.Client.Executable.Path != "auto" {
+		t.Errorf("generated game Client.Executable = %q, want auto", gameConfiguration.Client.Executable.Path)
+	}
+	if gameConfiguration.Client.Isolation.Metadata != "required" {
+		t.Errorf("generated game Client.Isolation.Metadata = %q, want required", gameConfiguration.Client.Isolation.Metadata)
+	}
+}
+
 func TestSaveDocumentRefusesAnExistingDestinationWithoutOverwrite(t *testing.T) {
 	useTemplates(t)
 	path := filepath.Join(t.TempDir(), "config.toml")

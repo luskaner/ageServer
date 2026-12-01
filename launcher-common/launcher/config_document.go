@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/knadh/koanf/parsers/toml/v2"
 	"github.com/knadh/koanf/providers/confmap"
@@ -108,6 +109,10 @@ func loadDocument(settings *koanf.Koanf, path string) (string, error) {
 // save. The release expands config.game.toml into config.<game>.toml for every
 // supported game, so a game document looks for its own generated copy first and
 // then for the generic source template used in development.
+//
+// A template file is not required: when none is found, the document is written
+// from the built-in defaults, so an installed editor can still create a
+// configuration next to a server that does not ship the template.
 func TemplateDocument(kind DocumentKind, gameID string) ([]byte, error) {
 	names := []string{"config.toml"}
 	if kind == DocumentKindGame {
@@ -118,11 +123,9 @@ func TemplateDocument(kind DocumentKind, gameID string) ([]byte, error) {
 			}
 		}
 	}
-	var tried []string
 	for _, directory := range ConfigPaths() {
 		for _, name := range names {
 			path := filepath.Join(directory, name)
-			tried = append(tried, path)
 			content, err := os.ReadFile(path)
 			if err == nil {
 				return content, nil
@@ -132,7 +135,44 @@ func TemplateDocument(kind DocumentKind, gameID string) ([]byte, error) {
 			}
 		}
 	}
-	return nil, fmt.Errorf("configuration template for %s was not found in %v", kind, tried)
+	return generatedTemplate(kind, gameID)
+}
+
+// generatedTemplate writes a complete document from defaultLayers for an
+// installation that does not ship the template files.
+func generatedTemplate(kind DocumentKind, gameID string) ([]byte, error) {
+	fields := documentFields(kind)
+	if fields == nil {
+		return nil, fmt.Errorf("configuration template for unknown document kind %q", kind)
+	}
+	settings := koanf.New(".")
+	_ = settings.Load(confmap.Provider(defaultLayers(), "."), nil)
+	var configuration Configuration
+	if err := settings.Unmarshal("", &configuration); err != nil {
+		return nil, fmt.Errorf("decode default launcher configuration: %w", err)
+	}
+
+	var builder strings.Builder
+	if kind == DocumentKindGame {
+		builder.WriteString("# Per-game launcher configuration for " + gameID + ".\n")
+	} else {
+		builder.WriteString("# ageServer launcher configuration.\n")
+	}
+	builder.WriteString("# Generated from the built-in defaults.\n\n")
+	section := ""
+	for _, field := range fields {
+		if field.section != section {
+			section = field.section
+			builder.WriteString("[" + section + "]\n")
+		}
+		if field.section == "Server" && field.key == "Games" && emptyStringSlice(field.get(&configuration)) {
+			// An empty Games list means "serve the launched game"; the key only
+			// exists when it has a value.
+			continue
+		}
+		builder.WriteString(field.key + " = " + formatConfigValue(field.get(&configuration)) + "\n")
+	}
+	return []byte(builder.String()), nil
 }
 
 // GameDocumentName is the conventional per-game file name.
