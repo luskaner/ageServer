@@ -471,8 +471,9 @@ func TestRutaPorRuta_TodasLasRutas_Httptest(t *testing.T) {
 				if !isSpecial {
 					// anonymous según sessionMiddleware
 					anon := map[string]bool{
-						"/game/msstore/getStoreTokens": true, "/game/login/platformlogin": true,
-						"/game/news/getNews": true, "/game/Challenge/getChallenges": true,
+						"/game/msstore/getStoreTokens": true, "/game/login/prelogin": true,
+						"/game/login/platformlogin": true,
+						"/game/news/getNews":        true, "/game/Challenge/getChallenges": true,
 						"/game/item/getItemBundleItemsJson": true, "/wss/": true,
 					}
 					if !anon[rt.path] && !strings.HasPrefix(rt.path, "/cloudfiles/") {
