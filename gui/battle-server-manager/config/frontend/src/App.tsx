@@ -582,10 +582,6 @@ export default function App() {
         >
           {document && config ? (
             <Stack gap="md" maw={1080}>
-              <InfoBar severity="info">
-                Region and name uniqueness and port availability are checked by the manager when the
-                battle server starts; this editor checks the document itself.
-              </InfoBar>
               {error && <InfoBar severity="error">{error}</InfoBar>}
               {errors.length > 0 && (
                 <IssueSummary tone="error" issues={errors} labelFor={labelFor} onSelect={selectIssue} />

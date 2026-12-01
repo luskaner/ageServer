@@ -164,9 +164,6 @@ export const Editor: React.FC<Props> = ({
             />
           )}
         </AutoManualCard>
-        <Text size="xs" c="dimmed">
-          These files are used by the manager, not copied or created by this editor.
-        </Text>
       </Stack>
     );
   }
@@ -217,7 +214,7 @@ export const Editor: React.FC<Props> = ({
     );
   }
 
-  const port = (field: string, title: string, value: number, setValue: (next: number) => void, description: string, disabled = false) => (
+  const port = (field: string, title: string, value: number, setValue: (next: number) => void, description: string) => (
     <SettingCard
       icon={<IconPlugConnected size={20} stroke={1.6} />}
       title={title}
@@ -226,7 +223,6 @@ export const Editor: React.FC<Props> = ({
       highlighted={highlighted(field)}
       error={error(field)}
       warning={warning(field)}
-      disabled={disabled}
       control={
         <NumberInput
           value={value}
@@ -237,7 +233,6 @@ export const Editor: React.FC<Props> = ({
           clampBehavior="strict"
           aria-label={title}
           w={160}
-          disabled={disabled}
         />
       }
     />
@@ -259,16 +254,14 @@ export const Editor: React.FC<Props> = ({
         (webSocket) => update({ ports: { ...config.ports, webSocket } }),
         "Additional WebSocket port. Zero lets the manager pick a free port.",
       )}
-      {port(
-        "Ports.OutOfBand",
-        "Out-of-band port",
-        config.ports.outOfBand,
-        (outOfBand) => update({ ports: { ...config.ports, outOfBand } }),
-        gameID === "age1"
-          ? "Ignored for Age of Empires: DE."
-          : "Observer port. Zero lets the manager pick a free port.",
-        gameID === "age1",
-      )}
+      {gameID !== "age1" &&
+        port(
+          "Ports.OutOfBand",
+          "Out-of-band port",
+          config.ports.outOfBand,
+          (outOfBand) => update({ ports: { ...config.ports, outOfBand } }),
+          "Observer port. Zero lets the manager pick a free port.",
+        )}
     </Stack>
   );
 };

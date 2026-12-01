@@ -70,8 +70,8 @@ export function OpenPath(path: string): $CancellablePromise<$models.Document | n
 
 /**
  * OpenPathAsGame opens a file whose name does not identify its game, keeping
- * the name it has on disk. It is used by the command line and by a drop that
- * asks for the game.
+ * the name it has on disk. It is available once the caller has asked the user
+ * which game the file belongs to.
  */
 export function OpenPathAsGame(path: string, gameID: string): $CancellablePromise<$models.Document | null> {
     return $Call.ByID(2576260106, path, gameID);

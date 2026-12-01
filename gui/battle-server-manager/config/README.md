@@ -37,9 +37,9 @@ or be set manually. The automatic value is explained in the row; the file keeps
 `auto`, so the manager resolves it at runtime.
 
 Ports use `0` to let the manager choose a free port. The out-of-band port is
-shown disabled for Age of Empires: DE, where the manager ignores it. Extra
-arguments are edited one entry at a time and can be reordered; arguments owned
-by the manager produce a warning rather than being silently removed.
+omitted for Age of Empires: DE, where the manager ignores it. Extra arguments
+are edited one entry at a time and can be reordered; arguments owned by the
+manager produce a warning rather than being silently removed.
 
 Validation is done in Go. Errors block **Save**; warnings do not. Region and name
 uniqueness and port availability depend on the running servers and are checked

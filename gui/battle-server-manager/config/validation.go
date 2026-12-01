@@ -46,11 +46,14 @@ func validateConfiguration(gameID string, configuration bsManagerConfig.Configur
 	}
 	seen := make(map[int]string)
 	for _, port := range ports {
+		if !port.used {
+			continue
+		}
 		if port.value < 0 || port.value > 65535 {
 			add("error", port.field, "must be between 0 and 65535; 0 lets the manager choose a free port.")
 			continue
 		}
-		if !port.used || port.value == 0 {
+		if port.value == 0 {
 			continue
 		}
 		if other, ok := seen[port.value]; ok {
@@ -59,10 +62,6 @@ func validateConfiguration(gameID string, configuration bsManagerConfig.Configur
 		}
 		seen[port.value] = port.field
 	}
-	if gameID == game.AoE1 && configuration.Ports.OutOfBand != 0 {
-		add("warning", "Ports.OutOfBand", "is ignored for Age of Empires: DE.")
-	}
-
 	args, err := common.ParseCommandArgsFromSlice(configuration.Executable.ExtraArgs, nil, true)
 	if err != nil {
 		add("error", "Executable.ExtraArgs", "cannot be parsed: "+err.Error())

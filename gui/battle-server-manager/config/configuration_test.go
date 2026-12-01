@@ -110,12 +110,12 @@ func TestValidateEmptyPathsDoNotAlsoWarnAboutMissingFiles(t *testing.T) {
 	}
 }
 
-func TestValidateOutOfBandForAge1Warns(t *testing.T) {
+func TestValidateOutOfBandForAge1IsNotReported(t *testing.T) {
 	configuration := bsManagerConfig.Defaults()
-	configuration.Ports.OutOfBand = 30005
+	configuration.Ports.OutOfBand = 70000
 	issues := validateConfiguration("age1", configuration, "")
-	if countSeverity(issues, "warning") != 1 || !strings.Contains(messages(issues), "ignored") {
-		t.Fatalf("Age of Empires: DE warnings = %+v", issues)
+	if len(issues) != 0 {
+		t.Fatalf("Age of Empires: DE issues = %+v, want none for an ignored setting", issues)
 	}
 }
 

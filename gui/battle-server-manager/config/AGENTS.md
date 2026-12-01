@@ -26,8 +26,9 @@
   chosen game explicitly.
 - The window title includes the game. Identity, Network, Certificates,
   Executable and Ports are the same one-page-at-a-time rail as the other
-  configurators. `OutOfBand` is disabled for `age1`, where the manager ignores
-  it.
+  configurators. `OutOfBand` is omitted for `age1`, where the manager ignores
+  it; the validator does not report a warning for a setting the editor does not
+  show.
 - `AutoManualCard` keeps its last manual value while it is mounted. Every card
   needs a stable, field-specific React `key`: without it, moving from Region to
   Certificates reuses the component state and leaks the previous value.
