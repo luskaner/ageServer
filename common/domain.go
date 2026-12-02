@@ -30,6 +30,8 @@ const aoe2MacSubDomainPrefix = "arthurlive"
 const aoe2MacReleasePart = "-release"
 const aoe2MacReleaseMin = 2
 const aoe2MacWorldsEdgeDomain = aoe2MacSubDomainPrefix + apiWorldsEdge
+const preReleaseSubDomainPrefix = "flighting"
+const preReleaseDomain = preReleaseSubDomainPrefix + ApiSubdomainSuffix + worldsEdge + dotTld
 const CdnAgeOfEmpires = CdnAgeOfEmpiresSubdomain + "." + AgeOfEmpires + dotTld
 const playFabSuffix = "." + PlayFabDomain + dotTld
 const SubDomainAge2Prefix = "pb"
@@ -155,7 +157,7 @@ func GameHosts(gameId string, withMacOsExclusive bool) (domains []string) {
 		}
 		fallthrough
 	case commonGame.AoE1, commonGame.AoE2, commonGame.AoE3:
-		domains = append(domains, relicDomain, SubDomain+worldsEdge+dotTld)
+		domains = append(domains, preReleaseDomain, relicDomain, SubDomain+worldsEdge+dotTld)
 	case commonGame.AoM:
 		domains = []string{"athens-live" + apiWorldsEdge}
 	}
