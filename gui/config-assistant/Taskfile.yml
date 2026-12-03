@@ -1,0 +1,41 @@
+version: '3'
+
+vars:
+  APP_NAME: "config-assistant-gui"
+  BIN_DIR: "bin"
+  PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "npm"}}'
+  # The configuration assistant uses 9244: the server configurator has 9245, the
+  # launcher 9246, the launcher's editor 9247 and the manager's 9248, so every
+  # window of the suite can be open at once.
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 9244}}'
+  # Target OS for build/package/run. Defaults to the host OS, and is overridden
+  # by `wails3 build GOOS=...` (or the GOOS env var) for cross-compilation.
+  GOOS: '{{.GOOS | default OS}}'
+  EXE: '{{if eq OS "windows"}}.exe{{end}}'
+
+includes:
+  common: ./build/Taskfile.yml
+  windows: ./build/windows/Taskfile.yml
+  darwin: ./build/darwin/Taskfile.yml
+  linux: ./build/linux/Taskfile.yml
+
+tasks:
+  build:
+    summary: Builds the application
+    cmds:
+      - task: "{{.GOOS}}:build"
+
+  package:
+    summary: Packages a production build of the application
+    cmds:
+      - task: "{{.GOOS}}:package"
+
+  run:
+    summary: Runs the application
+    cmds:
+      - task: "{{.GOOS}}:run"
+
+  dev:
+    summary: Runs the application in development mode (WAILS_MCP=1 WAILS_MCP_PORT=9100 for the MCP server)
+    cmds:
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}

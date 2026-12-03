@@ -17,6 +17,7 @@ use (
 	battle-server-manager
 	common
 	gui/common
+	gui/config-assistant
 	gui/launcher/main
 	gui/server/config
 	launcher-agent

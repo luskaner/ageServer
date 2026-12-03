@@ -106,17 +106,19 @@ minutes under `-race`.
 
 `gui/server/config` (the server configuration editor), `gui/launcher/main`
 (the launcher window), `gui/launcher/config` (the launcher configuration
-editor) and `gui/battle-server-manager/config` (the battle server manager
-configuration editor) are Go + React Wails apps, and all build their interface
-from the source kit in `gui/frontend`. Each app has its own `AGENTS.md`; the
-minimum after a change in any of them is:
+editor), `gui/battle-server-manager/config` (the battle server manager
+configuration editor) and `gui/config-assistant` (the companion's configuration
+assistant) are Go + React Wails apps, and all build their interface from the
+source kit in `gui/frontend`. The assistant's wizard logic is a Go library in
+the ageServerLauncherCompanion repository, not in this one. Each app has its own
+`AGENTS.md`; the minimum after a change in any of them is:
 
 ```text
 go test ./...
 cd frontend && npx tsc --noEmit
 ```
 
-A change to `gui/frontend` is a change to all four apps: run `npx tsc --noEmit`
+A change to `gui/frontend` is a change to all five apps: run `npx tsc --noEmit`
 and `npm run build` in each `frontend/`, because Vite resolves the kit's bare
 imports from the app that imports them.
 
@@ -129,8 +131,8 @@ server enabled, exercise the affected states, and capture the window:
 ```powershell
 $env:NODE_ENV='development'
 $env:WAILS_MCP='1'
-$env:WAILS_MCP_PORT='9100'   # launcher: 9098, server config: 9099, battle server manager: 9101
-wails3 dev -config ./build/config.yml -port 9247  # launcher: 9246, server config: 9245, battle server manager: 9248
+$env:WAILS_MCP_PORT='9100'   # launcher: 9098, server config: 9099, assistant: 9100, battle server manager: 9101
+wails3 dev -config ./build/config.yml -port 9244  # launcher: 9246, server config: 9245, assistant: 9244, battle server manager: 9248
 ```
 
 Run it from the app directory. The MCP endpoint is

@@ -39,7 +39,7 @@ List them with `go list tool`. They are normally invoked through `task`
 
 ### GUI Configuration Application (Wails v3)
 
-`gui/server/config` contains a Wails v3 (Go + React) application for editing the server's `config.toml`; `gui/launcher/main` and `gui/launcher/config` are the launcher window and its editor; `gui/battle-server-manager/config` edits the manager's per-game `config.<game>.toml` files.
+`gui/server/config` contains a Wails v3 (Go + React) application for editing the server's `config.toml`; `gui/launcher/main` and `gui/launcher/config` are the launcher window and its editor; `gui/battle-server-manager/config` edits the manager's per-game `config.<game>.toml` files; `gui/config-assistant` is the window of the companion's configuration assistant.
 
 **Development:**
 ```bash
@@ -123,6 +123,33 @@ Windows (7+ x86-64, 10+ ARM64) and `launcher` on Linux (x86-64/ARM64) and macOS
 (Intel/Apple Silicon). The Unix builds carry the `purego` tag and
 `CGO_ENABLED=0`, and the Windows 7 build uses the legacy toolchain, as the GUI
 configurator does.
+
+### GUI Configuration Assistant (Wails v3)
+
+`gui/config-assistant` is the window of the configuration assistant that
+prepares the Goldberg emulator and the launcher's configuration. Its wizard
+logic is a Go library in the
+[ageServerLauncherCompanion](https://github.com/luskaner/ageServerLauncherCompanion)
+repository (`config-assistant/`); the app forwards every call, turns the
+library's narration into Wails events and owns only the folder picker and the
+file manager calls. The state machine, the verified downloads and the
+emulator/launcher writers are library code and stay there.
+
+The library is consumed by the pseudo-version pinned in its `go.mod`; there is
+no local `replace`, so a checkout builds without the companion beside it. To
+pick up a new library commit, run
+`go get github.com/luskaner/ageServerLauncherCompanion/config-assistant@<commit>`
+and regenerate the bindings.
+
+```bash
+cd gui/config-assistant
+export NODE_ENV=development
+wails3 dev -config ./build/config.yml -port 9244
+```
+
+For live inspection, add `WAILS_MCP=1` and `WAILS_MCP_PORT=9100` (the other
+windows use 9098, 9099 and 9101). The frontend is built from `gui/frontend`,
+like the other windows.
 
 ### Debug
 

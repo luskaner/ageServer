@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=ageServer Configuration Assistant
+Comment=ageServer configuration assistant
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/config-assistant-gui %u
+Terminal=false
+Type=Application
+Icon=config-assistant-gui
+Categories=Utility;
+StartupWMClass=config-assistant-gui
+
+ 

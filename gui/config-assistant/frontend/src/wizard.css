@@ -1,0 +1,270 @@
+/* ===== Assistant shell =====
+   The window keeps the native Mica backdrop, so the rail and the cards are
+   translucent layers rather than opaque panels, exactly as in the launcher and
+   the two configurators. The page content is the only scrolling part. */
+:root,
+[data-mantine-color-scheme='dark'] {
+    --wizard-rail-bg: rgba(255, 255, 255, 0.03);
+    --wizard-rail-border: rgba(255, 255, 255, 0.07);
+    --wizard-actions-bg: #171a20;
+}
+
+[data-mantine-color-scheme='light'] {
+    --wizard-rail-bg: rgba(255, 255, 255, 0.5);
+    --wizard-rail-border: rgba(0, 0, 0, 0.07);
+    --wizard-actions-bg: #f5f5f6;
+}
+
+.wizard-shell {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    height: 100vh;
+    overflow: hidden;
+}
+
+.wizard-rail {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 22px 12px 18px;
+    border-right: 1px solid var(--wizard-rail-border);
+    background: var(--wizard-rail-bg);
+    overflow-y: auto;
+}
+
+.wizard-brand {
+    padding: 0 8px;
+}
+
+.wizard-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 22px 0 0;
+}
+
+/* A WinUI 3 navigation item: a neutral rounded row, the accent bar on its
+   leading edge and a dimmed label until it is reached. */
+.wizard-nav-item {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    width: 100%;
+    min-height: 40px;
+    padding: 8px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--mantine-color-dimmed);
+    text-align: left;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.wizard-nav-item:hover {
+    background: color-mix(in srgb, var(--mantine-color-text) 5%, transparent);
+    color: var(--mantine-color-text);
+}
+
+.wizard-nav-item:focus {
+    outline: none;
+}
+
+.wizard-nav-item:focus-visible {
+    outline: 2px solid var(--mantine-primary-color-filled);
+    outline-offset: 2px;
+}
+
+.wizard-nav-item[data-state='active'] {
+    background: color-mix(in srgb, var(--mantine-color-text) 7%, transparent);
+    color: var(--mantine-color-text);
+}
+
+.wizard-nav-item[data-state='active']::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 3px;
+    height: 16px;
+    border-radius: 2px;
+    background: var(--mantine-primary-color-filled);
+    transform: translateY(-50%);
+}
+
+.wizard-nav-item[data-state='pending'],
+.wizard-nav-item[data-state='skipped'] {
+    opacity: 0.55;
+}
+
+.wizard-nav-item[data-state='pending']:hover,
+.wizard-nav-item[data-state='skipped']:hover {
+    opacity: 1;
+}
+
+.wizard-nav-item[data-state='failed'] {
+    color: var(--mantine-color-red-5);
+}
+
+.wizard-nav-icon {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    margin-top: 1px;
+    color: var(--mantine-color-dimmed);
+}
+
+.wizard-nav-item[data-state='done'] .wizard-nav-icon {
+    color: var(--mantine-color-green-5);
+}
+
+.wizard-nav-item[data-state='failed'] .wizard-nav-icon {
+    color: var(--mantine-color-red-5);
+}
+
+.wizard-nav-item[data-state='active'] .wizard-nav-icon {
+    color: var(--mantine-primary-color-filled);
+}
+
+.wizard-nav-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.wizard-nav-label {
+    display: block;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wizard-nav-item[data-state='active'] .wizard-nav-label {
+    font-weight: 600;
+}
+
+.wizard-nav-note {
+    display: block;
+    margin-top: 2px;
+    font-size: 11px;
+    line-height: 1.3;
+    opacity: 0.75;
+    word-break: break-word;
+}
+
+.wizard-rail-footer {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: auto;
+    padding: 16px 8px 0;
+}
+
+/* ===== Main column ===== */
+.wizard-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+.wizard-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--mantine-spacing-md);
+    flex: 0 0 auto;
+    padding: 22px 26px 12px 20px;
+}
+
+.wizard-header-subtitle {
+    margin-top: 2px;
+}
+
+.wizard-body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 4px 26px 16px 20px;
+    scrollbar-gutter: stable;
+}
+
+/* A thin translucent thumb, so the scrolling page keeps the window's material
+   instead of drawing the WebView's default track over it. */
+.wizard-body::-webkit-scrollbar,
+.wizard-rail::-webkit-scrollbar {
+    width: 12px;
+}
+
+.wizard-body::-webkit-scrollbar-track,
+.wizard-rail::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.wizard-body::-webkit-scrollbar-thumb,
+.wizard-rail::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--mantine-color-text) 18%, transparent);
+    background-clip: content-box;
+}
+
+.wizard-body::-webkit-scrollbar-thumb:hover,
+.wizard-rail::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--mantine-color-text) 30%, transparent);
+    background-clip: content-box;
+}
+
+.wizard-footer {
+    flex: 0 0 auto;
+    padding: 12px 26px 14px 20px;
+    border-top: 1px solid var(--wizard-rail-border);
+    background: var(--wizard-actions-bg);
+}
+
+.wizard-busy {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.path-preview {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 12px;
+    word-break: break-all;
+}
+
+.game-row {
+    transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.game-row:hover {
+    background: var(--app-card-row-hover, rgba(255, 255, 255, 0.05));
+}
+
+.selected-row {
+    border-color: var(--mantine-primary-color-filled) !important;
+}
+
+/* The clickable rows of a card read as one list item each, not as a second
+   surface inside the card. */
+.row-button {
+    display: block;
+    width: 100%;
+    padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+    border: 1px solid var(--app-card-border);
+    border-radius: var(--mantine-radius-sm);
+    background: transparent;
+    color: var(--mantine-color-text);
+    text-align: left;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.row-button:hover {
+    background: var(--app-card-row-hover, rgba(255, 255, 255, 0.05));
+}

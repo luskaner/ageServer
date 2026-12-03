@@ -1,0 +1,17 @@
+{
+	"fixed": {
+		"file_version": "0.0.1",
+		"product_version": "0.0.1"
+	},
+	"info": {
+		"0409": {
+			"FileVersion": "0.0.1",
+			"ProductVersion": "0.0.1",
+			"CompanyName": "luskaner",
+			"FileDescription": "ageServer configuration assistant",
+			"LegalCopyright": "(c) 2026, luskaner",
+			"ProductName": "ageServer Configuration Assistant",
+			"Comments": "GUI assistant for the ageServer emulator configuration"
+		}
+	}
+}

@@ -1,0 +1,10 @@
+.task
+bin
+frontend/dist
+frontend/node_modules
+build/linux/appimage/build
+build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+frontend/public/tests/
+wails_windows_*.syso
+/config-assistant
+/config-assistant.exe
