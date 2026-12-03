@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/luskaner/ageServerLauncherCompanion/config-assistant/assistant"
-	"github.com/luskaner/ageServerLauncherCompanion/config-assistant/usercfg"
+	"github.com/luskaner/ageServer/config-assistant/assistant"
+	"github.com/luskaner/ageServer/config-assistant/usercfg"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 

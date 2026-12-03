@@ -1,8 +1,7 @@
 # Configuration assistant window
 
-This app is the window of the companion's configuration assistant. The wizard's
-logic is **not** here: it lives in the `config-assistant/` Go module of the
-[ageServerLauncherCompanion](https://github.com/luskaner/ageServerLauncherCompanion)
+This app is the window of the configuration assistant. The wizard's logic is
+**not** here: it lives in the `config-assistant/` Go module of this
 repository, and the app is a thin Wails adapter.
 
 ## Layers
@@ -29,11 +28,12 @@ rail, and `Step.State` is what enables Next.
 
 ## The library
 
-`go.mod` pins the published companion module; there is no local `replace`, so a
-checkout builds without the companion beside it. Do not add logic here that
-belongs in the library: downloads, verification, INI/toml writing and validation
-all live there. When the library changes, push the companion commit, pin its new
-pseudo-version with `go get`, and regenerate the bindings.
+`go.mod` pins the published module and the workspace resolves the library from
+`../..`, so a checkout builds with its sources, even uncommitted ones. Do not
+add logic here that belongs in the library: downloads, verification, INI/toml
+writing and validation all live there. When the library changes in a way a
+standalone build needs, push the commit, pin its new pseudo-version with
+`go get`, and regenerate the bindings.
 
 ## Bindings and the frontend
 
@@ -45,7 +45,7 @@ wails3 generate bindings -clean=true -ts -i
 
 The app imports the module's bindings from
 `bindings/github.com/luskaner/ageServer/gui/config-assistant` and the library's
-models from `bindings/github.com/luskaner/ageServerLauncherCompanion/config-assistant/...`.
+models from `bindings/github.com/luskaner/ageServer/config-assistant/...`.
 
 The interface comes from `gui/frontend` (`@ageserver/ui`), resolved with the
 Vite alias and deduped onto this app's `node_modules`. Use the kit's

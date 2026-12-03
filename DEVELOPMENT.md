@@ -133,9 +133,9 @@ every call, turns the library's narration into Wails events and owns only the
 folder picker and the file manager calls. The state machine, the verified
 downloads and the emulator/launcher writers are library code and stay there.
 
-The workspace resolves the library from `config-assistant/`; the app pins the
-published pseudo-version in its `go.mod`, so a checkout outside the workspace
-builds too. To pick up a library commit from elsewhere, run
+The workspace resolves the library from `config-assistant/`, so builds use its
+sources; the app also pins the published pseudo-version in its `go.mod`. To pin
+another library commit, run
 `go get github.com/luskaner/ageServer/config-assistant@<commit>` and regenerate
 the bindings.
 

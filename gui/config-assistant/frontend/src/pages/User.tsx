@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Card, Select, Stack, Text, TextInput } from "@mantine/core";
 import { InfoBar, SectionHeading } from "@ageserver/ui";
-import type { Values } from "../../bindings/github.com/luskaner/ageServerLauncherCompanion/config-assistant/usercfg/models";
+import type { Values } from "../../bindings/github.com/luskaner/ageServer/config-assistant/usercfg/models";
 import { backend, type State } from "../api";
 import type { Commit } from "../types";
 

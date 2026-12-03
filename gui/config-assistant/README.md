@@ -4,10 +4,9 @@ The window of the ageServer configuration assistant: the wizard that prepares
 the Goldberg emulator and the ageServer launcher for a game installation.
 
 The wizard itself — the state machine, the verified downloads, the emulator and
-launcher writers, the user and DLC values — is a Go library in the
-[ageServerLauncherCompanion](https://github.com/luskaner/ageServerLauncherCompanion)
-repository (`config-assistant/`). This module is only the window around it:
-`service.go` forwards every call, turns the library's narration into Wails
+launcher writers, the user and DLC values — is the `config-assistant/` Go
+module of this repository (`../..`). This module is only the window around
+it: `service.go` forwards every call, turns the library's narration into Wails
 events, and adds the two things only a window can do (the native folder picker
 and opening a folder in the file manager).
 
@@ -35,21 +34,21 @@ editor 9247 and the manager's 9248), so every window of the suite can be open
 at once. For live inspection, `WAILS_MCP=1` and `WAILS_MCP_PORT=9100` expose the
 Wails MCP server at `http://127.0.0.1:9100/mcp`.
 
-## The companion library
+## The library
 
-The window imports `github.com/luskaner/ageServerLauncherCompanion/config-assistant`,
-published from its own repository. `go.mod` pins the published pseudo-version
-and the workspace has no local `replace`, so a checkout builds without the
-companion beside it.
+The window imports `github.com/luskaner/ageServer/config-assistant`, the Go
+module at `../..` in this repository. `go.mod` pins the published
+pseudo-version and the workspace resolves the module from `config-assistant/`,
+so a checkout builds with the library's sources, even uncommitted ones.
 
-To pick up a new library commit:
+To pick up a library commit from elsewhere:
 
 ```bash
-go get github.com/luskaner/ageServerLauncherCompanion/config-assistant@<commit>
+go get github.com/luskaner/ageServer/config-assistant@<commit>
 wails3 generate bindings -clean=true -ts -i
 ```
 
-The companion commit must be pushed before the pin resolves.
+The library commit must be pushed before the pin resolves.
 
 ## Build
 

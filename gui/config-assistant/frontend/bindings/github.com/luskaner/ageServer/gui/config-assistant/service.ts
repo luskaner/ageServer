@@ -17,10 +17,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as assistant$0 from "../../../ageServerLauncherCompanion/config-assistant/assistant/models.js";
+import * as assistant$0 from "../../config-assistant/assistant/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as usercfg$0 from "../../../ageServerLauncherCompanion/config-assistant/usercfg/models.js";
+import * as usercfg$0 from "../../config-assistant/usercfg/models.js";
 
 /**
  * Apply writes the emulator and the launcher configuration.

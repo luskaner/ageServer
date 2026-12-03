@@ -1,6 +1,6 @@
 import { Events } from "@wailsio/runtime";
 import * as Bindings from "../bindings/github.com/luskaner/ageServer/gui/config-assistant";
-import type { State } from "../bindings/github.com/luskaner/ageServerLauncherCompanion/config-assistant/assistant/models";
+import type { State } from "../bindings/github.com/luskaner/ageServer/config-assistant/assistant/models";
 
 export const backend = Bindings.Service;
 
