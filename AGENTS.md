@@ -107,16 +107,20 @@ minutes under `-race`.
 `gui/server/config` (the server configuration editor), `gui/launcher/main`
 (the launcher window), `gui/launcher/config` (the launcher configuration
 editor), `gui/battle-server-manager/config` (the battle server manager
-configuration editor) and `gui/config-assistant` (the companion's configuration
+configuration editor) and `gui/config-assistant` (the configuration
 assistant) are Go + React Wails apps, and all build their interface from the
-source kit in `gui/frontend`. The assistant's wizard logic is a Go library in
-the ageServerLauncherCompanion repository, not in this one. Each app has its own
-`AGENTS.md`; the minimum after a change in any of them is:
+source kit in `gui/frontend`. The assistant's wizard logic is the
+`config-assistant/` Go module in this repository, not in the app. Each app has
+its own `AGENTS.md`; the minimum after a change in any of them is:
 
 ```text
 go test ./...
 cd frontend && npx tsc --noEmit
 ```
+
+The module's templates also render the companion README's game blocks: `go test
+./config-assistant/...` checks it when the companion checkout is beside this
+repository (`CONFIG_ASSISTANT_COMPANION` overrides the location).
 
 A change to `gui/frontend` is a change to all five apps: run `npx tsc --noEmit`
 and `npm run build` in each `frontend/`, because Vite resolves the kit's bare

@@ -8,6 +8,7 @@ godebug (
 )
 
 use (
+	./config-assistant
 	./config-helper
 	./gui/battle-server-manager/config
 	./gui/launcher/config

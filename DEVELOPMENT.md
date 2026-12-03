@@ -39,7 +39,7 @@ List them with `go list tool`. They are normally invoked through `task`
 
 ### GUI Configuration Application (Wails v3)
 
-`gui/server/config` contains a Wails v3 (Go + React) application for editing the server's `config.toml`; `gui/launcher/main` and `gui/launcher/config` are the launcher window and its editor; `gui/battle-server-manager/config` edits the manager's per-game `config.<game>.toml` files; `gui/config-assistant` is the window of the companion's configuration assistant.
+`gui/server/config` contains a Wails v3 (Go + React) application for editing the server's `config.toml`; `gui/launcher/main` and `gui/launcher/config` are the launcher window and its editor; `gui/battle-server-manager/config` edits the manager's per-game `config.<game>.toml` files; `gui/config-assistant` is the window of the configuration assistant.
 
 **Development:**
 ```bash
@@ -128,18 +128,23 @@ configurator does.
 
 `gui/config-assistant` is the window of the configuration assistant that
 prepares the Goldberg emulator and the launcher's configuration. Its wizard
-logic is a Go library in the
-[ageServerLauncherCompanion](https://github.com/luskaner/ageServerLauncherCompanion)
-repository (`config-assistant/`); the app forwards every call, turns the
-library's narration into Wails events and owns only the folder picker and the
-file manager calls. The state machine, the verified downloads and the
-emulator/launcher writers are library code and stay there.
+logic is the `config-assistant/` Go module in this repository; the app forwards
+every call, turns the library's narration into Wails events and owns only the
+folder picker and the file manager calls. The state machine, the verified
+downloads and the emulator/launcher writers are library code and stay there.
 
-The library is consumed by the pseudo-version pinned in its `go.mod`; there is
-no local `replace`, so a checkout builds without the companion beside it. To
-pick up a new library commit, run
-`go get github.com/luskaner/ageServerLauncherCompanion/config-assistant@<commit>`
-and regenerate the bindings.
+The workspace resolves the library from `config-assistant/`; the app pins the
+published pseudo-version in its `go.mod`, so a checkout outside the workspace
+builds too. To pick up a library commit from elsewhere, run
+`go get github.com/luskaner/ageServer/config-assistant@<commit>` and regenerate
+the bindings.
+
+The library's templates are also the source of the companion's manual: with the
+[ageServerLauncherCompanion](https://github.com/luskaner/ageServerLauncherCompanion)
+checkout beside this one, `go generate ./...` in `config-assistant` rewrites the
+fenced game blocks of its README, and `go test ./...` fails while it is out of
+date. CI clones the companion into a temporary directory and points
+`CONFIG_ASSISTANT_COMPANION` at it, so the same guard runs there.
 
 ```bash
 cd gui/config-assistant

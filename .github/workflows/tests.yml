@@ -119,6 +119,40 @@ jobs:
         env:
           CGO_ENABLED: '0'
 
+  go-test-config-assistant:
+    name: go test (config-assistant, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+          - os: ubuntu-latest
+    defaults:
+      run:
+        working-directory: config-assistant
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: '**/go.sum'
+      # The templates render the companion's manual, so the README guard needs
+      # its checkout; it lives beside this repository instead of inside it.
+      - name: Check out the companion manual
+        if: matrix.os == 'ubuntu-latest'
+        run: git clone --depth 1 https://github.com/luskaner/ageServerLauncherCompanion "$RUNNER_TEMP/companion"
+      - name: Vet
+        run: go vet ./...
+        env:
+          CGO_ENABLED: '0'
+      - name: Test
+        run: go test ./... -count=1
+        env:
+          CGO_ENABLED: '0'
+          CONFIG_ASSISTANT_COMPANION: ${{ matrix.os == 'ubuntu-latest' && format('{0}/companion', runner.temp) || '' }}
+
   go-test-gui-config-assistant:
     name: go test (gui/config-assistant, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
