@@ -172,6 +172,21 @@ Note: For the full list see [minimum requirements for Go](https://go.dev/wiki/Mi
 game launcher,
 it will require admin rights elevation.**
 
+### Windows 7
+
+The GUI applications need the Microsoft Edge WebView2 Runtime. Microsoft dropped Windows 7 and 8.1 after version
+109, and its installer still chooses the last compatible build, **109.0.1518.140**, on those systems. Download it with
+the [WebView2 Evergreen Bootstrapper](https://go.microsoft.com/fwlink/p/?LinkId=2124703), or from the
+[WebView2 download page](https://developer.microsoft.com/en-us/microsoft-edge/webview2/consumer/).
+
+The companion DLLs and the Steam emulator need the
+[Microsoft Visual C++ 2015-2022 Redistributable (x64) 14.44.35211](https://aka.ms/vs/17/release/vc_redist.x64.exe),
+the last build that installs on Windows 7 SP1. The newer VS2026 (14.5x) redistributable requires Windows 10 or later,
+so do not use the general "latest" link on Windows 7.
+
+For the emulator's XInput on Windows 7, see
+[the companion README](https://github.com/luskaner/ageServerLauncherCompanion#windows-7-and-xinput).
+
 ### Client
 
 - Age of Empires: Definitive Edition
