@@ -76,9 +76,9 @@ export default function Target({ state, run }: Props) {
           <Text size="sm">
             <strong>Windows 7.</strong> The emulator imports <code>xinput1_4.dll</code>, which only
             ships from Windows 8 on. When the target is this machine and it runs Windows 7, the
-            assistant copies the system's <code>xinput1_3.dll</code> next to the game executable as{" "}
-            <code>xinput1_4.dll</code> (the two export the same functions at the same ordinals).
-            Windows 8 and later need nothing.
+            assistant copies the <code>xinput1_4.dll</code> forwarder from the companion's signed
+            release next to the game executable (it forwards the calls to <code>xinput1_3.dll</code>,
+            which Windows 7 has). Windows 8 and later need nothing.
           </Text>
         </InfoBar>
       ) : null}

@@ -1129,8 +1129,9 @@ func (s *Assistant) Apply() (State, error) {
 	summary := Summary{Emu: emuResult, Warnings: append([]string(nil), emuResult.Warnings...)}
 	// The vs22 emulator imports XINPUT1_4.dll, which Windows 7 does not have.
 	// Windows resolves it from the game executable's folder, where the loader
-	// injects steamclient64.dll, so that is where the copy goes.
-	if path, err := xinput.Install(plan.GameDir, plan.Target); err != nil {
+	// injects steamclient64.dll, so that is where the forwarder from the full
+	// release goes.
+	if path, err := xinput.Install(plan.FullReleaseDir, plan.GameDir, plan.Target); err != nil {
 		summary.Warnings = append(summary.Warnings, err.Error())
 	} else if path != "" {
 		summary.Emu.Files = append(summary.Emu.Files, path)
