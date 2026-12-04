@@ -296,11 +296,13 @@ func SelectFullRelease(release Release) (FullRelease, error) {
 
 var emulatorName = regexp.MustCompile(`(?i)^emu-win-release(?:[-_.].*)?\.7z$`)
 
-// SelectEmulator finds the emulator asset, preferring the VS2026 build.
+// SelectEmulator finds the emulator asset, preferring the VS2022 build.
 //
 // The naming changed once already (the generic name was replaced by -vs22 and
 // -vs26 variants), so the asset is resolved by pattern and ranked instead of
-// demanding one exact name.
+// demanding one exact name. The VS2022 build is the one that runs on Windows 7:
+// the VS2026 build targets Windows 10 and later, and both import
+// XINPUT1_4.dll, which Windows 7 does not ship.
 func SelectEmulator(release Release) (Asset, error) {
 	var vs26, vs22, generic []Asset
 	for _, asset := range release.Assets {
@@ -309,15 +311,15 @@ func SelectEmulator(release Release) (Asset, error) {
 		}
 		lower := strings.ToLower(asset.Name)
 		switch {
-		case strings.Contains(lower, "vs26"):
-			vs26 = append(vs26, asset)
 		case strings.Contains(lower, "vs22"):
 			vs22 = append(vs22, asset)
+		case strings.Contains(lower, "vs26"):
+			vs26 = append(vs26, asset)
 		default:
 			generic = append(generic, asset)
 		}
 	}
-	for _, list := range [][]Asset{vs26, vs22, generic} {
+	for _, list := range [][]Asset{vs22, vs26, generic} {
 		if len(list) > 0 {
 			return list[0], nil
 		}

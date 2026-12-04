@@ -47,7 +47,7 @@ func TestSelectFullReleaseNeedsTheSignature(t *testing.T) {
 	}
 }
 
-func TestSelectEmulatorRanksVS26First(t *testing.T) {
+func TestSelectEmulatorRanksVS22First(t *testing.T) {
 	release := Release{Tag: "release-2026", Assets: []Asset{
 		{Name: "emu-win-release.7z"},
 		{Name: "emu-win-release-vs22.7z"},
@@ -57,12 +57,12 @@ func TestSelectEmulatorRanksVS26First(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if asset.Name != "emu-win-release-vs26.7z" {
+	if asset.Name != "emu-win-release-vs22.7z" {
 		t.Fatalf("chose %q", asset.Name)
 	}
-	release.Assets = release.Assets[:2]
+	release.Assets = []Asset{release.Assets[0], release.Assets[2]}
 	asset, err = SelectEmulator(release)
-	if err != nil || asset.Name != "emu-win-release-vs22.7z" {
+	if err != nil || asset.Name != "emu-win-release-vs26.7z" {
 		t.Fatalf("fallback: %q %v", asset.Name, err)
 	}
 	release.Assets = release.Assets[:1]

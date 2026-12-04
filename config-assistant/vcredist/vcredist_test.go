@@ -12,8 +12,9 @@ func TestAtLeast(t *testing.T) {
 		"v14.50.35615": true,
 		"14.51.1":      true,
 		"15.0.0":       true,
-		"14.49.99999":  false,
-		"14.40.0":      false,
+		"14.49.99999":  true,
+		"14.40.0":      true,
+		"14.39.9":      false,
 		"14.0.0":       false,
 	}
 	for version, want := range valid {

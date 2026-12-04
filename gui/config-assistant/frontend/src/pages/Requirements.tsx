@@ -175,7 +175,7 @@ export default function Requirements({ state, run }: Props) {
       <SettingCard
         icon={<IconKey size={18} />}
         title="Goldberg emulator (gbe_fork)"
-        description="The latest emu-win-release asset, preferring the VS2026 build."
+        description="The latest emu-win-release asset, preferring the VS2022 build (the one that also runs on Windows 7)."
         value={emulator ? emulator.tag : "not downloaded"}
         control={
           <Badge color={emulator ? "teal" : "gray"} variant="light">

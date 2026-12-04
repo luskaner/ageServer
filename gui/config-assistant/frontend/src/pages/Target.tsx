@@ -72,12 +72,13 @@ export default function Target({ state, run }: Props) {
       </InfoBar>
 
       {windows ? (
-        <InfoBar severity="warning">
+        <InfoBar severity="info">
           <Text size="sm">
-            <strong>Windows 7 and 8.x are not supported.</strong> The DLLs in this repository are
-            built with the v145 toolset and the VS2026 emulator needs the 14.50 redistributable,
-            which does not exist for Windows 7 or 8.x. The assistant can still prepare the files,
-            but the game will not load them there.
+            <strong>Windows 7.</strong> The emulator imports <code>xinput1_4.dll</code>, which only
+            ships from Windows 8 on. When the target is this machine and it runs Windows 7, the
+            assistant copies the system's <code>xinput1_3.dll</code> next to the game executable as{" "}
+            <code>xinput1_4.dll</code> (the two export the same functions at the same ordinals).
+            Windows 8 and later need nothing.
           </Text>
         </InfoBar>
       ) : null}

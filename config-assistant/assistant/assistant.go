@@ -23,6 +23,7 @@ import (
 	"github.com/luskaner/ageServer/config-assistant/usercfg"
 	"github.com/luskaner/ageServer/config-assistant/userdata"
 	"github.com/luskaner/ageServer/config-assistant/vcredist"
+	"github.com/luskaner/ageServer/config-assistant/xinput"
 )
 
 // CatalogGame is one game of the picker.
@@ -1126,6 +1127,14 @@ func (s *Assistant) Apply() (State, error) {
 		return State{}, err
 	}
 	summary := Summary{Emu: emuResult, Warnings: append([]string(nil), emuResult.Warnings...)}
+	// The vs22 emulator imports XINPUT1_4.dll, which Windows 7 does not have.
+	// Windows resolves it from the game executable's folder, where the loader
+	// injects steamclient64.dll, so that is where the copy goes.
+	if path, err := xinput.Install(plan.GameDir, plan.Target); err != nil {
+		summary.Warnings = append(summary.Warnings, err.Error())
+	} else if path != "" {
+		summary.Emu.Files = append(summary.Emu.Files, path)
+	}
 	if launcherConfigured {
 		options.Args = confirmedArgs(args, emuResult.DLLs)
 		launcherResult, err := launchercfg.Apply(options)
@@ -1154,13 +1163,13 @@ func (s *Assistant) Apply() (State, error) {
 	for _, warning := range summary.Warnings {
 		s.warnLocked(warning)
 	}
-	s.setNoteLocked(stepApply, fmt.Sprintf("%d file(s) written.", len(emuResult.Files)))
+	s.setNoteLocked(stepApply, fmt.Sprintf("%d file(s) written.", len(summary.Emu.Files)))
 	s.setNoteLocked(stepSummary, "Configuration complete.")
 	if log != nil {
-		for _, path := range emuResult.Files {
+		for _, path := range summary.Emu.Files {
 			log.Infof("wrote %s", path)
 		}
-		for _, backup := range emuResult.Backups {
+		for _, backup := range summary.Emu.Backups {
 			log.Infof("backup %s", backup)
 		}
 		if summary.Launcher.Path != "" {

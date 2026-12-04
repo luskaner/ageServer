@@ -1,11 +1,11 @@
 // Package vcredist checks the Microsoft Visual C++ Redistributable the DLLs and
 // the emulator need.
 //
-// This repository's DLLs are built with PlatformToolset v145 and the vs26
-// emulator with VS2026, so what has to be installed is the 14.50 series: a
-// v14 redistributable has to be at least as new as the toolset that produced
-// the binary. The link the README still carries (aka.ms/vs/17) is the VS2022
-// one and does not cover them.
+// This repository's DLLs and the vs22 emulator are built with the VS2022
+// toolset (v143), so what has to be installed is the 14.40 series: a v14
+// redistributable has to be at least as new as the toolset that produced the
+// binary. The VS2022 redistributable is also the newest one that still
+// installs on Windows 7 SP1, which the vs22 emulator targets.
 package vcredist
 
 import (
@@ -19,11 +19,11 @@ import (
 )
 
 const (
-	// MinimumVersion is the oldest runtime the v145 binaries load with.
-	MinimumVersion = "14.50.0"
-	// DownloadURL is the VS2026 x64 redistributable. The page behind it serves
-	// the latest 14.50+ build.
-	DownloadURL = "https://aka.ms/vs/18/release/vc_redist.x64.exe"
+	// MinimumVersion is the oldest runtime the v143 binaries load with.
+	MinimumVersion = "14.40.0"
+	// DownloadURL is the VS2022 x64 redistributable. The page behind it serves
+	// the latest 14.4x build.
+	DownloadURL = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
 	// InstallerName is how the downloaded file is saved.
 	InstallerName = "vc_redist.x64.exe"
 	// RegistryKey is where the runtime records itself.
