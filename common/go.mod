@@ -14,7 +14,7 @@ require (
 	github.com/knadh/koanf/v2 v2.4.1
 	github.com/luskaner/ageBattleServer v1.1.0
 	github.com/luskaner/ageServer/battle-server-broadcast v1.3.3
-	github.com/miekg/dns v1.1.73
+	github.com/miekg/dns v1.1.74
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/spf13/pflag v1.1.0
 	golang.org/x/net v0.63.0
