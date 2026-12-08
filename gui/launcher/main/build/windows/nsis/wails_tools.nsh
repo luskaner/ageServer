@@ -14,7 +14,7 @@
     !define INFO_PRODUCTNAME "ageServer Launcher"
 !endif
 !ifndef INFO_PRODUCTVERSION
-    !define INFO_PRODUCTVERSION "0.0.1"
+    !define INFO_PRODUCTVERSION "2.1.0"
 !endif
 !ifndef INFO_COPYRIGHT
     !define INFO_COPYRIGHT "(c) 2026, luskaner"
@@ -170,6 +170,7 @@ RequestExecutionLevel "${REQUEST_EXECUTION_LEVEL}"
 # Install webview2 by launching the bootstrapper
 # See https://docs.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution#online-only-deployment
 !macro wails.webview2runtime
+    !ifndef WAILS_SKIP_WEBVIEW2
     !ifndef WAILS_INSTALL_WEBVIEW_DETAILPRINT
         !define WAILS_INSTALL_WEBVIEW_DETAILPRINT "Installing: WebView2 Runtime"
     !endif
@@ -201,6 +202,7 @@ RequestExecutionLevel "${REQUEST_EXECUTION_LEVEL}"
     
     SetDetailsPrint both
     ok:
+    !endif
 !macroend
 
 # Copy of APP_ASSOCIATE and APP_UNASSOCIATE macros from here https://gist.github.com/nikku/281d0ef126dbc215dd58bfd5b3a5cd5b

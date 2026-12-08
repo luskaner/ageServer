@@ -1,10 +1,12 @@
 {
 	"fixed": {
-		"file_version": "0.0.1"
+		"file_version": "2.1.0",
+		"product_version": "2.1.0"
 	},
 	"info": {
 		"0409": {
-			"ProductVersion": "0.0.1",
+			"FileVersion": "2.1.0",
+			"ProductVersion": "2.1.0",
 			"CompanyName": "luskaner",
 			"FileDescription": "ageServer launcher",
 			"LegalCopyright": "(c) 2026, luskaner",

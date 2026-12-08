@@ -22,7 +22,10 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
-var version = "development"
+// version is the launcher's own version. A build can set it at link time with
+// -X main.version=...; otherwise it is filled from the executable's metadata in
+// main, so the window never carries a release number in the source.
+var version = ""
 
 // main parses the command line, creates the window and runs it.
 //
@@ -40,6 +43,12 @@ func main() {
 
 	cliArgs := os.Args[1:]
 	startup := parseCommandLine(cliArgs)
+	if version == "" {
+		version = binaryVersion()
+	}
+	if version == "" {
+		version = "development"
+	}
 	service := newRunService(version, cliArgs, startup)
 
 	// The window the second instance of this application brings forward. It is
