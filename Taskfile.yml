@@ -23,6 +23,21 @@ tasks:
     dir: gui/launcher/main
     cmds:
       - task build
+  build-gui-launcher-config:
+    summary: Builds the Wails GUI launcher configuration application
+    dir: gui/launcher/config
+    cmds:
+      - task build
+  build-gui-battle-server-config:
+    summary: Builds the Wails GUI battle-server-manager configuration application
+    dir: gui/battle-server-manager/config
+    cmds:
+      - task build
+  build-gui-config-assistant:
+    summary: Builds the Wails GUI configuration assistant
+    dir: gui/config-assistant
+    cmds:
+      - task build
   build:
     deps:
       - build-goreleaser-cfg

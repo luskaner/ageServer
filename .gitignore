@@ -11,6 +11,8 @@ build/**/*
 !build/launcher/.gitkeep
 !build/battle-server-manager/
 !build/battle-server-manager/.gitkeep
+!build/config-assistant/
+!build/config-assistant/.gitkeep
 .goreleaser.yaml
 .tools
 tools/**/go.sum

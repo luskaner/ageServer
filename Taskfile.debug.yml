@@ -17,6 +17,7 @@ tasks:
     deps:
       - prepare-server-genCert
       - build-genCert
+      - build-gui-config
     cmds:
       - build/server/bin/genCert{{exeExt}} -r
   ensure-certificate:
@@ -41,6 +42,8 @@ tasks:
       - build-launcher
       - build-launcher-agent
       - build-battle-server-manager
+      - build-gui-config
+      - build-gui-launcher-config
       - os:prepare-launcher
     sources:
       - common/**/*
@@ -53,7 +56,9 @@ tasks:
       - task: :tools:run
         vars: { PROGRAM: 'copyLauncherResources' }
   prepare-battle-server-manager:
-    deps: [ ensure-certificate ]
+    deps:
+      - ensure-certificate
+      - build-gui-battle-server-config
     sources:
       - common/**/*
       - battle-server-manager/**/*
@@ -151,9 +156,33 @@ tasks:
   build-config-all:
     deps: [ build-config, build-config-admin-agent ]
   build-gui-config:
-    summary: Builds the Wails GUI configuration application
-    dir: gui/server/config
+    summary: Builds the Wails server configurator into the debug layout
     cmds:
-      - task build
+      - task: :build-gui-config
+      - mkdir -p build/server
+      - cp gui/server/config/bin/config{{exeExt}} build/server/config{{exeExt}}
+  build-gui-launcher-config:
+    summary: Builds the Wails launcher configurator into the debug layout
+    cmds:
+      - task: :build-gui-launcher-config
+      - mkdir -p build/launcher
+      - cp gui/launcher/config/bin/launcher-config-gui{{exeExt}} build/launcher/config{{exeExt}}
+  build-gui-battle-server-config:
+    summary: Builds the Wails manager configurator into the debug layout
+    cmds:
+      - task: :build-gui-battle-server-config
+      - mkdir -p build/battle-server-manager
+      - cp gui/battle-server-manager/config/bin/battle-server-config{{exeExt}} build/battle-server-manager/battle-server-config{{exeExt}}
+  build-gui-config-assistant:
+    summary: Builds the Wails configuration assistant into the debug layout
+    cmds:
+      - task: :build-gui-config-assistant
+      - mkdir -p build/config-assistant
+      - cp gui/config-assistant/bin/config-assistant-gui{{exeExt}} build/config-assistant/config-assistant{{exeExt}}
+  prepare-config-assistant:
+    summary: Builds the configuration assistant and the debug layout it expects
+    deps:
+      - prepare-launcher
+      - build-gui-config-assistant
 includes:
   os: ./Taskfile.debug.{{if eq OS "windows"}}other{{else}}unix{{end}}.yml
