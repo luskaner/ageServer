@@ -35,6 +35,10 @@ func main() {
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
+		// Steam's sign-in window posts the account's owned apps back through
+		// WebView2's raw message channel. The service accepts it only while it
+		// is waiting for that window and only from Steam's store origin.
+		RawMessageHandler: service.handleRawMessage,
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},

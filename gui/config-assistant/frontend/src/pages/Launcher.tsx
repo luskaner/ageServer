@@ -1,22 +1,17 @@
 import { useEffect, useState } from "react";
-import { Badge, Button, Card, Group, Stack, Text } from "@mantine/core";
-import { IconAlertTriangle, IconRefresh } from "@tabler/icons-react";
-import {
-  InfoBar,
-  PathPickerInput,
-  SectionHeading,
-  SwitchSettingCard,
-} from "@ageserver/ui";
+import { Badge, Button, Group, Stack, Text } from "@mantine/core";
+import { IconRefresh } from "@tabler/icons-react";
+import { InfoBar, PathPickerInput } from "@ageserver/ui";
 import { backend, describeError, type State } from "../api";
-import type { Commit, Run } from "../types";
+import ConfigSection from "../components/ConfigSection";
+import type { Commit } from "../types";
 
 type Props = {
   state: State;
-  run: Run;
   commit: Commit;
 };
 
-export default function Launcher({ state, run, commit }: Props) {
+export default function Launcher({ state, commit }: Props) {
   const [root, setRoot] = useState(state.launcher.root);
   const [candidates, setCandidates] = useState<string[]>([]);
   const [browseError, setBrowseError] = useState<string | null>(null);
@@ -24,6 +19,17 @@ export default function Launcher({ state, run, commit }: Props) {
   useEffect(() => setRoot(state.launcher.root), [state.launcher.root]);
 
   const launcher = state.launcher;
+  // A launcher folder is only usable once its game document is known. The
+  // assistant finds it in the full archive; the picker is the fallback.
+  const configured = Boolean(launcher.config);
+  // The folder can be found before a game is chosen: its document is only
+  // known once the game is selected, so the path is shown without asking for
+  // it again.
+  const found = launcher.detected;
+  // "UNKNOWN" is how the launcher reports a version it cannot read; the
+  // badge would otherwise upper-case it into "VUNKNOWN".
+  const version = launcher.version.replace(/^v/i, "");
+  const knownVersion = version !== "" && version.toLowerCase() !== "unknown";
 
   const find = async () => {
     setBrowseError(null);
@@ -31,7 +37,9 @@ export default function Launcher({ state, run, commit }: Props) {
       const found = await backend.LauncherCandidates();
       setCandidates(found ?? []);
       if (!found || found.length === 0) {
-        setBrowseError("No ageServer launcher was found. Pick its folder by hand.");
+        setBrowseError(
+          "No ageServer launcher was found in ./launcher, ../launcher or ../../launcher. Pick its folder by hand.",
+        );
       }
     } catch (failure) {
       setBrowseError(describeError(failure));
@@ -54,22 +62,34 @@ export default function Launcher({ state, run, commit }: Props) {
 
   return (
     <Stack gap="md" maw={900}>
-      <SwitchSettingCard
-        title="Do not configure the launcher"
-        description="The emulator configuration is still written."
-        checked={launcher.skipped}
-        onChange={(checked) => void run("Saving the answer…", () => backend.SkipLauncher(checked))}
-      />
+      <ConfigSection title="Launcher folder">
+        {browseError ? (
+          <InfoBar severity="error">
+            <Text size="sm">{browseError}</Text>
+          </InfoBar>
+        ) : null}
 
-      {!launcher.skipped ? (
-        <Card withBorder className="app-card">
-          <SectionHeading level="section" spaced>
-            Launcher folder
-          </SectionHeading>
-          <Stack gap="md" mt="xs">
+        <Stack gap="md">
+          {configured || found ? (
+            <Stack gap={6}>
+              <Text size="xs" c="dimmed">
+                The launcher is required and will be configured; choose another folder only to
+                use a different installation.
+              </Text>
+              <Group align="flex-end" gap="sm" wrap="nowrap">
+                <Text size="sm" className="path-preview" style={{ flex: 1, minWidth: 0 }}>
+                  {launcher.root}
+                </Text>
+                <Button variant="light" onClick={() => void pickRoot()}>
+                  Change folder
+                </Button>
+              </Group>
+            </Stack>
+          ) : (
             <Stack gap={4}>
               <Text size="xs" c="dimmed">
-                The folder that holds the launcher executable and its config.
+                The launcher is required. It was not found in ./launcher, ../launcher or
+                ../../launcher next to the assistant; choose its folder.
               </Text>
               <Group align="flex-end" gap="sm" wrap="nowrap">
                 <div
@@ -93,100 +113,66 @@ export default function Launcher({ state, run, commit }: Props) {
                 </Button>
               </Group>
             </Stack>
+          )}
 
-            {candidates.length > 0 ? (
-              <Stack gap={4}>
-                {candidates.map((candidate) => (
-                  <Button
-                    key={candidate}
-                    variant="subtle"
-                    size="compact-sm"
-                    justify="flex-start"
-                    className="path-preview"
-                    onClick={() => {
-                      setRoot(candidate);
-                      void commit(() => backend.SetLauncher(candidate));
-                    }}
-                  >
-                    {candidate}
-                  </Button>
-                ))}
-              </Stack>
-            ) : null}
+          {candidates.length > 0 ? (
+            <Stack gap={4}>
+              {candidates.map((candidate) => (
+                <Button
+                  key={candidate}
+                  variant="subtle"
+                  size="compact-sm"
+                  justify="flex-start"
+                  className="path-preview"
+                  onClick={() => {
+                    setRoot(candidate);
+                    void commit(() => backend.SetLauncher(candidate));
+                  }}
+                >
+                  {candidate}
+                </Button>
+              ))}
+            </Stack>
+          ) : null}
 
-            {launcher.config ? (
-              <Stack gap={4}>
-                <Group gap={6} wrap="wrap">
-                  <Text size="sm">Configuration:</Text>
-                  <Text size="sm" className="path-preview">
-                    {launcher.config}
-                  </Text>
-                </Group>
-                <Group gap={6}>
-                  <Text size="sm">Launcher version:</Text>
-                  {launcher.version ? (
-                    <Badge variant="light">v{launcher.version}</Badge>
-                  ) : (
-                    <Badge variant="light" color="gray">
-                      unknown
-                    </Badge>
-                  )}
-                  {launcher.detected ? (
-                    <Badge variant="light" color="teal">
-                      detected
-                    </Badge>
-                  ) : null}
-                </Group>
-              </Stack>
-            ) : (
-              <Text size="xs" c="dimmed">
-                A folder has not been chosen yet.
-              </Text>
-            )}
-
-            {launcher.root ? (
-              <Stack gap="sm">
-                <SwitchSettingCard
-                  title="Add --overrideHosts and --overrideCerts"
-                  description="Needs launcher 1.8.0 or newer."
-                  checked={launcher.overrideHostsCerts}
-                  onChange={(checked) =>
-                    void commit(() => backend.SetLauncherArgs(checked, launcher.sigKey))
-                  }
-                />
-                <SwitchSettingCard
-                  title="Add --sigkey-der"
-                  description="Needs launcher 1.9.0 or newer. The AgeFakeSignKey DLL only matters with this argument."
-                  checked={launcher.sigKey}
-                  onChange={(checked) =>
-                    void commit(() => backend.SetLauncherArgs(launcher.overrideHostsCerts, checked))
-                  }
-                />
-                {launcher.version && !launcher.detected ? (
-                  <InfoBar severity="warning">
-                    <Group gap={6} wrap="nowrap" align="flex-start">
-                      <IconAlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-                      <Text size="sm">
-                        The arguments are not applied when the launcher's version is unknown: edit
-                        its version file first, then return here.
-                      </Text>
-                    </Group>
-                  </InfoBar>
+          {configured ? (
+            <Stack gap={4}>
+              <Group gap={6} wrap="wrap">
+                <Text size="sm">Configuration:</Text>
+                <Text size="sm" className="path-preview">
+                  {launcher.config}
+                </Text>
+              </Group>
+              <Group gap={6}>
+                <Text size="sm">Launcher version:</Text>
+                {knownVersion ? (
+                  <Badge variant="light" tt="none">
+                    v{version}
+                  </Badge>
+                ) : (
+                  <Badge variant="light" color="gray">
+                    unknown
+                  </Badge>
+                )}
+                {launcher.detected ? (
+                  <Badge variant="light" color="teal">
+                    detected
+                  </Badge>
                 ) : null}
-              </Stack>
-            ) : null}
-          </Stack>
-        </Card>
-      ) : null}
+              </Group>
+            </Stack>
+          ) : found ? (
+            <Text size="xs" c="dimmed">
+              Choose a game in the previous step to read its configuration.
+            </Text>
+          ) : (
+            <Text size="xs" c="dimmed">
+              A launcher folder has not been found or chosen yet.
+            </Text>
+          )}
 
-      {!launcher.skipped && browseError ? (
-        <InfoBar severity="error">
-          <Group gap={6} wrap="nowrap" align="flex-start">
-            <IconAlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-            <Text size="sm">{browseError}</Text>
-          </Group>
-        </InfoBar>
-      ) : null}
+        </Stack>
+      </ConfigSection>
     </Stack>
   );
 }

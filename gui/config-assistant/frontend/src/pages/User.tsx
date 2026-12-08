@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Card, Select, Stack, Text, TextInput } from "@mantine/core";
-import { InfoBar, SectionHeading } from "@ageserver/ui";
+import { Select, Stack, Text, TextInput } from "@mantine/core";
+import { InfoBar } from "@ageserver/ui";
 import type { Values } from "../../bindings/github.com/luskaner/ageServer/config-assistant/usercfg/models";
 import { backend, type State } from "../api";
+import ConfigSection from "../components/ConfigSection";
 import type { Commit } from "../types";
 
 type Props = {
@@ -38,6 +39,18 @@ export default function User({ state, commit }: Props) {
     }
   };
 
+  if (!state.useEmu) {
+    return (
+      <Stack gap="md" maw={760}>
+        <InfoBar severity="info">
+          <Text size="sm">
+            The official launcher is selected: the Goldberg account values are not used.
+          </Text>
+        </InfoBar>
+      </Stack>
+    );
+  }
+
   return (
     <Stack gap="md" maw={760}>
       {(state.userIssues ?? []).length > 0 ? (
@@ -55,11 +68,13 @@ export default function User({ state, commit }: Props) {
         </InfoBar>
       ) : null}
 
-      <Card withBorder className="app-card">
-        <SectionHeading level="section" spaced>
-          Account values
-        </SectionHeading>
-        <Stack gap="md" mt="xs">
+      <Text size="xs" c="dimmed">
+        These values are written to the launcher's user configuration on apply; they do not install
+        or start anything.
+      </Text>
+
+      <ConfigSection title="Account values">
+        <Stack gap="md">
           <TextInput
             label="Account name"
             description="Shown by the game and used for the profile folder."
@@ -70,7 +85,7 @@ export default function User({ state, commit }: Props) {
           />
           <TextInput
             label="Steam ID"
-            description="The 17-digit SteamID64. Leave empty to keep the emulator's default."
+            description="The 17-digit SteamID64. Leave it empty and the emulator generates a random one on first run: there is no default."
             placeholder="76561198000000000"
             value={values.accountSteamId}
             onChange={(event) => update({ ...values, accountSteamId: event.currentTarget.value })}
@@ -88,7 +103,7 @@ export default function User({ state, commit }: Props) {
           />
           <Select
             label="Country"
-            description="The ISO country the game reports, from the README's table."
+            description="The ISO country the game reports."
             placeholder="Automatic (US)"
             searchable
             clearable
@@ -97,12 +112,7 @@ export default function User({ state, commit }: Props) {
             onChange={(value) => update({ ...values, ipCountry: value ?? "" }, true)}
           />
         </Stack>
-      </Card>
-
-      <Text size="xs" c="dimmed">
-        These values are written to the launcher's user configuration on apply; they do not install
-        or start anything.
-      </Text>
+      </ConfigSection>
     </Stack>
   );
 }

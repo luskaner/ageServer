@@ -26,6 +26,24 @@ The library owns the wizard's state and the order of the rail. The frontend
 must not derive a step's state on its own: `State.Steps` is what paints the
 rail, and `Step.State` is what enables Next.
 
+## The launcher's general configuration
+
+The wizard also edits the ageServer launcher's `config.toml` and the chosen
+game's `config.<game>.toml`: the **Server** and **Connection and
+certificates** pages write the values of `State.General.Config`
+(`launchercfg.General`). The library reads them with
+`launchercfg.ReadGeneral` (`launcher.ReadDocument`, never `LoadConfig`, so no
+environment variable or flag is saved) and writes them with
+`launchercfg.ApplyGeneral` (`launcher.SaveDocument`, only the keys the pages
+changed, comments intact). The launcher is required: the assistant finds it in
+`./launcher`, `../launcher` or `../../launcher` next to its executable, and
+only shows the folder picker when none of those exists. It finds the server and
+battle-server-manager in the same places; the full archive ships all three.
+
+Every per-game rule (certificate store, battle server, metadata isolation) is
+the launcher's own (`launcher.ValidateMain`/`ValidateGame`), painted from
+`State.General.Config.Issues`; the window does not keep a second table.
+
 ## The library
 
 `go.mod` pins the published module and the workspace resolves the library from

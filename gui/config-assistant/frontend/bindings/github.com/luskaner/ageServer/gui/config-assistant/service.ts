@@ -7,7 +7,7 @@
  * It owns no logic: the companion library keeps the wizard's state and performs
  * every step, and this is the window around it. Every call is forwarded, the
  * library's narration becomes an event, and the two things only a window can do
- * (the native folder picker and opening a folder in the file manager) live here.
+ * (the native folder picker and opening a folder or a file) live here.
  * @module
  */
 
@@ -20,7 +20,18 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as assistant$0 from "../../config-assistant/assistant/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as launchercfg$0 from "../../config-assistant/launchercfg/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as usercfg$0 from "../../config-assistant/usercfg/models.js";
+
+/**
+ * AddDefenderExclusion adds the full archive folder to Windows Defender's
+ * exclusions, asking Windows for elevation.
+ */
+export function AddDefenderExclusion(): $CancellablePromise<assistant$0.DefenderInfo> {
+    return $Call.ByID(3633919041);
+}
 
 /**
  * Apply writes the emulator and the launcher configuration.
@@ -30,10 +41,17 @@ export function Apply(): $CancellablePromise<assistant$0.State> {
 }
 
 /**
- * Begin marks the welcome page as seen.
+ * Begin marks the welcome page as seen and records the chosen setup mode.
  */
-export function Begin(): $CancellablePromise<assistant$0.State> {
-    return $Call.ByID(2021277550);
+export function Begin(mode: string): $CancellablePromise<assistant$0.State> {
+    return $Call.ByID(2021277550, mode);
+}
+
+/**
+ * BrowseFile asks the system for a file, which the BattleServer.exe path needs.
+ */
+export function BrowseFile(title: string): $CancellablePromise<string> {
+    return $Call.ByID(100928105, title);
 }
 
 /**
@@ -48,6 +66,13 @@ export function BrowseFolder(title: string): $CancellablePromise<string> {
  */
 export function Close(): $CancellablePromise<void> {
     return $Call.ByID(3215732723);
+}
+
+/**
+ * DefenderStatus reads Windows Defender's state for the welcome warning.
+ */
+export function DefenderStatus(): $CancellablePromise<assistant$0.DefenderInfo> {
+    return $Call.ByID(1701365588);
 }
 
 /**
@@ -86,6 +111,14 @@ export function LogPath(): $CancellablePromise<string> {
 }
 
 /**
+ * OpenBattleServerEditor starts the battle-server-manager's editor at the
+ * game's document, when it exists; otherwise the editor opens its start screen.
+ */
+export function OpenBattleServerEditor(): $CancellablePromise<void> {
+    return $Call.ByID(4075635345);
+}
+
+/**
  * OpenFolder opens a folder or a file in the system's file manager.
  */
 export function OpenFolder(path: string): $CancellablePromise<void> {
@@ -93,10 +126,28 @@ export function OpenFolder(path: string): $CancellablePromise<void> {
 }
 
 /**
- * OpenLog opens the operation log's folder.
+ * OpenLauncherEditor starts the launcher's own configuration editor, opened at
+ * the documents this run configured. The editor runs on its own so its window
+ * outlives the assistant's.
+ */
+export function OpenLauncherEditor(): $CancellablePromise<void> {
+    return $Call.ByID(3948791512);
+}
+
+/**
+ * OpenLog opens the operation log with the system's default application.
  */
 export function OpenLog(): $CancellablePromise<void> {
     return $Call.ByID(624031013);
+}
+
+/**
+ * OpenServerEditor starts the server configuration editor. The editor searches
+ * its own resources/config folder, so it runs with the server folder as its
+ * working directory.
+ */
+export function OpenServerEditor(): $CancellablePromise<void> {
+    return $Call.ByID(3072584255);
 }
 
 /**
@@ -114,6 +165,20 @@ export function Prepare(force: boolean): $CancellablePromise<assistant$0.State> 
 }
 
 /**
+ * PrepareEmulator downloads and verifies the Goldberg emulator only.
+ */
+export function PrepareEmulator(force: boolean): $CancellablePromise<assistant$0.State> {
+    return $Call.ByID(2739299395, force);
+}
+
+/**
+ * PrepareFullRelease downloads and verifies the signed full release only.
+ */
+export function PrepareFullRelease(force: boolean): $CancellablePromise<assistant$0.State> {
+    return $Call.ByID(589243250, force);
+}
+
+/**
  * RefreshVC re-reads the redistributable's state.
  */
 export function RefreshVC(): $CancellablePromise<assistant$0.State> {
@@ -128,10 +193,25 @@ export function SelectGame(gameID: string): $CancellablePromise<assistant$0.Stat
 }
 
 /**
- * SelectTargetOS sets the operating system the game will run on.
+ * SetBattleServer stores the optional battle-server-manager answer.
  */
-export function SelectTargetOS(value: string): $CancellablePromise<assistant$0.State> {
-    return $Call.ByID(1345801162, value);
+export function SetBattleServer(enabled: boolean, managerDir: string, exe: string): $CancellablePromise<assistant$0.State> {
+    return $Call.ByID(1822758918, enabled, managerDir, exe);
+}
+
+/**
+ * SetCertificateMode chooses whether Goldberg or the launcher handles the
+ * server certificate and hosts.
+ */
+export function SetCertificateMode(mode: string): $CancellablePromise<assistant$0.State> {
+    return $Call.ByID(3392470521, mode);
+}
+
+/**
+ * SetDLCMode chooses how the DLC page is filled: by hand or from Steam.
+ */
+export function SetDLCMode(mode: string): $CancellablePromise<assistant$0.State> {
+    return $Call.ByID(3376098235, mode);
 }
 
 /**
@@ -153,6 +233,23 @@ export function SetEmuDir(path: string): $CancellablePromise<assistant$0.State> 
  */
 export function SetGameDir(path: string): $CancellablePromise<assistant$0.State> {
     return $Call.ByID(3248916656, path);
+}
+
+/**
+ * SetGameInstall chooses a detected installation, a source (automatic, native
+ * Steam, Microsoft Store, Steam Wine/CrossOver or a manual Steam folder), or
+ * the automatic official launcher.
+ */
+export function SetGameInstall(path: string): $CancellablePromise<assistant$0.State> {
+    return $Call.ByID(1686013492, path);
+}
+
+/**
+ * SetGeneral stores the launcher's general configuration the two new steps
+ * edited.
+ */
+export function SetGeneral(general: launchercfg$0.General): $CancellablePromise<assistant$0.State> {
+    return $Call.ByID(3579220969, general);
 }
 
 /**
@@ -184,6 +281,13 @@ export function SetOptionalDLLs(names: string[] | null): $CancellablePromise<ass
 }
 
 /**
+ * SetStartLauncher records whether Finish should open the launcher.
+ */
+export function SetStartLauncher(start: boolean): $CancellablePromise<assistant$0.State> {
+    return $Call.ByID(78974493, start);
+}
+
+/**
  * SetUser validates and stores the [user::general] values.
  */
 export function SetUser(values: usercfg$0.Values): $CancellablePromise<assistant$0.State> {
@@ -191,10 +295,10 @@ export function SetUser(values: usercfg$0.Values): $CancellablePromise<assistant
 }
 
 /**
- * SkipLauncher records that the run finishes without editing the launcher.
+ * StartLauncher opens the configured launcher; Finish calls it before closing.
  */
-export function SkipLauncher(skip: boolean): $CancellablePromise<assistant$0.State> {
-    return $Call.ByID(784731894, skip);
+export function StartLauncher(): $CancellablePromise<void> {
+    return $Call.ByID(4074191559);
 }
 
 /**
@@ -202,4 +306,26 @@ export function SkipLauncher(skip: boolean): $CancellablePromise<assistant$0.Sta
  */
 export function State(): $CancellablePromise<assistant$0.State> {
     return $Call.ByID(1463670278);
+}
+
+/**
+ * SteamReadDLCs reads the account's owned DLCs again.
+ */
+export function SteamReadDLCs(): $CancellablePromise<assistant$0.State> {
+    return $Call.ByID(2343414309);
+}
+
+/**
+ * SteamSignIn opens Steam's own sign-in page and reads the DLCs the account
+ * owns.
+ */
+export function SteamSignIn(): $CancellablePromise<assistant$0.State> {
+    return $Call.ByID(3364104689);
+}
+
+/**
+ * SteamSignOut forgets the Steam account the DLC page used.
+ */
+export function SteamSignOut(): $CancellablePromise<assistant$0.State> {
+    return $Call.ByID(2708947218);
 }

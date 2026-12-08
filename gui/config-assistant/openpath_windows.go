@@ -4,17 +4,23 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 )
 
-// openPath opens a folder or reveals a file with Explorer.
+// openPath opens a file with its default application, or a folder in Explorer.
 func openPath(path string) error {
-	command := exec.Command("explorer.exe", path)
+	var command *exec.Cmd
+	if info, err := os.Stat(path); err == nil && info.IsDir() {
+		command = exec.Command("explorer.exe", path)
+	} else {
+		command = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", path)
+	}
 	if err := command.Start(); err != nil {
 		return fmt.Errorf("open %s: %w", path, err)
 	}
-	// Explorer returns a non-zero code even when it opened the folder, so the
-	// process is not waited for.
+	// Explorer and rundll32 return before the application has opened the path,
+	// so the process is not waited for.
 	_ = command.Process.Release()
 	return nil
 }

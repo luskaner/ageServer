@@ -3,6 +3,9 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as bsmcfg$0 from "../bsmcfg/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as downloads$0 from "../downloads/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -22,6 +25,26 @@ import * as vcredist$0 from "../vcredist/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as launcher$0 from "../../launcher-common/launcher/models.js";
+
+/**
+ * BattleServerState is the optional battle-server-manager step: the manager
+ * installation and the game's BattleServer.exe that it will start.
+ */
+export interface BattleServerState {
+    "enabled": boolean;
+    "managerDir": string;
+    "managerExe": string;
+    "configPath": string;
+    "exe": string;
+    "managerValid": boolean;
+    "exeValid": boolean;
+    "issue": string;
+
+    /**
+     * Candidates are the BattleServer.exe files found on this machine right now.
+     */
+    "candidates": bsmcfg$0.Candidate[] | null;
+}
 
 /**
  * CatalogGame is one game of the picker.
@@ -54,6 +77,113 @@ export interface CatalogGame {
 }
 
 /**
+ * DLCState is the DLC page: how its selection is filled and the Steam account
+ * the automatic mode uses.
+ */
+export interface DLCState {
+    /**
+     * Mode is DLCModeManual or DLCModeSteam.
+     */
+    "mode": string;
+
+    /**
+     * SignedIn reports an account identified by Steam's sign-in.
+     */
+    "signedIn": boolean;
+    "steamId": string;
+
+    /**
+     * Owned and Available count this game's DLC entries.
+     */
+    "owned": number;
+    "available": number;
+
+    /**
+     * SyncedAt is when the last read succeeded, in RFC 3339.
+     */
+    "syncedAt": string;
+
+    /**
+     * FromSteam reports that the current selection came from a read.
+     */
+    "fromSteam": boolean;
+
+    /**
+     * Error is the last sign-in or read failure.
+     */
+    "error": string;
+}
+
+/**
+ * Decision is one value of the summary and where it came from: the automatic
+ * setup, the user, or the launcher's default.
+ */
+export interface Decision {
+    "label": string;
+    "value": string;
+
+    /**
+     * automatic, user or default
+     */
+    "source": string;
+}
+
+/**
+ * DefenderInfo is what the welcome page needs to offer the antivirus
+ * exclusion: whether Windows Defender is running, which folder the assistant
+ * ships in, and whether that folder is already excluded.
+ */
+export interface DefenderInfo {
+    "supported": boolean;
+    "active": boolean;
+    "folder": string;
+    "excluded": boolean;
+
+    /**
+     * Restricted reports that Windows hides the exclusion list from this
+     * process because it is not elevated. A standard user cannot read the
+     * current exclusions; the elevated add verifies the folder itself.
+     */
+    "restricted": boolean;
+}
+
+/**
+ * EditorsState is where the suite's full configuration editors are, when they
+ * ship beside the launcher. The summary offers them to change what the wizard
+ * does not cover.
+ */
+export interface EditorsState {
+    "launcher": string;
+    "server": string;
+    "manager": string;
+}
+
+/**
+ * GameInstall is one installation of the selected game the page can offer.
+ */
+export interface GameInstall {
+    "path": string;
+    "source": string;
+    "windowsApps": boolean;
+}
+
+/**
+ * GeneralState is the launcher's general configuration as the two new
+ * steps of the rail paint it.
+ */
+export interface GeneralState {
+    /**
+     * Loaded reports that both documents were read and can be edited.
+     */
+    "loaded": boolean;
+
+    /**
+     * Config is the effective configuration the steps edit.
+     */
+    "config": launchercfg$0.General;
+}
+
+/**
  * IsolationState is the userData answer as the window paints it.
  */
 export interface IsolationState {
@@ -80,13 +210,18 @@ export interface LauncherState {
     "config": string;
     "version": string;
     "detected": boolean;
-    "skipped": boolean;
 
     /**
      * OverrideHostsCerts and SigKey are the arguments that will be written.
      */
     "overrideHostsCerts": boolean;
     "sigKey": boolean;
+
+    /**
+     * CertificateMode is how certificates and hosts are handled: emulator or
+     * one of the launcher's system modes.
+     */
+    "certificateMode": string;
 }
 
 /**
@@ -114,14 +249,30 @@ export interface Requirements {
 export interface State {
     "version": string;
     "hostOs": string;
-    "targetOs": string;
-    "targetName": string;
-    "targetIsHost": boolean;
+
+    /**
+     * Mode is ModeSimple or ModeAdvanced.
+     */
+    "mode": string;
     "steps": Step[] | null;
     "games": CatalogGame[] | null;
     "gameId": string;
     "gameName": string;
     "gameExe": string;
+
+    /**
+     * UseEmu says the Goldberg loader is part of the configuration. An
+     * official launcher leaves it out.
+     */
+    "useEmu": boolean;
+    "gameSource": string;
+
+    /**
+     * OfficialSteam reports whether this game has the native Steam launcher
+     * on this platform.
+     */
+    "officialSteam": boolean;
+    "installs": GameInstall[] | null;
 
     /**
      * GameDirValid reports whether the folder check passed.
@@ -139,14 +290,30 @@ export interface State {
     "selectedDlcs": string[] | null;
     "unlockAll": boolean;
     "hasDlcs": boolean;
+    "dlc": DLCState;
     "dlls": emu$0.DLL[] | null;
     "optionalDlls": string[] | null;
     "launcher": LauncherState;
+    "general": GeneralState;
+    "battleServer": BattleServerState;
+    "editors": EditorsState;
     "requirements": Requirements;
     "cacheRoot": string;
     "logPath": string;
     "summary": Summary;
     "warnings": string[] | null;
+
+    /**
+     * ArchiveRoot is the full archive folder that contains the assistant. The
+     * simple setup downloads and installs the emulator there.
+     */
+    "archiveRoot": string;
+
+    /**
+     * StartLauncher is the summary's answer: start the launcher when the
+     * assistant closes.
+     */
+    "startLauncher": boolean;
 }
 
 /**
@@ -185,7 +352,15 @@ export interface Summary {
     "applied": boolean;
     "emu": emu$0.Result;
     "launcher": launchercfg$0.Result;
+    "general": launchercfg$0.GeneralResult;
+    "battleServer": bsmcfg$0.Result;
     "validation": launcher$0.ValidationError[] | null;
     "warnings": string[] | null;
     "logPath": string;
+
+    /**
+     * Decisions says what was configured and whether the automatic setup, the
+     * user or the launcher's default decided it.
+     */
+    "decisions": Decision[] | null;
 }

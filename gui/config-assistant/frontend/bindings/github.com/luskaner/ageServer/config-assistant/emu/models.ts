@@ -9,8 +9,7 @@ export interface DLL {
 
     /**
      * Required is the README's list for the game; Optional is offered with a
-     * note (Age3FakeOnline is suspected unnecessary, AgeFakeSignKey is inert
-     * without --sigkey-der).
+     * note (AgeFakeSignKey is inert without --sigkey-der).
      */
     "required": boolean;
     "note": string;

@@ -1,10 +1,13 @@
 import { Events } from "@wailsio/runtime";
 import * as Bindings from "../bindings/github.com/luskaner/ageServer/gui/config-assistant";
-import type { State } from "../bindings/github.com/luskaner/ageServer/config-assistant/assistant/models";
+import type {
+  DefenderInfo,
+  State,
+} from "../bindings/github.com/luskaner/ageServer/config-assistant/assistant/models";
 
 export const backend = Bindings.Service;
 
-export type { State };
+export type { DefenderInfo, State };
 
 export type Step = NonNullable<State["steps"]>[number];
 

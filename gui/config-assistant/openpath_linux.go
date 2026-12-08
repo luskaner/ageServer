@@ -7,7 +7,7 @@ import (
 	"os/exec"
 )
 
-// openPath opens a folder with the desktop's file manager.
+// openPath opens a file or a folder with the default application.
 func openPath(path string) error {
 	if err := exec.Command("xdg-open", path).Start(); err != nil {
 		return fmt.Errorf("open %s: %w", path, err)

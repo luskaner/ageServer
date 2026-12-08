@@ -7,7 +7,7 @@ import (
 	"os/exec"
 )
 
-// openPath opens a folder or reveals a file with Finder.
+// openPath opens a file or a folder with the default application.
 func openPath(path string) error {
 	if err := exec.Command("open", path).Start(); err != nil {
 		return fmt.Errorf("open %s: %w", path, err)

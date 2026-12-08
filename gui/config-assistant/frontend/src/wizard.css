@@ -7,17 +7,19 @@
     --wizard-rail-bg: rgba(255, 255, 255, 0.03);
     --wizard-rail-border: rgba(255, 255, 255, 0.07);
     --wizard-actions-bg: #171a20;
+    --wizard-apply-bar: rgba(255, 255, 255, 0.18);
 }
 
 [data-mantine-color-scheme='light'] {
     --wizard-rail-bg: rgba(255, 255, 255, 0.5);
     --wizard-rail-border: rgba(0, 0, 0, 0.07);
     --wizard-actions-bg: #f5f5f6;
+    --wizard-apply-bar: rgba(0, 0, 0, 0.14);
 }
 
 .wizard-shell {
     display: grid;
-    grid-template-columns: 240px minmax(0, 1fr);
+    grid-template-columns: 220px minmax(0, 1fr);
     height: 100vh;
     overflow: hidden;
 }
@@ -26,10 +28,10 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    padding: 22px 12px 18px;
+    padding: 20px 10px 16px;
     border-right: 1px solid var(--wizard-rail-border);
     background: var(--wizard-rail-bg);
-    overflow-y: auto;
+    overflow: hidden;
 }
 
 .wizard-brand {
@@ -38,9 +40,12 @@
 
 .wizard-nav {
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
-    gap: 2px;
-    margin: 22px 0 0;
+    gap: 1px;
+    min-height: 0;
+    margin: 16px 0 0;
+    overflow-y: auto;
 }
 
 /* A WinUI 3 navigation item: a neutral rounded row, the accent bar on its
@@ -49,10 +54,10 @@
     position: relative;
     display: flex;
     align-items: flex-start;
-    gap: 12px;
+    gap: 10px;
     width: 100%;
-    min-height: 40px;
-    padding: 8px;
+    min-height: 36px;
+    padding: 6px 8px;
     border: 0;
     border-radius: 4px;
     background: transparent;
@@ -103,6 +108,15 @@
     opacity: 1;
 }
 
+.wizard-nav-item[data-locked='true'] {
+    cursor: default;
+}
+
+.wizard-nav-item[data-locked='true']:hover {
+    background: transparent;
+    color: var(--mantine-color-dimmed);
+}
+
 .wizard-nav-item[data-state='failed'] {
     color: var(--mantine-color-red-5);
 }
@@ -148,21 +162,61 @@
     font-weight: 600;
 }
 
-.wizard-nav-note {
+.wizard-nav-meta {
     display: block;
+    overflow: hidden;
     margin-top: 2px;
     font-size: 11px;
-    line-height: 1.3;
-    opacity: 0.75;
-    word-break: break-word;
+    line-height: 1.25;
+    color: var(--mantine-color-dimmed);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wizard-nav-item[data-state='active'] .wizard-nav-meta {
+    color: var(--mantine-primary-color-filled);
+    opacity: 1;
 }
 
 .wizard-rail-footer {
     display: flex;
+    flex: 0 0 auto;
     flex-direction: column;
     gap: 2px;
-    margin-top: auto;
-    padding: 16px 8px 0;
+    padding: 12px 8px 0;
+}
+
+/* At 125% scaling the viewport is about 449 CSS pixels high, and the normal
+   navigation leaves the last two steps below the visible rail. Compact the
+   rows so Apply and Summary, including their state, stay visible. */
+@media (max-height: 560px) {
+    .wizard-rail {
+        padding: 12px 8px 8px;
+    }
+
+    .wizard-brand {
+        padding: 0 6px;
+    }
+
+    .wizard-nav {
+        gap: 0;
+        margin-top: 8px;
+    }
+
+    .wizard-nav-item {
+        min-height: 34px;
+        padding: 3px 8px;
+    }
+
+    .wizard-nav-meta {
+        margin-top: 0;
+        font-size: 10px;
+        line-height: 1.15;
+    }
+
+    .wizard-rail-footer {
+        padding: 6px 6px 0;
+    }
 }
 
 /* ===== Main column ===== */
@@ -196,17 +250,17 @@
 /* A thin translucent thumb, so the scrolling page keeps the window's material
    instead of drawing the WebView's default track over it. */
 .wizard-body::-webkit-scrollbar,
-.wizard-rail::-webkit-scrollbar {
+.wizard-nav::-webkit-scrollbar {
     width: 12px;
 }
 
 .wizard-body::-webkit-scrollbar-track,
-.wizard-rail::-webkit-scrollbar-track {
+.wizard-nav::-webkit-scrollbar-track {
     background: transparent;
 }
 
 .wizard-body::-webkit-scrollbar-thumb,
-.wizard-rail::-webkit-scrollbar-thumb {
+.wizard-nav::-webkit-scrollbar-thumb {
     border: 3px solid transparent;
     border-radius: 999px;
     background: color-mix(in srgb, var(--mantine-color-text) 18%, transparent);
@@ -214,7 +268,7 @@
 }
 
 .wizard-body::-webkit-scrollbar-thumb:hover,
-.wizard-rail::-webkit-scrollbar-thumb:hover {
+.wizard-nav::-webkit-scrollbar-thumb:hover {
     background: color-mix(in srgb, var(--mantine-color-text) 30%, transparent);
     background-clip: content-box;
 }
@@ -232,10 +286,41 @@
     gap: 8px;
 }
 
+/* ===== Apply countdown =====
+   The simple setup writes by itself after a short wait, and that wait is drawn
+   inside the button it belongs to: a bar emptying behind the label, as the
+   launcher's own countdown does, so the footer stays one row and the wait reads
+   as part of the action it delays. */
+.wizard-apply-countdown-button {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+}
+
+.wizard-apply-countdown {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: -1;
+    background: var(--wizard-apply-bar);
+    /* The width is the time left, written by the countdown's state. A stylesheet
+       alone cannot carry it: with reduced motion the animation is off, and a bar
+       sized by one would be invisible while the timer still fires. */
+    transition: width 1s linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wizard-apply-countdown {
+        transition: none;
+    }
+}
+
 .path-preview {
     font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
     font-size: 12px;
-    word-break: break-all;
+    /* A path breaks at its separators, not in the middle of a name: 'Re told' */
+    /* and 'emulato r' are not words a person reads. */
+    overflow-wrap: anywhere;
+    word-break: normal;
 }
 
 .game-row {
@@ -248,6 +333,195 @@
 
 .selected-row {
     border-color: var(--mantine-primary-color-filled) !important;
+}
+
+/* ===== Mode cards (welcome) =====
+   Two answers, the recommended one carrying a badge: the choice is a card a
+   person picks, not a segmented control above a paragraph. */
+.mode-card {
+    display: block;
+    width: 100%;
+    min-height: 116px;
+    padding: 16px;
+    border: 1px solid var(--app-card-border);
+    border-radius: var(--mantine-radius-md);
+    background: var(--app-card-bg);
+    color: var(--mantine-color-text);
+    text-align: left;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.mode-card:hover {
+    background: var(--app-card-row-hover, rgba(255, 255, 255, 0.05));
+}
+
+.mode-card.selected {
+    border-color: var(--mantine-primary-color-filled);
+    box-shadow: inset 0 0 0 1px var(--mantine-primary-color-filled);
+}
+
+.mode-radio {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    margin-top: 2px;
+    border: 1.5px solid color-mix(in srgb, var(--mantine-color-text) 45%, transparent);
+    border-radius: 50%;
+}
+
+.mode-card.selected .mode-radio {
+    border-color: var(--mantine-primary-color-filled);
+}
+
+.mode-card.selected .mode-radio::after {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--mantine-primary-color-filled);
+}
+
+/* ===== Game chips =====
+   The catalogue is a row of choices, not five full-width rows: at nine steps
+   the page has to keep the installation and the folders above the fold. */
+.game-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    padding: 8px 12px;
+    border: 1px solid var(--app-card-border);
+    border-radius: var(--mantine-radius-sm);
+    background: transparent;
+    color: var(--mantine-color-text);
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.game-chip:hover {
+    background: var(--app-card-row-hover, rgba(255, 255, 255, 0.05));
+}
+
+.game-chip.selected {
+    border-color: var(--mantine-primary-color-filled);
+    background: color-mix(in srgb, var(--mantine-primary-color-filled) 14%, transparent);
+}
+
+.game-chip-name {
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.game-chip.selected .game-chip-name {
+    font-weight: 600;
+}
+
+/* ===== Radio rows =====
+   Installations and launch choices are one list of answers: the selected row
+   keeps the accent border and fills its dot, instead of painting the whole
+   row as a second card. */
+.radio-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 12px;
+    border: 1px solid var(--app-card-border);
+    border-radius: var(--mantine-radius-sm);
+    background: transparent;
+    color: var(--mantine-color-text);
+    text-align: left;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.radio-row:hover {
+    background: var(--app-card-row-hover, rgba(255, 255, 255, 0.05));
+}
+
+.radio-row.selected {
+    border-color: var(--mantine-primary-color-filled);
+    background: color-mix(in srgb, var(--mantine-primary-color-filled) 8%, transparent);
+}
+
+.radio-dot {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    margin-top: 2px;
+    border: 1.5px solid color-mix(in srgb, var(--mantine-color-text) 45%, transparent);
+    border-radius: 50%;
+}
+
+.radio-row.selected .radio-dot {
+    border-color: var(--mantine-primary-color-filled);
+}
+
+.radio-row.selected .radio-dot::after {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--mantine-primary-color-filled);
+}
+
+.radio-row-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.radio-row-path {
+    overflow: hidden;
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* A path in the review table wraps at its separators, so a narrow window
+   does not hide the folder behind an ellipsis. */
+.path-wrap {
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+
+/* ===== Done banner ===== */
+.done-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 16px;
+    border: 1px solid rgba(74, 222, 128, 0.3);
+    border-radius: var(--mantine-radius-md);
+    background: rgba(74, 222, 128, 0.1);
+}
+
+.done-banner-icon {
+    flex-shrink: 0;
+    margin-top: 1px;
+    color: #4ade80;
+}
+
+[data-mantine-color-scheme='light'] .done-banner {
+    border-color: #b7dfc1;
+    background: #e6f4ea;
+}
+
+[data-mantine-color-scheme='light'] .done-banner-icon {
+    color: #1a7f37;
 }
 
 /* The clickable rows of a card read as one list item each, not as a second
@@ -267,4 +541,22 @@
 
 .row-button:hover {
     background: var(--app-card-row-hover, rgba(255, 255, 255, 0.05));
+}
+
+/* The Steam list reports what Steam installed; it is not an editable selection.
+   The kit dims a disabled box to 0.45, which makes a checked box look empty, so
+   the box keeps its full paint here and only the label stays muted. */
+.dlc-readonly .winui-checkbox .mantine-Checkbox-input:disabled {
+    opacity: 1;
+}
+
+.dlc-readonly .winui-checkbox .mantine-Checkbox-input:disabled + .mantine-Checkbox-icon {
+    opacity: 1;
+    /* Mantine paints a disabled check in the dimmed colour; the box is a status
+       here, so the check keeps the contrast colour it has when editable. */
+    color: var(--mantine-primary-color-contrast);
+}
+
+.dlc-readonly .winui-checkbox .mantine-Checkbox-label {
+    opacity: 0.75;
 }
