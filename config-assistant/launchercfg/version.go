@@ -22,12 +22,13 @@ func (v Version) Known() bool {
 	return v.Raw != ""
 }
 
-// String is the dotted version.
+// String is the dotted version the interface shows. The PE resource always
+// carries a fourth component; releases use three (v2.1.0), so it is left out.
 func (v Version) String() string {
 	if !v.Known() {
 		return "unknown"
 	}
-	return v.Raw
+	return fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch)
 }
 
 // AtLeast compares against a dotted minimum.
@@ -132,9 +133,6 @@ func capabilityReport(exePath string, version Version) (Capabilities, []string) 
 	}
 	if !capabilities.OverrideHostsCerts {
 		notes = append(notes, "This launcher predates 1.8.0: --overrideHosts and --overrideCerts are not added, and AgeFakeHostsCerts.dll will only handle host resolution if the launcher is newer.")
-	}
-	if !capabilities.SigKey {
-		notes = append(notes, "This launcher does not support {SigKeyFilePath}: --sigkey-der is not added, and AgeFakeSignKey.dll stays inert.")
 	}
 	return capabilities, notes
 }

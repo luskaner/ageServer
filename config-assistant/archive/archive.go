@@ -94,7 +94,7 @@ func extract(count int, at func(index int) (entry, error), dest string) error {
 	if count > MaxEntries {
 		return fmt.Errorf("the archive has %d entries, more than the %d allowed", count, MaxEntries)
 	}
-	for index := 0; index < count; index++ {
+	for index := range count {
 		current, err := at(index)
 		if err != nil {
 			return err

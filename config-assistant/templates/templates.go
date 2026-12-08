@@ -118,7 +118,7 @@ func isMissing(err error) bool {
 // SplitLanguages turns supported_languages.txt into its values.
 func SplitLanguages(content []byte) []string {
 	var languages []string
-	for _, line := range strings.Split(string(content), "\n") {
+	for line := range strings.SplitSeq(string(content), "\n") {
 		value := strings.TrimSpace(strings.TrimSuffix(line, "\r"))
 		if value != "" {
 			languages = append(languages, value)
@@ -160,7 +160,7 @@ func DLCs(gameID string) ([]DLC, error) {
 func ParseAppINI(content []byte) []DLC {
 	var entries []DLC
 	group := ""
-	for _, line := range strings.Split(string(content), "\n") {
+	for line := range strings.SplitSeq(string(content), "\n") {
 		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
 		if !strings.HasPrefix(line, "#") {
 			continue
@@ -211,7 +211,7 @@ func RenderAppINI(gameID string, unlocked map[string]bool, unlockAll bool, extra
 	}
 	var builder strings.Builder
 	seen := make(map[string]bool)
-	for _, raw := range strings.Split(string(templates.AppINI), "\n") {
+	for raw := range strings.SplitSeq(string(templates.AppINI), "\n") {
 		line := strings.TrimSuffix(raw, "\r")
 		trimmed := strings.TrimSpace(line)
 		switch {
@@ -226,8 +226,8 @@ func RenderAppINI(gameID string, unlocked map[string]bool, unlockAll bool, extra
 			builder.WriteString("unlock_all=" + value + newline)
 			continue
 		}
-		if strings.HasPrefix(trimmed, "#") {
-			comment := strings.TrimSpace(strings.TrimPrefix(trimmed, "#"))
+		if after, ok := strings.CutPrefix(trimmed, "#"); ok {
+			comment := strings.TrimSpace(after)
 			id, _, found := strings.Cut(comment, "=")
 			if found && isDigits(strings.TrimSpace(id)) {
 				id = strings.TrimSpace(id)

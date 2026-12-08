@@ -2,6 +2,7 @@ package templates
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/luskaner/ageServer/common/game"
@@ -81,8 +82,8 @@ func RenderReadme(content string) (string, error) {
 
 	// Replace from the end: the line numbers of the earlier blocks stay valid.
 	out := append([]string(nil), lines...)
-	for i := len(blocks) - 1; i >= 0; i-- {
-		block := blocks[i]
+	for _, block := range slices.Backward(blocks) {
+
 		expected, err := readmeTemplates(block.gameID)
 		if err != nil {
 			return "", err

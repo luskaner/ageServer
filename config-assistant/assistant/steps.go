@@ -29,10 +29,10 @@ const (
 // Step identifiers, in order.
 const (
 	stepWelcome      = "welcome"
-	stepTarget       = "target"
 	stepRequirements = "requirements"
 	stepGame         = "game"
 	stepLauncher     = "launcher"
+	stepBehavior     = "behavior"
 	stepUser         = "user"
 	stepDLCs         = "dlcs"
 	stepApply        = "apply"
@@ -41,13 +41,13 @@ const (
 
 // stepCatalog is the whole ordered vocabulary of the wizard.
 var stepCatalog = []struct{ id, label, hint string }{
-	{stepWelcome, "Welcome", "what the assistant does and the terms it is used under"},
-	{stepTarget, "Target system", "the operating system the game will run on"},
+	{stepWelcome, "Welcome", "what the assistant does"},
+	{stepGame, "Game", "the installation, the emulator folder and the userData"},
 	{stepRequirements, "Requirements", "the runtime, the signed archive and the emulator"},
-	{stepGame, "Game and folders", "the installation, the emulator folder and the userData"},
-	{stepLauncher, "ageServer launcher", "the installation whose config will be edited"},
+	{stepLauncher, "Launcher", "the installation whose config will be edited"},
+	{stepBehavior, "Launch behavior", "the server, this PC, the network and the optional battle server"},
 	{stepUser, "Account", "the [user::general] values the emulator reads"},
-	{stepDLCs, "DLCs", "the DLCs you own and have installed"},
-	{stepApply, "Apply", "write the emulator and the launcher configuration"},
+	{stepDLCs, "DLCs", "the DLCs you own, by hand or from Steam"},
+	{stepApply, "Apply", "write the emulator, the launcher and the battle-server-manager"},
 	{stepSummary, "Summary", "what changed, and what to run now"},
 }

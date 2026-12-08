@@ -43,6 +43,8 @@ type Source string
 const (
 	SourceSteam  Source = "steam"
 	SourceFolder Source = "folder"
+	// SourceStore is an installation registered by the Microsoft Store.
+	SourceStore Source = "msstore"
 )
 
 // Found is one installation the window can offer.
@@ -79,25 +81,58 @@ func ExePath(folder string, gameID string) string {
 	return filepath.Join(folder, marker)
 }
 
-// DetectAll scans the Steam libraries for every supported game.
+// DetectAll scans the Steam libraries and, on Windows, the Microsoft Store
+// registrations for every supported game.
 //
 // The scan is read-only and each game is looked up independently: one game
 // missing does not stop the others, and a machine without Steam simply returns
 // nothing.
 func DetectAll() []Found {
-	found := make([]Found, 0, len(agegame.Catalog))
+	found := make([]Found, 0, len(agegame.Catalog)*2)
 	for _, info := range agegame.Catalog {
 		detected, ok := steam.NewGame(info.ID)
-		if !ok {
-			continue
+		if ok {
+			folder := detected.Path()
+			if folder != "" {
+				found = append(found, describe(info, folder, SourceSteam))
+			}
 		}
-		folder := detected.Path()
-		if folder == "" {
-			continue
-		}
-		found = append(found, describe(info, folder, SourceSteam))
+		found = append(found, storeInstalls(info.ID)...)
 	}
-	return found
+	return dedupeInstalls(found)
+}
+
+// DetectGameInstalls lists every installation of one game the assistant can
+// see: Steam first, then the Microsoft Store. A game can be installed twice,
+// and the wizard shows both paths instead of picking one silently.
+func DetectGameInstalls(gameID string) []Found {
+	info, ok := agegame.InfoFor(gameID)
+	if !ok {
+		return nil
+	}
+	found := make([]Found, 0, 2)
+	if detected, ok := steam.NewGame(gameID); ok {
+		if folder := detected.Path(); folder != "" {
+			found = append(found, describe(info, folder, SourceSteam))
+		}
+	}
+	found = append(found, storeInstalls(gameID)...)
+	return dedupeInstalls(found)
+}
+
+// dedupeInstalls keeps one entry per folder, with the first source winning.
+func dedupeInstalls(found []Found) []Found {
+	seen := make(map[string]bool, len(found))
+	unique := make([]Found, 0, len(found))
+	for _, entry := range found {
+		key := strings.ToLower(filepath.Clean(entry.Path))
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		unique = append(unique, entry)
+	}
+	return unique
 }
 
 // Detect asks Steam for one game.

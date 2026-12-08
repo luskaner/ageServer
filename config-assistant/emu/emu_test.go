@@ -35,6 +35,7 @@ func fixture(t *testing.T) (sourceDir string, fullDir string) {
 	}
 	for _, name := range []string{
 		"ageServerLauncherCompanion_Age2FakeOnline_release_1.0.0.0.dll",
+		"ageServerLauncherCompanion_Age3FakeOnline_release_1.0.0.0.dll",
 		"ageServerLauncherCompanion_AgeFakeHostsCerts_release_1.0.0.0.dll",
 		"ageServerLauncherCompanion_AgeFakeSignKey_release_1.0.0.0.dll",
 	} {
@@ -182,12 +183,70 @@ func TestAvailableDLLsFollowTheReadme(t *testing.T) {
 	if got := strings.Join(names(agegame.AoE2), ","); got != "Age2FakeOnline,AgeFakeHostsCerts,AgeFakeSignKey" {
 		t.Fatalf("AoE II: %s", got)
 	}
+	if got := strings.Join(names(agegame.AoE3), ","); got != "Age3FakeOnline,AgeFakeHostsCerts,AgeFakeSignKey" {
+		t.Fatalf("AoE III: %s", got)
+	}
 	if got := strings.Join(names(agegame.AoE4), ","); got != "AgeFakeHostsCerts,AgeFakeSignKey" {
 		t.Fatalf("AoE IV: %s", got)
+	}
+	for _, dll := range AvailableDLLs(agegame.AoE3) {
+		if dll.Name == DLLAge3FakeOnline && !dll.Required {
+			t.Fatal("Age3FakeOnline is always installed")
+		}
 	}
 	// AoE I's signing key is optional; every other game's is required.
 	if dlls := AvailableDLLs(agegame.AoE1); dlls[1].Required {
 		t.Fatal("AgeFakeSignKey is optional on AoE I")
+	}
+}
+
+func TestSystemCertificatesDeployOnlyTheNeededDLLs(t *testing.T) {
+	selected, err := selectedDLLs(Plan{GameID: agegame.AoE2, SystemCertificates: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(selected, ","), DLLAgeFakeHostsCerts) {
+		t.Fatalf("the hosts-and-certificate DLL was deployed with system certificates: %v", selected)
+	}
+	for _, want := range []string{DLLAge2FakeOnline, DLLAgeFakeSignKey} {
+		if !strings.Contains(strings.Join(selected, ","), want) {
+			t.Fatalf("%s is still needed: %v", want, selected)
+		}
+	}
+	selected, err = selectedDLLs(Plan{GameID: agegame.AoE1, SystemCertificates: true})
+	if err != nil {
+		t.Fatalf("a game with no remaining DLLs is still a valid system layout: %v", err)
+	}
+	if len(selected) != 0 {
+		t.Fatalf("AoE I needs no emulator DLL with system certificates: %v", selected)
+	}
+}
+
+func TestSystemCertificatesRemoveTheStaleHostsDLL(t *testing.T) {
+	root := t.TempDir()
+	dlls := filepath.Join(root, "dlls")
+	if err := os.MkdirAll(dlls, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hosts := filepath.Join(dlls, "AgeFakeHostsCerts_v1.dll")
+	keep := filepath.Join(dlls, "Age2FakeOnline_v1.dll")
+	for _, path := range []string{hosts, keep} {
+		if err := os.WriteFile(path, []byte("dll"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result := Result{}
+	if err := removeDLLs(root, DLLAgeFakeHostsCerts, "20260101-000000", &result); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(hosts); !os.IsNotExist(err) {
+		t.Fatalf("the stale hosts DLL is still there: %v", err)
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatalf("an unrelated DLL was removed: %v", err)
+	}
+	if len(result.Backups) == 0 {
+		t.Fatal("removing the managed DLL should keep a backup")
 	}
 }
 

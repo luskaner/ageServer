@@ -20,7 +20,7 @@ func DetectNewline(document []byte) string {
 // Get returns the value of key in section.
 func Get(document []byte, section string, key string) (string, bool) {
 	current := ""
-	for _, raw := range strings.Split(string(document), "\n") {
+	for raw := range strings.SplitSeq(string(document), "\n") {
 		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
 		if line == "" || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "#") {
 			continue

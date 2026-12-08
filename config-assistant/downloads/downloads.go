@@ -161,10 +161,7 @@ func (c *Client) VerifiedCommit(ctx context.Context, repo string, ref string) (b
 
 // get performs a JSON GET with the API's retry rules.
 func (c *Client) get(ctx context.Context, url string, target any) error {
-	attempts := c.maxAttempts
-	if attempts < 1 {
-		attempts = 1
-	}
+	attempts := max(c.maxAttempts, 1)
 	var last error
 	for attempt := 1; attempt <= attempts; attempt++ {
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -220,10 +217,7 @@ func retryable(status int) bool {
 }
 
 func backoff(attempt int) time.Duration {
-	wait := time.Duration(1<<uint(attempt-1)) * time.Second
-	if wait > 30*time.Second {
-		wait = 30 * time.Second
-	}
+	wait := min(time.Duration(1<<uint(attempt-1))*time.Second, 30*time.Second)
 	return wait
 }
 
@@ -348,10 +342,7 @@ func (c *Client) Download(ctx context.Context, url string, dest string, progress
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("download %s: the server answered %d", path.Base(url), response.StatusCode)
 	}
-	total := response.ContentLength
-	if total <= 0 {
-		total = 0
-	}
+	total := max(response.ContentLength, 0)
 	temp, err := os.CreateTemp(filepath.Dir(dest), "."+filepath.Base(dest)+".part*")
 	if err != nil {
 		return fmt.Errorf("create temporary for %s: %w", dest, err)

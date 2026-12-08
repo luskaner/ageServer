@@ -6,9 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unsafe"
 
-	"golang.org/x/sys/windows"
+	commonExecutor "github.com/luskaner/ageServer/common/executor/exec"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -31,45 +30,28 @@ func readInstalled() (bool, string, error) {
 	return installed == 1, strings.TrimSpace(version), nil
 }
 
-var (
-	shell32           = windows.NewLazySystemDLL("shell32.dll")
-	procShellExecuteW = shell32.NewProc("ShellExecuteW")
-)
-
-const swShownormal = 1
-
-// RunInstaller starts the installer with elevation and waits for the user's
-// answer to the UAC prompt.
-//
-// It is only called after the window asked: installing a system component is
-// never silent, and the caller has the alternative of keeping the file for the
-// user to run later.
+// RunInstaller starts the installer with elevation through the shared
+// executor and waits for it to finish, so the caller can read the resulting
+// runtime state. It is only called after the window asked: installing a system
+// component is never silent, and the caller has the alternative of keeping the
+// file for the user to run later.
 func RunInstaller(path string) error {
-	verb, err := windows.UTF16PtrFromString("runas")
-	if err != nil {
-		return err
+	result := commonExecutor.Options{
+		File:       path,
+		AsAdmin:    true,
+		Wait:       true,
+		ExitCode:   true,
+		GUI:        true,
+		ShowWindow: true,
+		Args:       []string{"/install", "/passive", "/norestart"},
+	}.Exec()
+	if result.Err != nil {
+		return fmt.Errorf("start the redistributable installer: %w", result.Err)
 	}
-	file, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return err
-	}
-	args, err := windows.UTF16PtrFromString("/install /passive /norestart")
-	if err != nil {
-		return err
-	}
-	result, _, callErr := procShellExecuteW.Call(
-		0,
-		uintptr(unsafe.Pointer(verb)),
-		uintptr(unsafe.Pointer(file)),
-		uintptr(unsafe.Pointer(args)),
-		0,
-		swShownormal,
-	)
-	if result <= 32 {
-		if result == 5 {
-			return errors.New("Windows refused the elevation request")
-		}
-		return fmt.Errorf("start the redistributable installer: %w", callErr)
+	// 3010 means the install succeeded and Windows asks for a restart; 1638
+	// means a newer runtime is already installed.
+	if result.ExitCode != 0 && result.ExitCode != 3010 && result.ExitCode != 1638 {
+		return fmt.Errorf("the redistributable installer exited with code %d", result.ExitCode)
 	}
 	return nil
 }

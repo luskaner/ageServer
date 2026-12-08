@@ -101,8 +101,64 @@ func exists(path string) bool {
 	return err == nil && !stat.IsDir()
 }
 
-// Installations lists candidate launcher folders: the last one used, the
-// registry's uninstall entries, the usual places and the assistant's siblings.
+// executablePath is a seam for the tests; production reads the running
+// executable.
+var executablePath = os.Executable
+
+// SiblingFolders lists where a full archive keeps one of the suite's folders
+// relative to the assistant executable: ./name, ../name and ../../name. The
+// assistant only ships in full archives, so these are the normal locations;
+// the levels above cover an assistant placed in a tools or bin folder.
+func SiblingFolders(name string) []string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	executable, err := executablePath()
+	if err != nil {
+		return nil
+	}
+	dir := filepath.Dir(executable)
+	folders := make([]string, 0, 3)
+	for range 3 {
+		folders = append(folders, filepath.Join(dir, name))
+		dir = filepath.Dir(dir)
+	}
+	return folders
+}
+
+// SiblingInstallation is the launcher the full archive ships beside the
+// assistant, if there is one.
+func SiblingInstallation() string {
+	return findInstallationIn(SiblingFolders("launcher"))
+}
+
+// FindInstallation is the first candidate that holds launcher.exe. lastUsed
+// and the registry are included for standalone launchers, but the archive's
+// sibling folders come first.
+func FindInstallation(lastUsed string) string {
+	candidates := append(SiblingFolders("launcher"), Installations(lastUsed)...)
+	return findInstallationIn(candidates)
+}
+
+// IsInstallation reports whether root is a launcher folder.
+func IsInstallation(root string) bool {
+	root = strings.TrimSpace(root)
+	return root != "" && exists(filepath.Join(root, LauncherExe))
+}
+
+func findInstallationIn(candidates []string) string {
+	for _, root := range candidates {
+		if IsInstallation(root) {
+			return filepath.Clean(root)
+		}
+	}
+	return ""
+}
+
+// Installations lists candidate launcher folders: the assistant's siblings in
+// a full archive, the last one used, the registry's uninstall entries and the
+// usual places.
 func Installations(lastUsed string) []string {
 	var candidates []string
 	add := func(path string) {
@@ -117,6 +173,12 @@ func Installations(lastUsed string) []string {
 		}
 		candidates = append(candidates, path)
 	}
+	for _, dir := range SiblingFolders("launcher") {
+		add(dir)
+	}
+	for _, dir := range SiblingFolders("ageServer") {
+		add(dir)
+	}
 	add(lastUsed)
 	for _, path := range registryInstalls() {
 		add(path)
@@ -127,13 +189,6 @@ func Installations(lastUsed string) []string {
 	}
 	if programFiles := os.Getenv("ProgramFiles"); programFiles != "" {
 		add(filepath.Join(programFiles, "ageServer"))
-	}
-	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Dir(exe)
-		for _, name := range []string{"ageServer", "launcher"} {
-			add(filepath.Join(dir, name))
-			add(filepath.Join(filepath.Dir(dir), name))
-		}
 	}
 	add(`C:\ageServer`)
 	return candidates
@@ -174,6 +229,10 @@ type ApplyOptions struct {
 	Target targetos.OS
 	// LoaderExe is the path of steamclient_loader_x64.exe the launcher starts.
 	LoaderExe string
+	// Official asks for an official game launcher instead of the Goldberg
+	// loader. ClientExecutable is then 'auto' or a keyword such as 'msstore'.
+	Official         bool
+	ClientExecutable string
 	// GameDir is written to Client.Path for the games that need it.
 	GameDir string
 	// NeedClientPath is true for the games with a certificate store.
@@ -231,10 +290,24 @@ func Apply(options ApplyOptions) (Result, error) {
 			return result, err
 		}
 	}
-	if err := document.Ensure("Client", "Executable", tomlString(options.LoaderExe, options.Target)); err != nil {
+	executable := options.LoaderExe
+	if options.Official {
+		executable = options.ClientExecutable
+		if executable == "" {
+			executable = launcher.ModeAuto
+		}
+	}
+	if err := document.Ensure("Client", "Executable", tomlString(executable, options.Target)); err != nil {
 		return result, fmt.Errorf("write Client.Executable: %w", err)
 	}
-	if options.NeedClientPath || options.GameDir != "" {
+	if options.Official {
+		// An official launcher derives the installation folder itself, which is
+		// what lets the assistant offer the automatic option without the
+		// Goldberg loader. The arguments are left as they were.
+		if err := document.Ensure("Client", "Path", tomlString(launcher.ModeAuto, options.Target)); err != nil {
+			return result, fmt.Errorf("write Client.Path: %w", err)
+		}
+	} else if options.NeedClientPath || options.GameDir != "" {
 		if options.GameDir == "" {
 			return result, fmt.Errorf("Client.Path is required for %s with a custom launcher", options.GameID)
 		}
@@ -242,12 +315,15 @@ func Apply(options ApplyOptions) (Result, error) {
 			return result, fmt.Errorf("write Client.Path: %w", err)
 		}
 	}
-	args, err := mergedArgs(content, layout.GameConfig, options)
-	if err != nil {
-		return result, err
-	}
-	if err := document.Ensure("Client", "ExecutableArgs", renderArray(args, options.Target)); err != nil {
-		return result, fmt.Errorf("write Client.ExecutableArgs: %w", err)
+	var args []string
+	if !options.Official {
+		args, err = mergedArgs(content, layout.GameConfig, options)
+		if err != nil {
+			return result, err
+		}
+		if err := document.Ensure("Client", "ExecutableArgs", renderArray(args, options.Target)); err != nil {
+			return result, fmt.Errorf("write Client.ExecutableArgs: %w", err)
+		}
 	}
 	if options.Isolation.Metadata != "" {
 		if err := document.Ensure("Client.Isolation", "Metadata", tomlString(options.Isolation.Metadata, options.Target)); err != nil {
@@ -323,26 +399,48 @@ func mergedArgs(content []byte, gamePath string, options ApplyOptions) ([]string
 		}
 		existing = append(existing, configuration.Client.Executable.Args...)
 	}
-	has := func(flag string) bool {
-		for _, argument := range existing {
-			if argument == flag || strings.HasPrefix(argument, flag+"=") || strings.HasPrefix(argument, flag+`="`) {
-				return true
-			}
-		}
-		return false
-	}
-	if options.Args.OverrideHostsCerts {
-		if !has("--overrideHosts") {
-			existing = append(existing, `--overrideHosts="{HostFilePath}"`)
-		}
-		if !has("--overrideCerts") {
-			existing = append(existing, `--overrideCerts="{CertFilePath}"`)
-		}
-	}
-	if options.Args.SigKey && !has("--sigkey-der") {
+	existing = CertificateArgs(existing, options.Args.OverrideHostsCerts)
+	if options.Args.SigKey && !hasArgument(existing, "--sigkey-der") {
 		existing = append(existing, `--sigkey-der="{SigKeyFilePath}"`)
 	}
 	return existing, nil
+}
+
+// CertificateArgs adds or removes the launcher arguments that make Goldberg
+// carry the hosts file and the certificate. A system mode has to remove them
+// from an existing document too, or they would keep overriding the launcher's
+// own handling.
+func CertificateArgs(args []string, enabled bool) []string {
+	result := make([]string, 0, len(args)+2)
+	for _, argument := range args {
+		if !enabled && (argumentMatches(argument, "--overrideHosts") || argumentMatches(argument, "--overrideCerts")) {
+			continue
+		}
+		result = append(result, argument)
+	}
+	if !enabled {
+		return result
+	}
+	if !hasArgument(result, "--overrideHosts") {
+		result = append(result, `--overrideHosts="{HostFilePath}"`)
+	}
+	if !hasArgument(result, "--overrideCerts") {
+		result = append(result, `--overrideCerts="{CertFilePath}"`)
+	}
+	return result
+}
+
+func hasArgument(args []string, flag string) bool {
+	for _, argument := range args {
+		if argumentMatches(argument, flag) {
+			return true
+		}
+	}
+	return false
+}
+
+func argumentMatches(argument string, flag string) bool {
+	return argument == flag || strings.HasPrefix(argument, flag+"=") || strings.HasPrefix(argument, flag+`="`)
 }
 
 // renderArray writes a TOML array of strings.

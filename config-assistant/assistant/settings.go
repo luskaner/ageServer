@@ -15,12 +15,21 @@ import (
 // downloads, which may be deleted at any time, and an installation under
 // Program Files is read-only.
 type Settings struct {
-	TargetOS string `json:"targetOs"`
-	GameID   string `json:"gameId"`
-	GameDir  string `json:"gameDir"`
-	EmuDir   string `json:"emuDir"`
+	// Mode is the welcome page's answer: "simple" or "advanced".
+	Mode    string `json:"mode"`
+	GameID  string `json:"gameId"`
+	GameDir string `json:"gameDir"`
+	// GameSource is how the folder was chosen: auto, steam, steam_official,
+	// msstore, steam_wine, steam_crossover or folder.
+	GameSource string `json:"gameSource"`
+	EmuDir     string `json:"emuDir"`
 	// LauncherRoot is the last launcher installation used.
 	LauncherRoot string `json:"launcherRoot"`
+	// The optional battle-server-manager step: whether it is configured, the
+	// manager installation and the game's BattleServer.exe.
+	BattleServerEnabled bool   `json:"battleServerEnabled"`
+	BattleServerDir     string `json:"battleServerDir"`
+	BattleServerExe     string `json:"battleServerExe"`
 	// CacheRoot overrides the default cache folder.
 	CacheRoot string         `json:"cacheRoot"`
 	User      usercfg.Values `json:"user"`
@@ -29,18 +38,30 @@ type Settings struct {
 	DLCs      []string `json:"dlcs"`
 	DLCsSaved bool     `json:"dlcsSaved"`
 	UnlockAll bool     `json:"unlockAll"`
+	// DLCMode is how the DLC page was filled: "manual" or "steam".
+	DLCMode string `json:"dlcMode"`
+	// SteamID is the account Steam's sign-in identified, remembered so the
+	// next run does not ask again. It is not a credential: the session lives in
+	// the embedded Steam window, and the DLCs are read from Steam's owned apps.
+	SteamID string `json:"steamId"`
 	// OptionalDLLs are the optional DLLs the user ticked.
 	OptionalDLLs []string `json:"optionalDlls"`
 	// Isolation is the answer to the userData question.
 	Isolate       bool   `json:"isolate"`
 	IsolationAuto bool   `json:"isolationAuto"`
 	IsolationBase string `json:"isolationBase"`
+	// CertificateMode remembers whether the emulator or the system handles
+	// certificates and hosts. It is empty on an older settings file, which
+	// defaults to the emulator for a Goldberg installation.
+	CertificateMode string `json:"certificateMode"`
 	// OverrideHostsCerts and SigKey record the arguments the user confirmed.
 	OverrideHostsCerts bool `json:"overrideHostsCerts"`
 	SigKey             bool `json:"sigKey"`
-	// LauncherSkipped remembers that the user chose to finish without the
-	// launcher's configuration.
-	LauncherSkipped bool `json:"launcherSkipped"`
+	// StartLauncher is the summary's answer: open the launcher when the
+	// assistant closes. StartLauncherSet distinguishes "not chosen yet", which
+	// defaults to true, from an explicit no.
+	StartLauncher    bool `json:"startLauncher"`
+	StartLauncherSet bool `json:"startLauncherSet"`
 }
 
 // settingsPath is `<user config>/config-assistant/settings.json`.

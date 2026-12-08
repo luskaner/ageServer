@@ -85,7 +85,7 @@ func TestDLCsFollowTheTemplate(t *testing.T) {
 		t.Fatalf("AoE II has %d DLCs", len(entries))
 	}
 	first := entries[0]
-	if first.ID != "2141580" || !strings.Contains(first.Name, "Return of Rome") {
+	if first.ID != "1389240" || !strings.Contains(first.Name, "Lords of the West") {
 		t.Fatalf("first DLC %+v", first)
 	}
 	groups := make(map[string]bool)

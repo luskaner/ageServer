@@ -167,7 +167,7 @@ func (f *Fetcher) FullRelease(ctx context.Context, force bool) (FullReleaseResul
 func appendTemplateWarning(result *FullReleaseResult, publishedAt string) {
 	if templates.NewerThanSealed(publishedAt) {
 		result.Warnings = append(result.Warnings, fmt.Sprintf(
-			"The full release was published after the templates were sealed (%s): a newer README may document settings this version does not write yet.",
+			"The full release was published after the templates were sealed (%s): the release may document settings this version does not write yet.",
 			templates.SealedVersion))
 	}
 }
@@ -439,11 +439,10 @@ func (f *Fetcher) extractZip(ctx context.Context, zipPath string, dir string) er
 	return os.Rename(temp, dir)
 }
 
-// extract7z is extractZip for the emulator archive.
+// extract7z is extractZip for the emulator archive. An existing directory is
+// not trusted: Defender may have removed the loader after an earlier
+// extraction, so the archive is extracted again and replaces it.
 func (f *Fetcher) extract7z(ctx context.Context, archivePath string, dir string) error {
-	if stat, err := os.Stat(dir); err == nil && stat.IsDir() {
-		return nil
-	}
 	if f.Progress != nil {
 		f.Progress(PhaseExtract, 0, 0)
 	}

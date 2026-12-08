@@ -104,7 +104,7 @@ func AtLeast(version string, minimum string) bool {
 	if !ok {
 		return false
 	}
-	for index := 0; index < len(want); index++ {
+	for index := range want {
 		value := 0
 		if index < len(got) {
 			value = got[index]

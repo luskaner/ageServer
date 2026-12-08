@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/ProtonMail/go-crypto v1.4.0
+	github.com/andygrunwald/vdf v1.1.0
 	github.com/bodgit/sevenzip v1.6.5
 	github.com/luskaner/ageServer/common v0.0.0-20261202003550-f90922eedc90
 	github.com/luskaner/ageServer/launcher-common v0.0.0-20261202003550-f90922eedc90
@@ -12,7 +13,6 @@ require (
 
 require (
 	github.com/andybalholm/brotli v1.2.2 // indirect
-	github.com/andygrunwald/vdf v1.1.0 // indirect
 	github.com/bodgit/plumbing v1.3.0 // indirect
 	github.com/bodgit/windows v1.0.1 // indirect
 	github.com/cloudflare/circl v1.6.2 // indirect

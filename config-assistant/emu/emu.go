@@ -10,6 +10,7 @@ package emu
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,8 +47,7 @@ const (
 type DLL struct {
 	Name string `json:"name"`
 	// Required is the README's list for the game; Optional is offered with a
-	// note (Age3FakeOnline is suspected unnecessary, AgeFakeSignKey is inert
-	// without --sigkey-der).
+	// note (AgeFakeSignKey is inert without --sigkey-der).
 	Required bool   `json:"required"`
 	Note     string `json:"note"`
 }
@@ -68,7 +68,7 @@ func AvailableDLLs(gameID string) []DLL {
 		}
 	case agegame.AoE3:
 		return []DLL{
-			{Name: DLLAge3FakeOnline, Note: "It is suspected this DLL is not actually needed."},
+			{Name: DLLAge3FakeOnline, Required: true},
 			{Name: DLLAgeFakeHostsCerts, Required: true},
 			{Name: DLLAgeFakeSignKey, Required: true},
 		}
@@ -101,6 +101,9 @@ type Plan struct {
 	// DLCs is the selected DLC inventory; UnlockAll sets unlock_all=1.
 	DLCs      map[string]bool
 	UnlockAll bool
+	// SystemCertificates leaves the hosts file and the certificate store to
+	// the launcher, so the DLL that overrides them for the game is not needed.
+	SystemCertificates bool
 	// Stamp is the backup timestamp; empty means now.
 	Stamp string
 }
@@ -236,7 +239,15 @@ func Apply(plan Plan) (Result, error) {
 	}
 	result.Files = append(result.Files, loaderPath)
 
-	// 4. This repository's DLLs.
+	// 4. This repository's DLLs. A system mode must also remove the stale
+	// hosts-and-certificate DLL of an earlier emulator apply: the loader
+	// injects every DLL in the folder, so leaving it would keep overriding
+	// what the launcher now handles.
+	if plan.SystemCertificates {
+		if err := removeDLLs(plan.EmuDir, DLLAgeFakeHostsCerts, stamp, &result); err != nil {
+			return result, err
+		}
+	}
 	for _, dll := range selected {
 		source, err := findDLL(plan.FullReleaseDir, dll)
 		if err != nil {
@@ -307,7 +318,7 @@ func writeSettings(plan Plan, templatesForGame templates.Game, stamp string, res
 		}
 	}
 	if plan.GameID == agegame.AoE4 {
-		warnings = append(warnings, "AoE IV has additional protections outside the assistant's scope; the README says you will need a way to bypass them.")
+		warnings = append(warnings, "AoE IV has additional protections outside the assistant's scope; you will need a way to bypass them.")
 	}
 	return written, warnings, nil
 }
@@ -316,10 +327,8 @@ func writeSettings(plan Plan, templatesForGame templates.Game, stamp string, res
 // existing file, so a re-run never loses what the user kept before.
 func mergedDLCs(existing []byte, selected map[string]bool) map[string]bool {
 	merged := make(map[string]bool, len(selected)+len(existing))
-	for id, value := range selected {
-		merged[id] = value
-	}
-	for _, raw := range strings.Split(string(existing), "\n") {
+	maps.Copy(merged, selected)
+	for raw := range strings.SplitSeq(string(existing), "\n") {
 		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "[") {
 			continue
@@ -357,14 +366,52 @@ func selectedDLLs(plan Plan) ([]string, error) {
 	available := AvailableDLLs(plan.GameID)
 	selected := make([]string, 0, len(available))
 	for _, dll := range available {
+		if plan.SystemCertificates && dll.Name == DLLAgeFakeHostsCerts {
+			continue
+		}
 		if dll.Required || plan.OptionalDLLs[dll.Name] {
 			selected = append(selected, dll.Name)
 		}
 	}
-	if len(selected) == 0 {
+	if len(selected) == 0 && !plan.SystemCertificates {
 		return nil, errors.New("no DLL was selected for this game")
 	}
 	return selected, nil
+}
+
+// removeDLLs backs up and removes every file of a logical DLL in dlls/. A
+// missing folder or DLL is not an error: a fresh system-mode install has none.
+func removeDLLs(emuDir string, name string, stamp string, result *Result) error {
+	dir := filepath.Join(emuDir, "dlls")
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", dir, err)
+	}
+	needle := strings.ToLower(name)
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		base := strings.ToLower(entry.Name())
+		if !strings.HasSuffix(base, ".dll") || !strings.Contains(base, needle) {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		backup, err := fsutil.Backup(path, stamp)
+		if err != nil {
+			return err
+		}
+		if backup != "" && result != nil {
+			result.Backups = append(result.Backups, backup)
+		}
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("remove %s: %w", path, err)
+		}
+	}
+	return nil
 }
 
 // findDLL locates a DLL of the full release by name, whatever version suffix

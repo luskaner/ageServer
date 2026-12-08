@@ -18,6 +18,9 @@ func TestParseVersion(t *testing.T) {
 		if !ok || version.Major != 1 || version.Minor != 8 || version.Patch != 0 {
 			t.Fatalf("ParseVersion(%q) = %+v, %v", raw, version, ok)
 		}
+		if got := version.String(); got != "1.8.0" {
+			t.Fatalf("String() = %q, want three release components", got)
+		}
 	}
 	if _, ok := ParseVersion("unknown"); ok {
 		t.Fatal("'unknown' is not a version")
@@ -187,6 +190,72 @@ ExecutableArgs = ['--overrideHosts="{HostFilePath}"', '--other', '--overrideCert
 	}
 }
 
+func TestApplySystemCertificatesRemovesTheOverrideArguments(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "launcher.exe"), "exe")
+	document := filepath.Join(root, "resources", "config.age2.toml")
+	writeFile(t, document, `[Client]
+Executable = 'auto'
+ExecutableArgs = ['--keep', '--overrideHosts="{HostFilePath}"', '--overrideCerts="{CertFilePath}"']
+`)
+	result, err := Apply(ApplyOptions{
+		Root:           root,
+		GameID:         agegame.AoE2,
+		Target:         targetos.Windows,
+		LoaderExe:      `C:\emu\loader.exe`,
+		GameDir:        `D:\Games\AoE2DE`,
+		NeedClientPath: true,
+		Isolation:      Isolation{Path: "auto", Profiles: "required", Metadata: "required"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Args) != 1 || result.Args[0] != "--keep" {
+		t.Fatalf("system certificates should leave only the user's argument: %v", result.Args)
+	}
+	configuration, _, _, err := launcher.ReadDocument("", document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := configuration.Client.Executable.Args; len(got) != 1 || got[0] != "--keep" {
+		t.Fatalf("the document still overrides hosts or certificates: %v", got)
+	}
+}
+
+func TestApplyOfficialKeepsTheArgumentsAndUsesTheDetectedPath(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "launcher.exe"), "exe")
+	document := filepath.Join(root, "resources", "config.age2.toml")
+	writeFile(t, document, `[Client]
+Executable = 'C:\\old\\loader.exe'
+ExecutableArgs = ['--keep']
+Path = 'D:\\Games'
+`)
+	if _, err := Apply(ApplyOptions{
+		Root:             root,
+		GameID:           agegame.AoE2,
+		Target:           targetos.Windows,
+		Official:         true,
+		ClientExecutable: "auto",
+		Isolation:        Isolation{Path: "auto", Profiles: "true", Metadata: "true"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	configuration, _, _, err := launcher.ReadDocument("", document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if configuration.Client.Executable.Path != "auto" {
+		t.Fatalf("executable = %q, want auto", configuration.Client.Executable.Path)
+	}
+	if configuration.Client.Path != "auto" {
+		t.Fatalf("path = %q, want auto", configuration.Client.Path)
+	}
+	if len(configuration.Client.Executable.Args) != 1 || configuration.Client.Executable.Args[0] != "--keep" {
+		t.Fatalf("args = %v, want the existing argument", configuration.Client.Executable.Args)
+	}
+}
+
 func TestApplyRefusesIsolationWithoutPathOnUnix(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "launcher.exe"), "exe")
@@ -239,6 +308,37 @@ func TestInstallationsIncludesTheLastUsed(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("the last used folder is missing from %v", Installations(root))
+	}
+}
+
+func TestSiblingInstallationFindsTheArchiveLauncher(t *testing.T) {
+	root := t.TempDir()
+	archive := filepath.Join(root, "build", "config-assistant")
+	launcher := filepath.Join(root, "build", "launcher")
+	writeFile(t, filepath.Join(archive, "config-assistant.exe"), "stub")
+	writeFile(t, filepath.Join(launcher, LauncherExe), "stub")
+	previous := executablePath
+	executablePath = func() (string, error) {
+		return filepath.Join(archive, "config-assistant.exe"), nil
+	}
+	t.Cleanup(func() { executablePath = previous })
+	if got := SiblingInstallation(); got != filepath.Clean(launcher) {
+		t.Fatalf("SiblingInstallation() = %q, want %q", got, launcher)
+	}
+}
+
+func TestFindInstallationOnlyAcceptsLauncherFolders(t *testing.T) {
+	root := t.TempDir()
+	launcher := filepath.Join(root, "launcher")
+	writeFile(t, filepath.Join(launcher, LauncherExe), "stub")
+	if !IsInstallation(launcher) {
+		t.Fatalf("%s should be a launcher folder", launcher)
+	}
+	if IsInstallation(root) {
+		t.Fatalf("%s is not a launcher folder", root)
+	}
+	if got := FindInstallation(launcher); got != launcher {
+		t.Fatalf("FindInstallation(%q) = %q, want %q", launcher, got, launcher)
 	}
 }
 
