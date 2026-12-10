@@ -1,10 +1,6 @@
 package cmd
 
 import (
-	"os"
-	"os/signal"
-	"syscall"
-
 	"github.com/luskaner/ageServer/common"
 	commonLogger "github.com/luskaner/ageServer/common/logger"
 	launcherCommonCmd "github.com/luskaner/ageServer/launcher-common/cmd/config"
@@ -18,20 +14,29 @@ func runFlushCache(args []string) (err error, exitCode int) {
 		exitCode = common.ErrSyntax
 		return
 	}
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
-	go func() {
-		_, ok := <-sigs
-		if ok {
-			exitCode = common.ErrSignal
-		}
-	}()
+	// A termination signal only stops the run at a step boundary: the main flow
+	// polls the watcher (see signals.go) and reports common.ErrSignal itself, so
+	// no goroutine writes the exit code of the run any more.
+	//
+	// There is nothing to compensate when the signal arrives: flushing a cache is
+	// idempotent (running the command again repeats the flush that was left
+	// undone), this command keeps no journal, and the one lasting side effect it
+	// can cause - a started config-admin-agent - is the very thing `stopAgent`
+	// exists for and is also stopped by this same flow when it cannot be reached.
+	// The old handler therefore only wrote the exit code and compensating nothing
+	// in it loses nothing.
+	watcher, stopWatching := watchSignals()
+	defer stopWatching()
 	if flushCacheValues.LogRoot != "" {
 		if initErr := initializeFn(flushCacheValues.LogRoot); initErr != nil {
 			commonLogger.Println(commonUi.Fail("Failed to initialize file logging: %s", initErr))
 		}
 	}
 	if flushCacheValues.IPs || flushCacheValues.Certs {
+		if watcher.triggered() {
+			commonLogger.Println(commonUi.Fail("Termination signal received: not flushing the caches"))
+			return nil, common.ErrSignal
+		}
 		if isAdminFn() {
 			err, exitCode = runFlushCacheAdminFn(flushCacheValues.LogRoot, flushCacheValues.IPs, flushCacheValues.Certs)
 			if err == nil && exitCode == common.ErrSuccess {
@@ -73,6 +78,15 @@ func runFlushCache(args []string) (err error, exitCode int) {
 					exitCode = internal.ErrStartAgentVerify
 				}
 			}
+		}
+	}
+	if watcher.triggered() {
+		commonLogger.Println(commonUi.Fail("Termination signal received: cancelling the run"))
+		// A failure that already happened is the honest report of the run: the
+		// signal only explains why nothing else ran, so it must not mask the code
+		// of the failed step (same precedence as the revert).
+		if exitCode == common.ErrSuccess {
+			return nil, common.ErrSignal
 		}
 	}
 	return
