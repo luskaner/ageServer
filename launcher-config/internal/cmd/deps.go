@@ -4,6 +4,8 @@ import (
 	"crypto/x509"
 	"net"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/luskaner/ageServer/common"
 	"github.com/luskaner/ageServer/common/executor"
@@ -11,6 +13,7 @@ import (
 	"github.com/luskaner/ageServer/common/game"
 	"github.com/luskaner/ageServer/common/hosts"
 	launcherCommon "github.com/luskaner/ageServer/launcher-common"
+	"github.com/luskaner/ageServer/launcher-common/journal"
 	commonUserData "github.com/luskaner/ageServer/launcher-common/userData"
 	"github.com/luskaner/ageServer/launcher-config/internal"
 	"github.com/luskaner/ageServer/launcher-config/internal/admin"
@@ -83,3 +86,50 @@ func init() {
 		return hosts.AddRootHosts(ip, gameId, hostFilePath, lineEnding, withMacOsExclusive, flushFn)
 	}
 }
+
+// Journal seams: a run obtains the journal ONLY through journalOpenFn and
+// operates on it only through the functions below, so every test points its run
+// at a journal inside t.TempDir(). No test may ever touch the real user journal
+// (journal.Open resolves it through os.UserConfigDir).
+var (
+	journalOpenFn        = func() (*journal.Journal, error) { return journal.Open() }
+	journalAppendFn      = func(j *journal.Journal, entry journal.Entry) error { return j.Append(entry) }
+	journalMarkAppliedFn = func(j *journal.Journal, key string) error { return j.MarkApplied(key) }
+	journalRemoveFn      = func(j *journal.Journal, gameId string, kinds ...journal.Kind) error {
+		return j.Remove(gameId, kinds...)
+	}
+)
+
+// newSignalChanFn is the termination-signal channel of a run: buffered, and
+// subscribed to SIGINT/SIGTERM. A seam so tests can hand over a channel that is
+// already signalled. The main flow of the run is its only reader (see
+// signals.go: there is no goroutine over it), and reading it never touches the
+// exit code.
+var newSignalChanFn = func() chan os.Signal {
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	return sigs
+}
+
+// Mirror of launcher-config-admin/internal/errors.go.
+//
+// Go forbids importing another module's internal package and launcher-common
+// must not grow new exported Err* constants, so the admin exit codes are copied
+// here to decode the result of the admin step (see PLAN Tarea 5).
+//
+// Keep this a mechanical copy of launcher-config-admin/internal/errors.go: same
+// names, same order, same base (iota + launcherCommon.ErrLast), always appending
+// new codes at the end of both blocks. A drift here silently decodes the wrong
+// admin codes, and the comment over that block is the other half of this note.
+const (
+	adminErrLocalCertRemove = iota + launcherCommon.ErrLast
+	adminErrIpMapRemove
+	adminErrIpMapRemoveRevert
+	adminErrLocalCertAdd
+	adminErrLocalCertAddParse
+	adminErrIpMapAdd
+	adminErrIpMapAddRevert
+	adminErrFlushCache
+	adminErrFlushCacheDNS
+	adminErrFlushCacheCerts
+)

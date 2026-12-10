@@ -1,39 +1,89 @@
 package cmd
 
 import (
-	"crypto/x509"
 	"testing"
+
+	"github.com/luskaner/ageServer/common"
+	"github.com/luskaner/ageServer/launcher-common/journal"
+	commonUserData "github.com/luskaner/ageServer/launcher-common/userData"
+	"github.com/luskaner/ageServer/launcher-config/internal"
 )
 
-// Regression: the package-level state vars were never reset between
-// invocations, so a failed/partial run leaked its state into the next one and
-// undoSetUp/undoRevert would revert things the new run never did.
-func TestRunSetUpResetsStateOnEarlyExit(t *testing.T) {
-	addedUserCert = true
-	backedUpMetadata = true
-	backedUpProfiles = true
-	addedGameCert = true
+// Regression: the package-level state was never reset between invocations, so a
+// failed or partial run leaked its state into the next one and the old
+// undoSetUp/undoRevert would revert things the new run never did. The journal
+// is the only durable state now, so the observable version of the same
+// regression is: an early exit leaves no journal entries behind, and a failed
+// run does not change what the next run does.
+func TestRunSetUpEarlyExitLeavesNoJournalEntries(t *testing.T) {
+	resetCmdState(t)
+	saveCmdDeps(t)
 
 	_, _ = runSetUp([]string{"--this-flag-does-not-exist"})
 
-	if addedUserCert || backedUpMetadata || backedUpProfiles || addedGameCert {
-		t.Fatalf("state leaked into new invocation: %v %v %v %v",
-			addedUserCert, backedUpMetadata, backedUpProfiles, addedGameCert)
+	entries, err := openTempJournal(t).Undoable("")
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("journal entries after an early exit: %v", entries)
 	}
 }
 
-func TestRunRevertResetsStateOnEarlyExit(t *testing.T) {
-	removedUserCerts = []*x509.Certificate{{}}
-	removedCaCerts = []*x509.Certificate{{}}
-	restoredMetadata = true
-	restoredProfiles = true
+// A run that failed must not change the outcome of the next one: with the same
+// values the second run succeeds and records exactly one entry.
+func TestRunSetUpFailedRunDoesNotLeakIntoNextRun(t *testing.T) {
+	resetCmdState(t)
+	successfulSetupDeps(t)
+
+	metadataBackupFn = func(*commonUserData.Path) bool { return false }
+	if _, exitCode := runSetUp([]string{"--game", "age2", "--metadata", "--dataPath", "data"}); exitCode != internal.ErrMetadataBackup {
+		t.Fatalf("first run exitCode = %d, want ErrMetadataBackup %d", exitCode, internal.ErrMetadataBackup)
+	}
+
+	metadataBackupFn = func(*commonUserData.Path) bool { return true }
+	if _, exitCode := runSetUp([]string{"--game", "age2", "--metadata", "--dataPath", "data"}); exitCode != common.ErrSuccess {
+		t.Fatalf("second run exitCode = %d, want 0", exitCode)
+	}
+
+	entries, err := openTempJournal(t).Undoable("age2")
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Kind != journal.KindMetadata || entries[0].State != journal.StateApplied {
+		t.Fatalf("journal after the second run = %v, want one applied metadata entry", entries)
+	}
+}
+
+// Regression: an early exit of a revert (bad flag, missing game) must leave no
+// journal entries behind, and no state of the failed run may leak into the
+// next one. The journal is the only durable state of a revert, so the
+// observable version of the old state reset is journal-shaped.
+func TestRunRevertEarlyExitLeavesNoJournalEntries(t *testing.T) {
+	resetCmdState(t)
+	saveCmdDeps(t)
 
 	_, _ = runRevert([]string{"--this-flag-does-not-exist"})
 
-	if removedUserCerts != nil || removedCaCerts != nil {
-		t.Fatalf("slice state leaked: %v %v", removedUserCerts, removedCaCerts)
+	assertNoJournalEntries(t)
+}
+
+// A revert that failed must not change the outcome of the next one: with the
+// same flags the second run succeeds and clears the entries the failed run
+// conserved.
+func TestRunRevertFailedRunDoesNotLeakIntoNextRun(t *testing.T) {
+	successfulRevertDeps(t)
+
+	seedJournal(t, "age2", journal.KindMetadata)
+	metadataRestoreFn = func(*commonUserData.Path) bool { return false }
+	if _, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--dataPath", "data"}); exitCode != internal.ErrMetadataRestore {
+		t.Fatalf("first run exitCode = %d, want ErrMetadataRestore %d", exitCode, internal.ErrMetadataRestore)
 	}
-	if restoredMetadata || restoredProfiles {
-		t.Fatalf("bool state leaked: %v %v", restoredMetadata, restoredProfiles)
+
+	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
+	if _, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--dataPath", "data"}); exitCode != common.ErrSuccess {
+		t.Fatalf("second run exitCode = %d, want 0", exitCode)
 	}
+
+	assertJournalKinds(t, "age2")
 }

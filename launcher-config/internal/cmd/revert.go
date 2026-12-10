@@ -1,97 +1,390 @@
 package cmd
 
 import (
-	"crypto/x509"
 	"errors"
+	"io/fs"
 	"os"
-	"os/signal"
 	"runtime"
-	"syscall"
+	"slices"
 
 	"github.com/luskaner/ageServer/common"
 	"github.com/luskaner/ageServer/common/game"
 	"github.com/luskaner/ageServer/common/logger"
 	launcherCommon "github.com/luskaner/ageServer/launcher-common"
 	launcherCommonCmd "github.com/luskaner/ageServer/launcher-common/cmd/config"
+	"github.com/luskaner/ageServer/launcher-common/journal"
 	commonUi "github.com/luskaner/ageServer/launcher-common/ui"
 	commonUserData "github.com/luskaner/ageServer/launcher-common/userData"
 	"github.com/luskaner/ageServer/launcher-config/internal"
 	"github.com/spf13/pflag"
 )
 
-func addUserCerts(removedUserCerts []*x509.Certificate) bool {
-	commonLogger.Println(commonUi.Step("Adding previously removed user certificate"))
-	if err := addUserCertsFn(removedUserCerts); err == nil {
-		commonLogger.Println(commonUi.Ok("Successfully added user certificate"))
-		return true
-	}
-	commonLogger.Println(commonUi.Fail("Failed to add user certificate"))
-	return false
-}
-
-func backupMetadata() bool {
-	commonLogger.Println(commonUi.Step("Backing up previously restored metadata"))
-	if metadataBackupFn(path) {
-		commonLogger.Println(commonUi.Ok("Successfully backed up metadata"))
-		return true
-	}
-	commonLogger.Println(commonUi.Fail("Failed to back up metadata"))
-	return false
-}
-
-func backupProfiles() bool {
-	commonLogger.Println(commonUi.Step("Backing up previously restored profiles"))
-	if backupProfilesFn(path) {
-		commonLogger.Println(commonUi.Ok("Successfully backed up profiles"))
-		return true
-	}
-	commonLogger.Println(commonUi.Fail("Failed to back up profiles"))
-	return false
-}
-
-func addCaCerts(removedCaCerts []*x509.Certificate) bool {
-	commonLogger.Println(commonUi.Step("Restoring previously added game's certificate store..."))
-	if err := newCACertFn(revertValues.GameId, revertValues.GamePath).Append(removedCaCerts); err == nil {
-		commonLogger.Println(commonUi.Ok("Successfully restored game's certificate store."))
-		return true
-	}
-	commonLogger.Println(commonUi.Fail("Failed to restore game's certificate store."))
-	return false
-}
-
-func undoRevert() {
-	if !revertValues.RemoveAll {
-		if removedCaCerts != nil {
-			addCaCerts(removedCaCerts)
-		}
-		if removedUserCerts != nil {
-			addUserCerts(removedUserCerts)
-		}
-		if restoredMetadata {
-			backupMetadata()
-		}
-		if restoredProfiles {
-			backupProfiles()
-		}
-	}
-}
-
 var revertValues *launcherCommonCmd.RevertValues
 
-// State
-var removedUserCerts []*x509.Certificate
-var removedCaCerts []*x509.Certificate
-var restoredMetadata bool
-var restoredProfiles bool
+// revertStepResult is what one step of runRevert produced.
+type revertStepResult struct {
+	// err is the underlying error to report (nil when the step only reports an
+	// exit code).
+	err error
+	// code is the exit code of the step: common.ErrSuccess means the step undid
+	// its change.
+	code int
+	// kinds are the journal kinds the step undid and therefore the only ones the
+	// run removes from the journal. A step that could not undo everything it was
+	// asked for (the admin step skipped by the elevation gate) reports the subset
+	// it did undo, so the rest stays recorded.
+	kinds []journal.Kind
+}
+
+// revertStep is one unit of work of runRevert. Unlike a setup step it records
+// nothing: the entries of a revert are the ones the setup left behind, and a
+// step that succeeded deletes its own. A step that failed keeps them, so the next
+// revert retries it idempotently, and every requested step runs even when an
+// earlier one failed.
+type revertStep struct {
+	// requested are the journal kinds the step undoes. An empty list means this
+	// run does not ask for the step.
+	requested []journal.Kind
+	// run executes the step.
+	run func() revertStepResult
+}
+
+// revertFlagsToKinds maps the revert flags to the journal kinds they undo, in the
+// order of the steps of the run: userCert, metadata, profiles, gameCACert, hosts,
+// localCert, hostFile, certFile, apiCertFile, sigKeyFile.
+//
+// It is a pure function so the table can be tested on its own. It receives the
+// values the run uses, that is, AFTER --all has been expanded into the other
+// flags and after the per-game disables (AoE I: DE has neither metadata nor a
+// game store; AoE IV: AE has no game store); --all itself is NOT expanded here.
+// A boolean flag contributes its kind when it is set and a path flag when its
+// path is not empty, and nil means the run asked for nothing.
+func revertFlagsToKinds(values *launcherCommonCmd.RevertValues) []journal.Kind {
+	var kinds []journal.Kind
+	if values.RemoveUserCert {
+		kinds = append(kinds, journal.KindUserCert)
+	}
+	if values.Metadata {
+		kinds = append(kinds, journal.KindMetadata)
+	}
+	if values.Profiles {
+		kinds = append(kinds, journal.KindProfiles)
+	}
+	if values.RestoreCAStoreCert {
+		kinds = append(kinds, journal.KindGameCACert)
+	}
+	if values.IPs {
+		kinds = append(kinds, journal.KindHosts)
+	}
+	if values.Certs {
+		kinds = append(kinds, journal.KindLocalCert)
+	}
+	if values.HostFilePath != "" {
+		kinds = append(kinds, journal.KindHostFile)
+	}
+	if values.CertFilePath != "" {
+		kinds = append(kinds, journal.KindCertFile)
+	}
+	if values.ApiCertFilePath != "" {
+		kinds = append(kinds, journal.KindApiCertFile)
+	}
+	if values.SigKeyFilePath != "" {
+		kinds = append(kinds, journal.KindSigKeyFile)
+	}
+	return kinds
+}
+
+// asked reports whether the run asked for any of the kinds. A step only runs when
+// the flags of the run map to one of its kinds, so the flags -> kinds table is the
+// single source of truth of what a revert does.
+func asked(requested []journal.Kind, kinds ...journal.Kind) bool {
+	return slices.ContainsFunc(kinds, func(kind journal.Kind) bool {
+		return slices.Contains(requested, kind)
+	})
+}
+
+// contentGameSupported reports whether the game of the run is one whose user data
+// the metadata and profiles steps know how to restore. An unsupported game is a
+// failure of those steps only: the rest of the revert still runs.
+func contentGameSupported() bool {
+	if supportedGamesContainsFn(revertValues.GameId) {
+		return true
+	}
+	commonLogger.Println(commonUi.Fail("Invalid game type"))
+	return false
+}
+
+// contentDataPath resolves the data path the metadata and profiles steps restore
+// under into path, and reports whether the step is a successful no-op instead.
+//
+// The three outcomes a revert has to tell apart:
+//   - the data path is a directory: path is resolved and the step runs;
+//   - the data path does not exist: nothing is isolated under it, so the step is
+//     a successful no-op and its journal entry can go;
+//   - the data path cannot be used: it exists but is not a directory, or it
+//     cannot be inspected at all (permissions, I/O), a configuration error, so the
+//     step fails with ErrInvalidDataPath and conserves its entry (a path we cannot
+//     rule out is not an already reverted state, so it must not be reported as
+//     done: the data isolated under it would lose its record).
+func contentDataPath() (noOp bool, code int) {
+	fileInfo, statErr := statFn(revertValues.DataPath)
+	if statErr != nil {
+		if !errors.Is(statErr, fs.ErrNotExist) {
+			// Only a path that provably holds nothing is a no-op. A stat that
+			// fails for another reason (permissions, I/O) may be hiding isolated
+			// data, so it takes the failure path and keeps the journal entries.
+			commonLogger.Println(commonUi.Warn("Cannot inspect %s: %s", revertValues.DataPath, statErr))
+			return false, internal.ErrInvalidDataPath
+		}
+		commonLogger.Println(commonUi.Warn("Nothing to restore under %s: %s", revertValues.DataPath, statErr))
+		return true, common.ErrSuccess
+	}
+	if fileInfo == nil || !fileInfo.IsDir() {
+		return false, internal.ErrInvalidDataPath
+	}
+	path = commonUserData.NewPath(revertValues.DataPath, revertValues.GameId)
+	return false, common.ErrSuccess
+}
+
+// revertUserCertStep removes the certificate from the user's trusted root store. The
+// store is a single primitive (the whole set or nothing), so the step cannot leave
+// it half changed.
+func revertUserCertStep(active bool) revertStep {
+	step := revertStep{}
+	if active {
+		step.requested = []journal.Kind{journal.KindUserCert}
+	}
+	step.run = func() revertStepResult {
+		commonLogger.Println(commonUi.Step("Removing user certificates, authorize it if needed..."))
+		removedCerts, removeErr := removeUserCertsFn()
+		if removedCerts == nil {
+			commonLogger.Println(commonUi.Fail("Failed to remove user certificates"))
+			if removeErr != nil {
+				commonLogger.Println(commonUi.Fault("Error message: %s", removeErr))
+			}
+			return revertStepResult{err: removeErr, code: internal.ErrUserCertRemove}
+		}
+		commonLogger.Println(commonUi.Ok("Successfully removed user certificates"))
+		return revertStepResult{code: common.ErrSuccess, kinds: []journal.Kind{journal.KindUserCert}}
+	}
+	return step
+}
+
+// revertMetadataStep restores the metadata the setup isolated. It is idempotent: with
+// nothing isolated under the data path (or no data path at all) there is nothing
+// to restore and the step succeeds.
+func revertMetadataStep(active bool) revertStep {
+	step := revertStep{}
+	if active {
+		step.requested = []journal.Kind{journal.KindMetadata}
+	}
+	step.run = func() revertStepResult {
+		commonLogger.Println(commonUi.Step("Restoring metadata"))
+		if !contentGameSupported() {
+			return revertStepResult{code: launcherCommon.ErrInvalidGame}
+		}
+		noOp, code := contentDataPath()
+		if code != common.ErrSuccess {
+			commonLogger.Println(commonUi.Fail("Invalid data path"))
+			return revertStepResult{code: code}
+		}
+		if !noOp && !metadataRestoreFn(path) {
+			commonLogger.Println(commonUi.Fail("Failed to restore metadata"))
+			return revertStepResult{code: internal.ErrMetadataRestore}
+		}
+		commonLogger.Println(commonUi.Ok("Successfully restored metadata"))
+		return revertStepResult{code: common.ErrSuccess, kinds: []journal.Kind{journal.KindMetadata}}
+	}
+	return step
+}
+
+// revertProfilesStep restores the profiles the setup isolated. Like the metadata step it
+// is an idempotent no-op when there is nothing isolated under the data path.
+func revertProfilesStep(active bool) revertStep {
+	step := revertStep{}
+	if active {
+		step.requested = []journal.Kind{journal.KindProfiles}
+	}
+	step.run = func() revertStepResult {
+		commonLogger.Println(commonUi.Step("Restoring profiles"))
+		if !contentGameSupported() {
+			return revertStepResult{code: launcherCommon.ErrInvalidGame}
+		}
+		noOp, code := contentDataPath()
+		if code != common.ErrSuccess {
+			commonLogger.Println(commonUi.Fail("Invalid data path"))
+			return revertStepResult{code: code}
+		}
+		// reverseFailed is the "not everything is going away" hint the profiles
+		// restore has always used: --all is the only case where it is false.
+		if !noOp && !restoreProfilesFn(path, !revertValues.RemoveAll) {
+			commonLogger.Println(commonUi.Fail("Failed to restore profiles"))
+			return revertStepResult{code: internal.ErrProfilesRestore}
+		}
+		commonLogger.Println(commonUi.Ok("Successfully restored profiles"))
+		return revertStepResult{code: common.ErrSuccess, kinds: []journal.Kind{journal.KindProfiles}}
+	}
+	return step
+}
+
+// revertGameCACertStep restores the game's trusted root store from the backup the setup
+// left. It is the only step that needs the game path.
+func revertGameCACertStep(active bool) revertStep {
+	step := revertStep{}
+	if active {
+		step.requested = []journal.Kind{journal.KindGameCACert}
+	}
+	step.run = func() revertStepResult {
+		commonLogger.Println(commonUi.Step("Restoring original certificate game's store..."))
+		if revertValues.GamePath == "" {
+			commonLogger.Println(commonUi.Fail("Game path is required to restore the original game's store"))
+			return revertStepResult{code: internal.ErrGamePathMissing}
+		}
+		restoreErr, _ := newCACertFn(revertValues.GameId, revertValues.GamePath).Restore()
+		if restoreErr != nil {
+			commonLogger.Println(commonUi.Fail("Failed to restore original game's store."))
+			commonLogger.Println(commonUi.Fault("Received error:"))
+			commonLogger.Println(commonUi.Detail("%s", restoreErr))
+			return revertStepResult{err: restoreErr, code: internal.ErrGameCertRestore}
+		}
+		commonLogger.Println(commonUi.Ok("Successfully restored original game's store."))
+		return revertStepResult{code: common.ErrSuccess, kinds: []journal.Kind{journal.KindGameCACert}}
+	}
+	return step
+}
+
+// revertAdminStep removes the local certificate from the machine's trusted root store
+// and/or the game's host mappings through the elevated config-admin (or the
+// config-admin-agent).
+//
+// Its only report is a raw exit code and the elevated run may have applied any
+// subset of what was asked for, so a failure conserves every requested entry and
+// reports ErrAdminRevert. When the elevation gate skips the run (a custom hosts or
+// certificate file was given) nothing is undone and nothing is removed either: the
+// records stay for a revert that does need elevation, which is the conservative
+// direction (a lost entry is a change nobody ever undoes).
+func revertAdminStep(hostsRequested bool, localCertRequested bool, agentPresent *bool) revertStep {
+	requested := requestedAdminKinds(hostsRequested, localCertRequested)
+	step := revertStep{requested: requested}
+	step.run = func() revertStepResult {
+		if !launcherCommon.RevertRequiresAdminElevationValues(revertValues) {
+			commonLogger.Println(commonUi.Warn("Keeping the %v records: removing them from the system needs elevation and a custom hosts or certificate file was given", requested))
+			return revertStepResult{code: common.ErrSuccess}
+		}
+		agentConnected := connectAgentFn() == nil
+		if agentConnected {
+			// The agent is live and answering, so make sure the defer stops it.
+			*agentPresent = true
+			commonLogger.Println(commonUi.Step("Communicating with config-admin-agent to remove local cert and/or host mappings..."))
+		} else {
+			str := "Running config-admin to remove local cert and/or host mappings"
+			if !isAdminFn() {
+				str += ", authorize it if needed"
+			}
+			commonLogger.Println(commonUi.Step("%s", str+"..."))
+		}
+		adminErr, rawCode := runRevertAdminFn(revertValues.LogRoot, revertValues.IPs, revertValues.Certs, !revertValues.RemoveAll)
+		if adminErr == nil && rawCode == common.ErrSuccess {
+			if agentConnected {
+				commonLogger.Println(commonUi.Ok("Successfully communicated with config-admin-agent"))
+			} else {
+				commonLogger.Println(commonUi.Ok("Successfully ran config-admin"))
+			}
+			return revertStepResult{code: common.ErrSuccess, kinds: requested}
+		}
+		if adminErr != nil {
+			commonLogger.Println(commonUi.Fault("Received error:"))
+			commonLogger.Println(commonUi.Detail("%s", adminErr))
+		}
+		if rawCode != common.ErrSuccess {
+			commonLogger.Println(commonUi.Fault("Received exit code:"))
+			commonLogger.Println(commonUi.Detail("%d", rawCode))
+		}
+		if agentConnected {
+			commonLogger.Println(commonUi.Fail("Failed to communicate with config-admin-agent"))
+		} else {
+			commonLogger.Println(commonUi.Fail("Failed to run config-admin"))
+		}
+		return revertStepResult{err: adminErr, code: internal.ErrAdminRevert}
+	}
+	return step
+}
+
+// revertFileStep deletes a file the setup wrote for the game (a custom hosts file or one
+// of the certificate/key files). Deleting a file that is already gone is a
+// successful no-op, which is what makes the step retryable forever.
+func revertFileStep(kind journal.Kind, filePath string) revertStep {
+	step := revertStep{}
+	if filePath != "" {
+		step.requested = []journal.Kind{kind}
+	}
+	step.run = func() revertStepResult {
+		commonLogger.Println(commonUi.Step("Removing file %s...", filePath))
+		removeErr := removeFileFn(filePath)
+		if removeErr != nil && !os.IsNotExist(removeErr) {
+			commonLogger.Println(commonUi.Fail("Failed to remove file %s", filePath))
+			commonLogger.Println(commonUi.Fault("Error message: %s", removeErr))
+			return revertStepResult{err: removeErr, code: internal.ErrFileRemove}
+		}
+		if removeErr != nil {
+			commonLogger.Println(commonUi.Warn("File %s was already gone", filePath))
+		}
+		commonLogger.Println(commonUi.Ok("Successfully removed file %s", filePath))
+		return revertStepResult{code: common.ErrSuccess, kinds: []journal.Kind{kind}}
+	}
+	return step
+}
+
+// revertSteps is the ordered list of steps of a revert run, the same order the
+// revert has always had: a step assumes the previous ones undid their change or
+// left the machine as they found it. requested is the flags -> kinds table of the
+// run: a step whose kinds were not asked for is skipped by the loop.
+func revertSteps(requested []journal.Kind, agentPresent *bool) []revertStep {
+	return []revertStep{
+		revertUserCertStep(asked(requested, journal.KindUserCert)),
+		revertMetadataStep(asked(requested, journal.KindMetadata)),
+		revertProfilesStep(asked(requested, journal.KindProfiles)),
+		revertGameCACertStep(asked(requested, journal.KindGameCACert)),
+		revertAdminStep(asked(requested, journal.KindHosts), asked(requested, journal.KindLocalCert), agentPresent),
+		revertFileStep(journal.KindHostFile, revertValues.HostFilePath),
+		revertFileStep(journal.KindCertFile, revertValues.CertFilePath),
+		revertFileStep(journal.KindApiCertFile, revertValues.ApiCertFilePath),
+		revertFileStep(journal.KindSigKeyFile, revertValues.SigKeyFilePath),
+	}
+}
+
+// runRevertStep runs one step and settles its journal entries. It returns the exit
+// code of the step: common.ErrSuccess means the change was undone and the run may
+// continue with the next one.
+func runRevertStep(j *journal.Journal, journalOpenErr error, step *revertStep) (err error, exitCode int) {
+	result := step.run()
+	if result.code != common.ErrSuccess {
+		// Nothing is removed: the entries of the step describe what the machine
+		// still holds, so the next revert retries it idempotently.
+		return result.err, result.code
+	}
+	if len(result.kinds) == 0 {
+		return nil, common.ErrSuccess
+	}
+	if journalOpenErr != nil {
+		commonLogger.Println(commonUi.Warn("Keeping the %v entries: the configuration journal could not be opened (%s)", result.kinds, journalOpenErr))
+		return nil, common.ErrSuccess
+	}
+	if removeErr := journalRemoveFn(j, revertValues.GameId, result.kinds...); removeErr != nil {
+		// A journal that cannot forget an undone change must not turn the step
+		// into a failure: the entry stays and the next revert retries an
+		// idempotent no-op.
+		commonLogger.Println(commonUi.Warn("Failed to remove the %v entries from the configuration journal: %s", result.kinds, removeErr))
+	}
+	return nil, common.ErrSuccess
+}
 
 func runRevert(args []string) (err error, exitCode int) {
-	// Reset state so a previous invocation in the same process cannot leak
-	// into this one.
+	// Reset state so a previous invocation in the same process cannot leak into
+	// this one. The journal is the only durable state of a revert, so there is
+	// nothing else to reset.
 	revertValues = nil
-	removedUserCerts = nil
-	removedCaCerts = nil
-	restoredMetadata = false
-	restoredProfiles = false
+	path = nil
 
 	// config-admin-agent is an elevated daemon that must never outlive this
 	// command. Whether there is one to stop is decided here, once, and the
@@ -123,22 +416,21 @@ func runRevert(args []string) (err error, exitCode int) {
 	if revertValues.GameId == "" {
 		return errors.New("required flag 'game' not set"), common.ErrSyntax
 	}
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
-	go func() {
-		_, ok := <-sigs
-		if ok {
-			undoRevert()
-			exitCode = common.ErrSignal
-		}
-	}()
+
+	// A termination signal only stops the run at a step boundary: the entries of
+	// the steps that did not run are still in the journal, so there is nothing to
+	// compensate and no goroutine writes the exit code of the run.
+	watcher, stopWatching := watchSignals()
+	defer stopWatching()
+
 	if revertValues.LogRoot != "" {
 		if initErr := initializeFn(revertValues.LogRoot); initErr != nil {
 			commonLogger.Println(commonUi.Fail("Failed to initialize file logging: %s", initErr))
 		}
 	}
-	reverseFailed := true
 	if revertValues.RemoveAll {
+		// --all only asks for every step: it no longer forces the run to report
+		// success, so a step that fails is reported honestly.
 		revertValues.IPs = true
 		revertValues.Certs = true
 		if runtime.GOOS != "linux" {
@@ -147,7 +439,6 @@ func runRevert(args []string) (err error, exitCode int) {
 		revertValues.Metadata = true
 		revertValues.Profiles = true
 		revertValues.RestoreCAStoreCert = true
-		reverseFailed = false
 	}
 	if revertValues.GameId == game.AoE1 {
 		revertValues.Metadata = false
@@ -155,133 +446,51 @@ func runRevert(args []string) (err error, exitCode int) {
 	} else if revertValues.GameId == game.AoE4 {
 		revertValues.RestoreCAStoreCert = false
 	}
-	if revertValues.Metadata || revertValues.Profiles {
-		if !supportedGamesContainsFn(revertValues.GameId) {
-			commonLogger.Println(commonUi.Fail("Invalid game type"))
-			exitCode = launcherCommon.ErrInvalidGame
-			undoRevert()
-			return
-		}
-		var fileInfo os.FileInfo
-		if fileInfo, err = statFn(revertValues.DataPath); err != nil || !fileInfo.IsDir() {
-			commonLogger.Println(commonUi.Fail("Invalid data path"))
-			exitCode = internal.ErrInvalidDataPath
-			undoRevert()
-			return
-		}
-		path = commonUserData.NewPath(revertValues.DataPath, revertValues.GameId)
-	}
 	commonLogger.Println(commonUi.Step("Reverting configuration for %s...", revertValues.GameId))
-	if revertValues.RemoveUserCert {
-		commonLogger.Println(commonUi.Step("Removing user certificates, authorize it if needed..."))
-		if removedUserCerts, _ = removeUserCertsFn(); removedUserCerts != nil {
-			commonLogger.Println(commonUi.Ok("Successfully removed user certificates"))
-		} else {
-			commonLogger.Println(commonUi.Fail("Failed to remove user certificates"))
-			exitCode = internal.ErrUserCertRemove
-			undoRevert()
-			return
-		}
+
+	// The journal a revert needs is the one the setup wrote through this same
+	// seam. A journal that cannot be opened does not stop the undo (the machine
+	// still holds the changes): the entries are simply kept.
+	journalFile, journalOpenErr := journalOpenFn()
+	if journalOpenErr != nil {
+		commonLogger.Println(commonUi.Fail("Failed to open the configuration journal: %s", journalOpenErr))
 	}
-	if revertValues.Metadata {
-		commonLogger.Println(commonUi.Step("Restoring metadata"))
-		if metadataRestoreFn(path) {
-			commonLogger.Println(commonUi.Ok("Successfully restored metadata"))
-			restoredMetadata = true
-		} else {
-			commonLogger.Println(commonUi.Fail("Failed to restore metadata"))
-			exitCode = internal.ErrMetadataRestore
-			undoRevert()
-			return
+
+	steps := revertSteps(revertFlagsToKinds(revertValues), &agentPresent)
+	for i := range steps {
+		step := &steps[i]
+		if len(step.requested) == 0 {
+			continue
 		}
-	}
-	if revertValues.Profiles {
-		commonLogger.Println(commonUi.Step("Restoring profiles"))
-		if restoreProfilesFn(path, reverseFailed) {
-			commonLogger.Println(commonUi.Ok("Successfully restored profiles"))
-			restoredProfiles = true
-		} else {
-			commonLogger.Println(commonUi.Fail("Failed to restore profiles"))
-			exitCode = internal.ErrProfilesRestore
-			undoRevert()
-			return
-		}
-	}
-	if revertValues.RestoreCAStoreCert {
-		commonLogger.Println(commonUi.Step("Restoring original certificate game's store..."))
-		if revertValues.GamePath == "" {
-			commonLogger.Println(commonUi.Fail("Game path is required to restore the original game's store"))
-			exitCode = internal.ErrGamePathMissing
-			undoRevert()
-			return
-		}
-		cert := newCACertFn(revertValues.GameId, revertValues.GamePath)
-		if err, removedCaCerts = cert.Restore(); err == nil {
-			commonLogger.Println(commonUi.Ok("Successfully restored original game's store."))
-		} else {
-			commonLogger.Println(commonUi.Fail("Failed to restore original game's store."))
-			commonLogger.Println(commonUi.Fault("Received error:"))
-			commonLogger.Println(commonUi.Detail("%s", err))
-			exitCode = internal.ErrGameCertRestore
-			undoRevert()
-			return
-		}
-	}
-	var agentConnected *bool
-	if launcherCommon.RevertRequiresAdminElevationValues(revertValues) {
-		agentConnected = new(connectAgentFn() == nil)
-		if *agentConnected {
-			// The agent is live and answering, so make sure the defer stops it.
-			agentPresent = true
-			commonLogger.Println(commonUi.Step("Communicating with config-admin-agent to remove local cert and/or host mappings..."))
-		} else {
-			str := "Running config-admin to remove local cert and/or host mappings"
-			if !isAdminFn() {
-				str += ", authorize it if needed"
+		if watcher.triggered() {
+			commonLogger.Println(commonUi.Fail("Termination signal received: not running %s", step.requested[0]))
+			// A failure that already happened is the honest report of the run: the
+			// signal only explains why the remaining steps did not run, so it must
+			// not mask the code of the first failed step.
+			if exitCode == common.ErrSuccess {
+				return nil, common.ErrSignal
 			}
-			commonLogger.Println(commonUi.Step("%s", str+"..."))
-		}
-		err, exitCode = runRevertAdminFn(revertValues.LogRoot, revertValues.IPs, revertValues.Certs, !revertValues.RemoveAll)
-		if err == nil && exitCode == common.ErrSuccess {
-			if *agentConnected {
-				commonLogger.Println(commonUi.Ok("Successfully communicated with config-admin-agent"))
-			} else {
-				commonLogger.Println(commonUi.Ok("Successfully ran config-admin"))
-			}
-		} else {
-			if err != nil {
-				commonLogger.Println(commonUi.Fault("Received error:"))
-				commonLogger.Println(commonUi.Detail("%s", err))
-			}
-			if exitCode != common.ErrSuccess {
-				commonLogger.Println(commonUi.Fault("Received exit code:"))
-				commonLogger.Println(commonUi.Detail("%d", exitCode))
-			}
-			exitCode = internal.ErrAdminRevert
-			if *agentConnected {
-				commonLogger.Println(commonUi.Fail("Failed to communicate with config-admin-agent"))
-			} else {
-				commonLogger.Println(commonUi.Fail("Failed to run config-admin"))
-			}
-			undoRevert()
 			return
 		}
+		stepErr, stepCode := runRevertStep(journalFile, journalOpenErr, step)
+		if stepCode == common.ErrSuccess {
+			continue
+		}
+		// Every requested step runs, so a failure only settles the exit code:
+		// the first failure is the one reported, like a run that stops there
+		// would report it.
+		if exitCode == common.ErrSuccess {
+			exitCode = stepCode
+			err = stepErr
+		}
 	}
-	// Ignore previous error if we don't failfast
-	if revertValues.RemoveAll {
-		exitCode = common.ErrSuccess
-	}
-	if exitCode == common.ErrSuccess && revertValues.HostFilePath != "" {
-		_ = removeFileFn(revertValues.HostFilePath)
-	}
-	if exitCode == common.ErrSuccess && revertValues.CertFilePath != "" {
-		_ = removeFileFn(revertValues.CertFilePath)
-	}
-	if exitCode == common.ErrSuccess && revertValues.ApiCertFilePath != "" {
-		_ = removeFileFn(revertValues.ApiCertFilePath)
-	}
-	if exitCode == common.ErrSuccess && revertValues.SigKeyFilePath != "" {
-		_ = removeFileFn(revertValues.SigKeyFilePath)
+	if watcher.triggered() {
+		commonLogger.Println(commonUi.Fail("Termination signal received: cancelling the run"))
+		// Same precedence as the boundary inside the loop: a signal that arrives
+		// after a failed step only narrates, it does not replace that step's code.
+		if exitCode == common.ErrSuccess {
+			return nil, common.ErrSignal
+		}
 	}
 	return
 }

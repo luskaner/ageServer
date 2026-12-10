@@ -1,0 +1,497 @@
+package cmd
+
+import (
+	"crypto/x509"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"testing"
+
+	"github.com/luskaner/ageServer/common"
+	launcherCommonCmd "github.com/luskaner/ageServer/launcher-common/cmd/config"
+	"github.com/luskaner/ageServer/launcher-common/journal"
+	commonUserData "github.com/luskaner/ageServer/launcher-common/userData"
+	"github.com/luskaner/ageServer/launcher-config/internal"
+)
+
+// This file mirrors setUp_journal_test.go for the revert: runRevert executes
+// every step its flags ask for (continue on error), removes the journal entries
+// of the steps that succeeded and conserves the entries of the steps that
+// failed, so the next revert retries them idempotently. There is no
+// compensation: undoRevert and its helpers must stay gone.
+
+// successfulRevertDeps prepares every dependency of runRevert so that all of its
+// steps succeed. Each test then overrides the single dependency it wants to
+// fail. The journal is a real one inside t.TempDir(). removeFileFn is left at
+// its production value (os.Remove): the file steps really delete (or miss) the
+// files they are given, and only the tests that exercise a failed deletion
+// stub it with an error.
+func successfulRevertDeps(t *testing.T) {
+	t.Helper()
+	resetCmdState(t)
+	saveCmdDeps(t)
+	supportedGamesContainsFn = func(string) bool { return true }
+	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
+	initializeFn = func(string) error { return nil }
+	isAdminFn = func() bool { return true }
+	connectAgentFn = func() error { return errors.New("not connected") }
+	runRevertAdminFn = func(string, bool, bool, bool) (error, int) { return nil, common.ErrSuccess }
+	stopAgentIfNeededFn = func() bool { return true }
+	removeUserCertsFn = func() ([]*x509.Certificate, error) { return []*x509.Certificate{dummyCert}, nil }
+	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
+	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return true }
+	newCACertFn = func(string, string) caCertifier { return &mockCACert{} }
+	useTempJournal(t)
+}
+
+// forbidRevertCompensation spies on every entry point the old undoRevert used
+// to re-apply a reverted change: after the refactor none of them may be reached
+// by a revert run.
+func forbidRevertCompensation(t *testing.T) {
+	t.Helper()
+	addUserCertsFn = func([]*x509.Certificate) error {
+		t.Error("runRevert compensated: addUserCertsFn was called")
+		return nil
+	}
+	metadataBackupFn = func(*commonUserData.Path) bool {
+		t.Error("runRevert compensated: metadataBackupFn was called")
+		return true
+	}
+	backupProfilesFn = func(*commonUserData.Path) bool {
+		t.Error("runRevert compensated: backupProfilesFn was called")
+		return true
+	}
+	// The gameCACert step legitimately calls Restore on the caCertifier; only
+	// Append (re-adding what the revert just removed) is compensation.
+	newCACertFn = func(string, string) caCertifier { return &forbidReAppendCACert{t: t} }
+}
+
+// forbidReAppendCACert is a caCertifier whose Restore is the harmless no-op the
+// gameCACert step needs and whose Append fails the test: a revert must never
+// re-add a certificate it just removed.
+type forbidReAppendCACert struct{ t *testing.T }
+
+func (c *forbidReAppendCACert) Backup() error                         { return nil }
+func (c *forbidReAppendCACert) Restore() (error, []*x509.Certificate) { return nil, nil }
+func (c *forbidReAppendCACert) Append(_ []*x509.Certificate) error {
+	c.t.Error("runRevert compensated: the game's certificate was re-added (Append was called)")
+	return nil
+}
+
+// seedJournal records one applied entry per kind for gameId, as a setup would
+// have left them.
+func seedJournal(t *testing.T, gameId string, kinds ...journal.Kind) {
+	t.Helper()
+	j := openTempJournal(t)
+	for _, kind := range kinds {
+		entry := journal.Entry{Kind: kind, GameId: gameId, State: journal.StateApplied}
+		if err := j.Append(entry); err != nil {
+			t.Fatalf("seeding the journal with %s: %v", kind, err)
+		}
+	}
+}
+
+// journalKindCounts reduces the journal of gameId to a kind -> entry count map.
+func journalKindCounts(t *testing.T, gameId string) map[journal.Kind]int {
+	t.Helper()
+	entries, err := openTempJournal(t).Undoable(gameId)
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	counts := make(map[journal.Kind]int)
+	for _, entry := range entries {
+		counts[entry.Kind]++
+	}
+	return counts
+}
+
+// assertJournalKinds asserts the journal of gameId holds exactly one entry of
+// each of the given kinds (and nothing else).
+func assertJournalKinds(t *testing.T, gameId string, want ...journal.Kind) {
+	t.Helper()
+	counts := journalKindCounts(t, gameId)
+	if len(counts) != len(want) {
+		t.Fatalf("journal of %s holds %v, want exactly the kinds %v", gameId, counts, want)
+	}
+	for _, kind := range want {
+		if counts[kind] != 1 {
+			t.Fatalf("journal of %s holds %v, want exactly one entry of kind %s", gameId, counts, kind)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Continue on error, journal conservation
+// ---------------------------------------------------------------------------
+
+// Criterion (a): the 2nd of 4 steps fails, so the run still executes steps 1, 3
+// and 4; the exit code is the one of the failing step; and the journal keeps
+// ONLY the kinds of the failing step and of the steps that failed after it.
+func TestRunRevertContinuesAfterStepFailure(t *testing.T) {
+	successfulRevertDeps(t)
+	forbidRevertCompensation(t)
+	dir := t.TempDir()
+	certPath := filepath.Join(dir, "cert.pem")
+	seedJournal(t, "age2",
+		journal.KindMetadata, journal.KindProfiles, journal.KindGameCACert, journal.KindCertFile)
+	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return false }
+	newCACertFn = func(string, string) caCertifier { return &mockCACert{restoreErr: errors.New("restore fail")} }
+	var removed []journal.Kind
+	journalRemoveFn = func(j *journal.Journal, gameId string, kinds ...journal.Kind) error {
+		removed = append(removed, kinds...)
+		return j.Remove(gameId, kinds...)
+	}
+	_, exitCode := runRevert([]string{
+		"--game", "age2",
+		"--metadata", "--profiles", "--dataPath", filepath.Join(dir, "data"),
+		"--caStoreCert", "--gamePath", filepath.Join(dir, "game"),
+		"--certFilePath", certPath,
+	})
+	if exitCode != internal.ErrProfilesRestore {
+		t.Fatalf("exitCode = %d, want the first failure ErrProfilesRestore %d", exitCode, internal.ErrProfilesRestore)
+	}
+	// Steps 1 (metadata) and 4 (cert file) succeeded: their entries were
+	// removed. Step 3 (gameCACert) failed after the failing step, so its entry
+	// is conserved as well.
+	for _, kind := range []journal.Kind{journal.KindMetadata, journal.KindCertFile} {
+		if !slices.Contains(removed, kind) {
+			t.Errorf("the successful %s step must remove its journal entry", kind)
+		}
+	}
+	if slices.Contains(removed, journal.KindProfiles) {
+		t.Error("the failed profiles step must not remove its journal entry")
+	}
+	if slices.Contains(removed, journal.KindGameCACert) {
+		t.Error("the failed gameCACert step must not remove its journal entry")
+	}
+	assertJournalKinds(t, "age2", journal.KindProfiles, journal.KindGameCACert)
+}
+
+// Criterion (b): a revert that succeeds completely leaves the journal of the
+// game empty, and only the journal of that game.
+func TestRunRevertFullSuccessClearsJournal(t *testing.T) {
+	successfulRevertDeps(t)
+	forbidRevertCompensation(t)
+	seedJournal(t, "age2",
+		journal.KindHosts, journal.KindLocalCert, journal.KindMetadata, journal.KindProfiles, journal.KindGameCACert)
+	seedJournal(t, "age3", journal.KindHosts)
+	dir := t.TempDir()
+	_, exitCode := runRevert([]string{
+		"--game", "age2", "--all",
+		"--dataPath", filepath.Join(dir, "data"),
+		"--gamePath", filepath.Join(dir, "game"),
+	})
+	if exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want 0", exitCode)
+	}
+	assertJournalKinds(t, "age2")
+	assertJournalKinds(t, "age3", journal.KindHosts)
+}
+
+// Criterion (c): a subset of the flags (only --ip) removes only the entries of
+// the kinds that flag undoes.
+func TestRunRevertSubsetOnlyRemovesRequestedKinds(t *testing.T) {
+	successfulRevertDeps(t)
+	seedJournal(t, "age2", journal.KindHosts, journal.KindMetadata, journal.KindProfiles)
+	_, exitCode := runRevert([]string{"--game", "age2", "--ip"})
+	if exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want 0", exitCode)
+	}
+	assertJournalKinds(t, "age2", journal.KindMetadata, journal.KindProfiles)
+}
+
+// Criterion (d): --all with a failing step is an honest failure: the exit code
+// is the one of the failing step (no longer forced to success) and the entries
+// of the failed step stay for the next attempt. The steps after the failed one
+// still run and clear their own entries.
+func TestRunRevertAllWithFailureKeepsFailedEntries(t *testing.T) {
+	successfulRevertDeps(t)
+	forbidRevertCompensation(t)
+	seedJournal(t, "age2",
+		journal.KindHosts, journal.KindLocalCert, journal.KindMetadata, journal.KindProfiles, journal.KindGameCACert)
+	newCACertFn = func(string, string) caCertifier { return &mockCACert{restoreErr: errors.New("restore fail")} }
+	dir := t.TempDir()
+	_, exitCode := runRevert([]string{
+		"--game", "age2", "--all",
+		"--dataPath", filepath.Join(dir, "data"),
+		"--gamePath", filepath.Join(dir, "game"),
+	})
+	if exitCode == common.ErrSuccess {
+		t.Fatal("--all with a failed step must not report success")
+	}
+	if exitCode != internal.ErrGameCertRestore {
+		t.Fatalf("exitCode = %d, want ErrGameCertRestore %d", exitCode, internal.ErrGameCertRestore)
+	}
+	assertJournalKinds(t, "age2", journal.KindGameCACert)
+}
+
+// Criterion (f): a second invocation with the journal already clean (and
+// therefore nothing left to undo) succeeds.
+func TestRunRevertSecondRunOnCleanJournalSucceeds(t *testing.T) {
+	successfulRevertDeps(t)
+	seedJournal(t, "age2", journal.KindHosts)
+	args := []string{"--game", "age2", "--ip"}
+	for i := range 2 {
+		if _, exitCode := runRevert(args); exitCode != common.ErrSuccess {
+			t.Fatalf("run %d exitCode = %d, want 0", i, exitCode)
+		}
+	}
+	assertJournalKinds(t, "age2")
+}
+
+// The failure of the journal.Remove of a successful step must not turn the step
+// (or the run) into a failure: the entry stays and the next revert retries it,
+// which is a safe idempotent no-op.
+func TestRunRevertJournalRemoveFailureKeepsStepSuccessful(t *testing.T) {
+	successfulRevertDeps(t)
+	seedJournal(t, "age2", journal.KindMetadata)
+	journalRemoveFn = func(*journal.Journal, string, ...journal.Kind) error {
+		return errors.New("disk full")
+	}
+	_, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--dataPath", "data"})
+	if exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want 0: a failed journal.Remove must not fail the step", exitCode)
+	}
+	assertJournalKinds(t, "age2", journal.KindMetadata)
+}
+
+// ---------------------------------------------------------------------------
+// Individual steps
+// ---------------------------------------------------------------------------
+
+// The user certificate step removes its own kind on success.
+func TestRunRevertUserCertStepRemovesUserCertEntry(t *testing.T) {
+	if runtime.GOOS == "linux" {
+		t.Skip("the user certificate store is not used on Linux")
+	}
+	successfulRevertDeps(t)
+	seedJournal(t, "age2", journal.KindUserCert)
+	_, exitCode := runRevert([]string{"--game", "age2", "--userCert"})
+	if exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want 0", exitCode)
+	}
+	assertJournalKinds(t, "age2")
+}
+
+// A failing userCert step conserves its entry for the next revert.
+func TestRunRevertUserCertFailureConservesEntry(t *testing.T) {
+	if runtime.GOOS == "linux" {
+		t.Skip("the user certificate store is not used on Linux")
+	}
+	successfulRevertDeps(t)
+	forbidRevertCompensation(t)
+	seedJournal(t, "age2", journal.KindUserCert)
+	removeUserCertsFn = func() ([]*x509.Certificate, error) { return nil, errors.New("remove fail") }
+	_, exitCode := runRevert([]string{"--game", "age2", "--userCert"})
+	if exitCode != internal.ErrUserCertRemove {
+		t.Fatalf("exitCode = %d, want ErrUserCertRemove %d", exitCode, internal.ErrUserCertRemove)
+	}
+	assertJournalKinds(t, "age2", journal.KindUserCert)
+}
+
+// The admin step on success removes the kinds it was asked to undo.
+func TestRunRevertAdminSuccessRemovesRequestedKinds(t *testing.T) {
+	successfulRevertDeps(t)
+	seedJournal(t, "age2", journal.KindHosts, journal.KindLocalCert)
+	var removed []journal.Kind
+	journalRemoveFn = func(j *journal.Journal, gameId string, kinds ...journal.Kind) error {
+		removed = append(removed, kinds...)
+		return j.Remove(gameId, kinds...)
+	}
+	_, exitCode := runRevert([]string{"--game", "age2", "--ip", "--localCert"})
+	if exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want 0", exitCode)
+	}
+	if !slices.Contains(removed, journal.KindHosts) || !slices.Contains(removed, journal.KindLocalCert) {
+		t.Fatalf("the successful admin step removed %v, want the requested kinds hosts and localCert", removed)
+	}
+	assertJournalKinds(t, "age2")
+}
+
+// The admin step on failure conserves the kinds it was asked to undo (the
+// elevated run may have applied any subset of them) and reports
+// ErrAdminRevert. The file removal steps after it still run.
+func TestRunRevertAdminFailureConservesRequestedKinds(t *testing.T) {
+	successfulRevertDeps(t)
+	forbidRevertCompensation(t)
+	seedJournal(t, "age2", journal.KindHosts, journal.KindLocalCert, journal.KindSigKeyFile)
+	sigKeyPath := filepath.Join(t.TempDir(), "sigkey.der")
+	if err := os.WriteFile(sigKeyPath, []byte("key"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runRevertAdminFn = func(string, bool, bool, bool) (error, int) { return nil, adminErrIpMapRemove }
+	_, exitCode := runRevert([]string{"--game", "age2", "--ip", "--localCert", "--sigKeyFilePath", sigKeyPath})
+	if exitCode != internal.ErrAdminRevert {
+		t.Fatalf("exitCode = %d, want ErrAdminRevert %d", exitCode, internal.ErrAdminRevert)
+	}
+	if _, err := os.Stat(sigKeyPath); !os.IsNotExist(err) {
+		t.Fatalf("signing key file survived a revert that ran past a failed admin step: %v", err)
+	}
+	assertJournalKinds(t, "age2", journal.KindHosts, journal.KindLocalCert)
+}
+
+// With revertValues.DataPath missing (statFn fails) there is nothing isolated
+// under it: the metadata and profiles steps are successful no-ops (so their
+// journal entries are removed) instead of aborting the whole revert.
+func TestRunRevertMissingDataPathIsNoOpSuccess(t *testing.T) {
+	successfulRevertDeps(t)
+	seedJournal(t, "age2", journal.KindMetadata, journal.KindProfiles)
+	statFn = func(string) (os.FileInfo, error) { return nil, os.ErrNotExist }
+	_, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--profiles", "--dataPath", "missing"})
+	if exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want 0: a missing data path is a no-op, not an error", exitCode)
+	}
+	assertJournalKinds(t, "age2")
+}
+
+// A data path that exists but is not a directory is still reported as
+// ErrInvalidDataPath by the metadata/profiles steps (conservative: it is a
+// configuration error, not an already-reverted state).
+func TestRunRevertNonDirectoryDataPathFails(t *testing.T) {
+	successfulRevertDeps(t)
+	seedJournal(t, "age2", journal.KindMetadata)
+	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: false}, nil }
+	_, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--dataPath", "file"})
+	if exitCode != internal.ErrInvalidDataPath {
+		t.Fatalf("exitCode = %d, want ErrInvalidDataPath %d", exitCode, internal.ErrInvalidDataPath)
+	}
+	assertJournalKinds(t, "age2", journal.KindMetadata)
+}
+
+// Criterion (g): deleting a file that does not exist is a successful no-op and
+// its journal entries are removed.
+func TestRunRevertRemovingMissingFilesIsSuccess(t *testing.T) {
+	successfulRevertDeps(t)
+	removeFileFn = os.Remove
+	dir := t.TempDir()
+	seedJournal(t, "age2",
+		journal.KindHostFile, journal.KindCertFile, journal.KindApiCertFile, journal.KindSigKeyFile)
+	_, exitCode := runRevert([]string{
+		"--game", "age2",
+		"--hostFilePath", filepath.Join(dir, "hosts.txt"),
+		"--certFilePath", filepath.Join(dir, "cert.pem"),
+		"--apiCertFilePath", filepath.Join(dir, "api-cert.pem"),
+		"--sigKeyFilePath", filepath.Join(dir, "sigkey.der"),
+	})
+	if exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want 0: removing a missing file is a no-op", exitCode)
+	}
+	assertJournalKinds(t, "age2")
+}
+
+// A file deletion failing for a reason other than "does not exist" is reported
+// with internal.ErrFileRemove and its journal entry is conserved.
+func TestRunRevertFileRemoveFailureReportsErrFileRemove(t *testing.T) {
+	successfulRevertDeps(t)
+	seedJournal(t, "age2", journal.KindCertFile)
+	removeFileFn = func(string) error { return errors.New("permission denied") }
+	_, exitCode := runRevert([]string{"--game", "age2", "--certFilePath", "cert.pem"})
+	if exitCode != internal.ErrFileRemove {
+		t.Fatalf("exitCode = %d, want ErrFileRemove %d", exitCode, internal.ErrFileRemove)
+	}
+	assertJournalKinds(t, "age2", journal.KindCertFile)
+}
+
+// ErrFileRemove must be appended at the END of the iota block of
+// internal/errors.go: existing codes keep their values (the GUI's exit-text
+// table and the admin mirrors depend on the numbering).
+func TestErrFileRemoveIsLastOfTheIotaBlock(t *testing.T) {
+	if internal.ErrFileRemove != internal.ErrSigKeyFileAdd+1 {
+		t.Fatalf("ErrFileRemove = %d, want ErrSigKeyFileAdd+1 = %d (appended at the end of the iota block without renumbering)", internal.ErrFileRemove, internal.ErrSigKeyFileAdd+1)
+	}
+}
+
+// A termination signal stops the run at the next step boundary with
+// common.ErrSignal: no step runs, nothing is compensated and the journal is
+// left as it was (its entries describe the machine).
+func TestRunRevertSignalStopsAtStepBoundary(t *testing.T) {
+	successfulRevertDeps(t)
+	forbidRevertCompensation(t)
+	ch := make(chan os.Signal, 1)
+	ch <- os.Interrupt
+	newSignalChanFn = func() chan os.Signal { return ch }
+	metadataRan := false
+	metadataRestoreFn = func(*commonUserData.Path) bool { metadataRan = true; return true }
+	seedJournal(t, "age2", journal.KindMetadata, journal.KindProfiles)
+	_, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--profiles", "--dataPath", "data"})
+	if exitCode != common.ErrSignal {
+		t.Fatalf("exitCode = %d, want ErrSignal %d", exitCode, common.ErrSignal)
+	}
+	if metadataRan {
+		t.Error("a step reached after the signal must not run")
+	}
+	assertJournalKinds(t, "age2", journal.KindMetadata, journal.KindProfiles)
+}
+
+// ---------------------------------------------------------------------------
+// flags -> kinds table
+// ---------------------------------------------------------------------------
+
+// The mapping from the revert flags to the journal kinds they undo is a pure
+// function. The order of the returned kinds is the order of the revert steps:
+// userCert, metadata, profiles, gameCACert, hosts, localCert, hostFile,
+// certFile, apiCertFile, sigKeyFile. The string flags only contribute their
+// kind when the path is not empty; RemoveAll is NOT expanded here (runRevert
+// expands it into the other flags before consulting the table).
+func TestRevertFlagsToKindsTable(t *testing.T) {
+	all := []journal.Kind{
+		journal.KindUserCert,
+		journal.KindMetadata,
+		journal.KindProfiles,
+		journal.KindGameCACert,
+		journal.KindHosts,
+		journal.KindLocalCert,
+		journal.KindHostFile,
+		journal.KindCertFile,
+		journal.KindApiCertFile,
+		journal.KindSigKeyFile,
+	}
+	tests := []struct {
+		name  string
+		flags func(values *launcherCommonCmd.RevertValues)
+		want  []journal.Kind
+	}{
+		{"no flags", func(*launcherCommonCmd.RevertValues) {}, nil},
+		{"IPs", func(v *launcherCommonCmd.RevertValues) { v.IPs = true }, []journal.Kind{journal.KindHosts}},
+		{"Certs", func(v *launcherCommonCmd.RevertValues) { v.Certs = true }, []journal.Kind{journal.KindLocalCert}},
+		{"RemoveUserCert", func(v *launcherCommonCmd.RevertValues) { v.RemoveUserCert = true }, []journal.Kind{journal.KindUserCert}},
+		{"Metadata", func(v *launcherCommonCmd.RevertValues) { v.Metadata = true }, []journal.Kind{journal.KindMetadata}},
+		{"Profiles", func(v *launcherCommonCmd.RevertValues) { v.Profiles = true }, []journal.Kind{journal.KindProfiles}},
+		{"RestoreCAStoreCert", func(v *launcherCommonCmd.RevertValues) { v.RestoreCAStoreCert = true }, []journal.Kind{journal.KindGameCACert}},
+		{"HostFilePath", func(v *launcherCommonCmd.RevertValues) { v.HostFilePath = "hosts.txt" }, []journal.Kind{journal.KindHostFile}},
+		{"CertFilePath", func(v *launcherCommonCmd.RevertValues) { v.CertFilePath = "cert.pem" }, []journal.Kind{journal.KindCertFile}},
+		{"ApiCertFilePath", func(v *launcherCommonCmd.RevertValues) { v.ApiCertFilePath = "api.pem" }, []journal.Kind{journal.KindApiCertFile}},
+		{"SigKeyFilePath", func(v *launcherCommonCmd.RevertValues) { v.SigKeyFilePath = "key.der" }, []journal.Kind{journal.KindSigKeyFile}},
+		{"empty paths contribute nothing", func(v *launcherCommonCmd.RevertValues) {
+			v.HostFilePath = ""
+			v.CertFilePath = ""
+			v.ApiCertFilePath = ""
+			v.SigKeyFilePath = ""
+		}, nil},
+		{"all flags", func(v *launcherCommonCmd.RevertValues) {
+			v.IPs = true
+			v.Certs = true
+			v.RemoveUserCert = true
+			v.Metadata = true
+			v.Profiles = true
+			v.RestoreCAStoreCert = true
+			v.HostFilePath = "hosts.txt"
+			v.CertFilePath = "cert.pem"
+			v.ApiCertFilePath = "api.pem"
+			v.SigKeyFilePath = "key.der"
+		}, all},
+		{"RemoveAll is not expanded by the table", func(v *launcherCommonCmd.RevertValues) { v.RemoveAll = true }, nil},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			values, _ := launcherCommonCmd.RevertFlagSet()
+			test.flags(values)
+			got := revertFlagsToKinds(values)
+			if !slices.Equal(got, test.want) {
+				t.Fatalf("revertFlagsToKinds() = %v, want %v", got, test.want)
+			}
+		})
+	}
+}

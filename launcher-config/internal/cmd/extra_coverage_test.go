@@ -2,332 +2,275 @@ package cmd
 
 import (
 	"crypto/x509"
-	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/luskaner/ageServer/common"
-	commonCmd "github.com/luskaner/ageServer/common/cmd"
-	launcherCommon "github.com/luskaner/ageServer/launcher-common"
-	launcherCommonCmd "github.com/luskaner/ageServer/launcher-common/cmd/config"
+	"github.com/luskaner/ageServer/launcher-common/journal"
 	commonUserData "github.com/luskaner/ageServer/launcher-common/userData"
 	"github.com/luskaner/ageServer/launcher-config/internal"
 )
 
-// Test helpers in setUp.go
-func TestRemoveUserCertSuccess(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	removeUserCertsFn = func() ([]*x509.Certificate, error) { return nil, nil }
-	if !removeUserCert() {
-		t.Fatal("expected true")
-	}
+// The old per-helper tests of setUp.go's compensation helpers
+// (removeUserCert, restoreMetadata, restoreProfiles, restoreGameCert) are gone
+// with undoSetUp itself; the replacement semantics (a failing step is not
+// compensated and the journal records what did run) is covered by
+// TestRunSetUpDoesNotCompensateFailedSteps below and by the tests of
+// setUp_journal_test.go.
+
+// withOsArgs points os.Args at args for the duration of the test: Execute
+// reads os.Args[1:], which under `go test` holds the test framework's own
+// flags. os.Args is process-local state restored on cleanup, not machine
+// state. There is no t.Parallel in this package, so the swap is race free.
+func withOsArgs(t *testing.T, args ...string) {
+	t.Helper()
+	oldArgs := os.Args
+	oldVersion := Version
+	t.Cleanup(func() {
+		os.Args = oldArgs
+		Version = oldVersion
+	})
+	os.Args = append([]string{"launcher-config.test"}, args...)
 }
 
-func TestRemoveUserCertFailure(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	removeUserCertsFn = func() ([]*x509.Certificate, error) { return nil, errors.New("fail") }
-	if removeUserCert() {
-		t.Fatal("expected false")
-	}
-}
-
-func TestRestoreMetadataSuccess(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
-	path = commonUserData.NewPath(t.TempDir(), "age2")
-	if !restoreMetadata() {
-		t.Fatal("expected true")
-	}
-}
-
-func TestRestoreMetadataFailure(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	metadataRestoreFn = func(*commonUserData.Path) bool { return false }
-	if restoreMetadata() {
-		t.Fatal("expected false")
-	}
-}
-
-func TestRestoreProfilesSuccess(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return true }
-	if !restoreProfiles() {
-		t.Fatal("expected true")
-	}
-}
-
-func TestRestoreProfilesFailure(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return false }
-	if restoreProfiles() {
-		t.Fatal("expected false")
-	}
-}
-
-func makeSetupValues(gameId, gamePath string) *launcherCommonCmd.SetupValues {
-	v := &launcherCommonCmd.SetupValues{
-		CommonBaseValues: &launcherCommonCmd.CommonBaseValues{
-			GameIdValues: &commonCmd.GameIdValues{GameId: gameId},
-			GamePath:     gamePath,
-		},
-		SetupBaseValues: &launcherCommonCmd.SetupBaseValues{},
-	}
-	return v
-}
-
-func TestRestoreGameCertSuccess(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	setupValues = makeSetupValues("age2", t.TempDir())
-	newCACertFn = func(string, string) caCertifier { return &mockCACert{} }
-	if !restoreGameCert() {
-		t.Fatal("expected true")
-	}
-}
-
-func TestRestoreGameCertFailure(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	setupValues = makeSetupValues("age2", t.TempDir())
-	newCACertFn = func(string, string) caCertifier { return &mockCACert{restoreErr: errors.New("fail")} }
-	if restoreGameCert() {
-		t.Fatal("expected false")
-	}
-}
-
-func TestUndoSetUpAllBranches(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	// Test undoSetUp when all flags true and file removal
-	sv := makeSetupValues("age2", "")
-	sv.CommonBaseValues.HostFilePath = "/tmp/hosts"
-	sv.CommonBaseValues.CertFilePath = "/tmp/cert"
-	setupValues = sv
-	addedUserCert = true
-	backedUpMetadata = true
-	backedUpProfiles = true
-	addedGameCert = true
-	removeUserCertsFn = func() ([]*x509.Certificate, error) { return nil, nil }
-	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return true }
-	newCACertFn = func(string, string) caCertifier { return &mockCACert{} }
-	removeFileFn = func(string) error { return nil }
-	undoSetUp()
-	// Also test when false (should not call)
-	addedUserCert = false
-	backedUpMetadata = false
-	backedUpProfiles = false
-	addedGameCert = false
-	setupValues = makeSetupValues("", "")
-	undoSetUp()
-}
-
-func makeRevertValues(removeAll bool, gameId, gamePath string) *launcherCommonCmd.RevertValues {
-	return &launcherCommonCmd.RevertValues{
-		CommonBaseValues: &launcherCommonCmd.CommonBaseValues{
-			GameIdValues: &commonCmd.GameIdValues{GameId: gameId},
-			GamePath:     gamePath,
-		},
-		RevertBaseValues: &launcherCommonCmd.RevertBaseValues{RevertMinimalValues: &launcherCommonCmd.RevertMinimalValues{}, RemoveAll: removeAll},
-	}
-}
-
-func TestUndoRevertBranches(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	newCACertFn = func(string, string) caCertifier { return &mockCACert{} }
-	addUserCertsFn = func([]*x509.Certificate) error { return nil }
-	metadataBackupFn = func(*commonUserData.Path) bool { return true }
-	backupProfilesFn = func(*commonUserData.Path) bool { return true }
-
-	// Case RemoveAll false, with data
-	revertValues = makeRevertValues(false, "age2", "")
-	revertValues.RestoreCAStoreCert = true
-	removedCaCerts = []*x509.Certificate{dummyCert}
-	removedUserCerts = []*x509.Certificate{dummyCert}
-	restoredMetadata = true
-	restoredProfiles = true
-	undoRevert()
-
-	// Case RemoveAll true should not call anything
-	revertValues = makeRevertValues(true, "age2", "")
-	removedCaCerts = []*x509.Certificate{dummyCert}
-	removedUserCerts = []*x509.Certificate{dummyCert}
-	restoredMetadata = true
-	restoredProfiles = true
-	undoRevert()
-
-	// Case nil slices
-	revertValues = makeRevertValues(false, "age2", "")
-	removedCaCerts = nil
-	removedUserCerts = nil
-	restoredMetadata = false
-	restoredProfiles = false
-	undoRevert()
-}
-
-func TestAddUserCertsHelper(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	addUserCertsFn = func([]*x509.Certificate) error { return nil }
-	if !addUserCerts([]*x509.Certificate{dummyCert}) {
-		t.Fatal("expected true")
-	}
-	addUserCertsFn = func([]*x509.Certificate) error { return errors.New("fail") }
-	if addUserCerts([]*x509.Certificate{dummyCert}) {
-		t.Fatal("expected false")
-	}
-}
-
-func TestBackupMetadataHelper(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	metadataBackupFn = func(*commonUserData.Path) bool { return true }
-	path = commonUserData.NewPath(t.TempDir(), "age2")
-	if !backupMetadata() {
-		t.Fatal("expected true")
-	}
-	metadataBackupFn = func(*commonUserData.Path) bool { return false }
-	if backupMetadata() {
-		t.Fatal("expected false")
-	}
-}
-
-func TestBackupProfilesHelper(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	backupProfilesFn = func(*commonUserData.Path) bool { return true }
-	if !backupProfiles() {
-		t.Fatal("expected true")
-	}
+// Replaces the old TestUndoSetUpAllBranches: there is no global compensation
+// anymore, so a failing step leaves the earlier steps applied in the journal
+// and nothing is undone.
+func TestRunSetUpDoesNotCompensateFailedSteps(t *testing.T) {
+	successfulSetupDeps(t)
+	forbidCompensation(t)
 	backupProfilesFn = func(*commonUserData.Path) bool { return false }
-	if backupProfiles() {
-		t.Fatal("expected false")
+	_, exitCode := runSetUp([]string{"--game", "age2", "--metadata", "--profiles", "--dataPath", "data"})
+	if exitCode != internal.ErrProfilesBackup {
+		t.Fatalf("exitCode = %d, want ErrProfilesBackup %d", exitCode, internal.ErrProfilesBackup)
+	}
+	entries, err := openTempJournal(t).Undoable("age2")
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Kind != journal.KindMetadata || entries[0].State != journal.StateApplied {
+		t.Fatalf("journal after the failed run = %v, want only the applied metadata entry", entries)
 	}
 }
 
-func TestAddCaCertsHelper(t *testing.T) {
+// The old compensation-branch tests (TestUndoRevertBranches and the per-helper
+// tests of revert.go's addUserCerts/backupMetadata/backupProfiles/addCaCerts)
+// are gone with undoRevert itself. The replacement semantics — a failing step
+// conserves its journal entries, a successful one removes them, nothing is
+// ever re-applied — is covered by the tests of revert_journal_test.go and by
+// the runRevert tests of cmd_comprehensive_test.go.
+
+// Execute wires the four commands into the root flag set and then defers to
+// it: an unknown command is a syntax error naming the command, no arguments
+// prints the help and succeeds, and every registered command is reachable
+// through the flag set. Dispatching "flushCache" with no flags is the one
+// command that succeeds without touching any dependency, and "setup"/"revert"
+// without --game are rejected before doing anything, so nothing here touches
+// real state.
+func TestExecuteRegistersCommands(t *testing.T) {
 	resetCmdState(t)
 	saveCmdDeps(t)
-	revertValues = makeRevertValues(false, "age2", t.TempDir())
-	newCACertFn = func(string, string) caCertifier { return &mockCACert{} }
-	if !addCaCerts([]*x509.Certificate{dummyCert}) {
-		t.Fatal("expected true")
-	}
-	newCACertFn = func(string, string) caCertifier { return &mockCACert{appendErr: errors.New("fail")} }
-	if addCaCerts([]*x509.Certificate{dummyCert}) {
-		t.Fatal("expected false")
-	}
-}
-
-func TestExecuteRegistersCommands(t *testing.T) {
-	// Execute should handle unknown command and return syntax error
-	// We need to reset Version and path state
 	Version = "test"
-	// Unknown command should return error
-	err, code := Execute()
-	// With no args, it may show help? Let's check: Execute calls rootFlagSet.Execute(Version) which parses os.Args? Actually Execute uses commonCmd.NewRootFlagSet().Execute which probably reads os.Args
-	// So calling without args may not be deterministic. We'll test via direct run* functions instead.
-	// For coverage, just ensure Execute can be called and doesn't panic
-	_ = err
-	_ = code
-	// Now test with explicit args via rootFlagSet directly? Instead we test that Execute sets Version correctly
-	if Version != "test" {
-		t.Fatal("Version not set")
+
+	// Unknown command: a real error (not just a non-zero code) that names it.
+	withOsArgs(t, "definitely-not-a-command")
+	err, exitCode := Execute()
+	if err == nil || !strings.Contains(err.Error(), "definitely-not-a-command") {
+		t.Fatalf("err = %v, want an unknown-command error naming it", err)
+	}
+	if exitCode != common.ErrSyntax {
+		t.Fatalf("exitCode = %d, want ErrSyntax %d", exitCode, common.ErrSyntax)
+	}
+
+	// No arguments: the help is shown, the run succeeds and nothing is
+	// dispatched.
+	withOsArgs(t)
+	err, exitCode = Execute()
+	if err != nil {
+		t.Fatalf("Execute with no arguments: unexpected error %v", err)
+	}
+	if exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want ErrSuccess", exitCode)
+	}
+
+	// The commands really are registered and dispatched by Execute (each call
+	// builds a fresh flag set, so each scenario re-enters Execute).
+	// flushCache with no flags succeeds without touching any dependency, and
+	// stopAgent succeeds with the real admin dependency replaced by a stub (it
+	// would otherwise connect to and stop a REAL running agent). setup and
+	// revert without --game fail with ErrSyntax, which proves the dispatch
+	// reached their handlers and they validate the flags.
+	stopAgentIfNeededFn = func() bool { return true }
+	for _, test := range []struct {
+		name     string
+		wantCode int
+		wantErr  bool
+	}{{"flushCache", common.ErrSuccess, false}, {"stopAgent", common.ErrSuccess, false},
+		{"setup", common.ErrSyntax, true}, {"revert", common.ErrSyntax, true}} {
+		withOsArgs(t, test.name)
+		err, exitCode = Execute()
+		if (err != nil) != test.wantErr {
+			t.Fatalf("%s with no arguments: err = %v, wantErr = %v", test.name, err, test.wantErr)
+		}
+		if exitCode != test.wantCode {
+			t.Fatalf("%s with no arguments: exitCode = %d, want %d", test.name, exitCode, test.wantCode)
+		}
 	}
 }
 
+// The init() lambdas of deps.go keep the real implementations wired, and each
+// of them has observable behavior inside t.TempDir(): the CA cert factory
+// answers per game, the metadata factory resolves the active metadata path,
+// and the file helpers stay the os seam.
 func TestInitLambdasCoverage(t *testing.T) {
 	saveCmdDeps(t)
 	base := t.TempDir()
 	p := commonUserData.NewPath(base, "age2")
-	_ = p
-	// newCACertFn returns interface holding typed nil for age1, so direct nil check via interface is unreliable.
-	// Check via internal.NewCACert directly.
-	if c := internal.NewCACert("age1", base); c != nil {
-		t.Fatalf("age1 should be nil via direct, got %v", c)
+
+	// newCACertFn keeps the init() wiring to internal.NewCACert: age1 has no
+	// CA store (the interface wraps a typed nil *CACert, so the check goes
+	// through reflection) and age2 gets the real internal implementation.
+	if c := newCACertFn("age1", base); c == nil || !reflect.ValueOf(c).IsNil() {
+		t.Fatalf("age1 should have no CA store (typed nil), got %v", c)
 	}
-	c2 := newCACertFn("age2", base)
-	if c2 == nil {
-		t.Fatal("age2 should not be nil")
+	c2, ok := newCACertFn("age2", base).(*internal.CACert)
+	if !ok || c2 == nil {
+		t.Fatalf("age2 should get the internal CACert implementation, got %T", c2)
 	}
-	// Call metadataFn, metadataBackupFn etc - they will create files, should not panic
-	// metadataFn
+
+	// metadataFn resolves the active metadata directory inside the temp dir
+	// (Metadatas creates it).
 	md := metadataFn(p)
-	_ = md
-	_ = launcherCommon.ErrInvalidGame // just to use import
-	_ = internal.ErrInvalidDataPath
-	// Test supportedGamesContainsFn
+	if md.Path == "" {
+		t.Fatal("metadataFn returned an empty path for age2")
+	}
+	if !strings.HasPrefix(md.Path, base) {
+		t.Fatalf("metadata path %q is outside the temp dir %q", md.Path, base)
+	}
+
+	// The metadataBackupFn and metadataRestoreFn lambdas run the real metadata
+	// backup and restore: after a backup the data lives in .bak, after a
+	// restore it is back at the active path.
+	if err := os.WriteFile(filepath.Join(md.Path, "data.xml"), []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if !metadataBackupFn(p) {
+		t.Fatal("metadataBackupFn should succeed on a fresh metadata directory")
+	}
+	if _, err := os.Stat(md.Path + ".bak"); err != nil {
+		t.Fatalf("expected the metadata backup at %s.bak: %v", md.Path, err)
+	}
+	if !metadataRestoreFn(p) {
+		t.Fatal("metadataRestoreFn should succeed after a backup")
+	}
+	if _, err := os.Stat(filepath.Join(md.Path, "data.xml")); err != nil {
+		t.Fatalf("expected the metadata content back at %s: %v", md.Path, err)
+	}
+
+	// supportedGamesContainsFn keeps the default wiring.
 	if !supportedGamesContainsFn("age2") {
 		t.Fatal("age2 should be supported")
 	}
 	if supportedGamesContainsFn("unknown") {
 		t.Fatal("unknown should not be supported")
 	}
-	// Test wrapper delegates
-	// addHostsFn, bytesToCertFn etc are already tested via comprehensive tests, but we can call them trivially
-	_ = bytesToCertFn([]byte("not a cert")) // should return nil
-	// createFileFn, removeFileFn
+
+	// bytesToCertFn keeps rejecting input that is not a certificate.
+	if bytesToCertFn([]byte("not a cert")) != nil {
+		t.Fatal("bytesToCertFn should not parse garbage")
+	}
+
+	// createFileFn, removeFileFn and statFn stay the os.* seam.
 	tmpFile := filepath.Join(base, "tmpfile")
 	f, err := createFileFn(tmpFile)
 	if err != nil {
 		t.Fatalf("createFileFn failed: %v", err)
 	}
-	_ = f.Close()
+	if err := f.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if _, err := statFn(tmpFile); err != nil {
+		t.Fatalf("statFn failed: %v", err)
+	}
 	if err := removeFileFn(tmpFile); err != nil {
 		t.Fatalf("removeFileFn failed: %v", err)
 	}
-	// statFn
-	if _, err := statFn(base); err != nil {
-		t.Fatalf("statFn failed: %v", err)
+	if _, err := statFn(tmpFile); err == nil {
+		t.Fatal("statFn should fail for a removed file")
 	}
 }
 
+// The init-assigned lambdas of deps.go must run the real profile backup and
+// restore: a profile with content ends up in its .bak after a backup and back
+// in place after a restore, all of it inside t.TempDir().
 func TestDepsInitCoversMetadataBackupRestore(t *testing.T) {
 	base := t.TempDir()
 	p := commonUserData.NewPath(base, "age1")
-	// Need to create Users structure for BackupProfiles to find profiles
 	usersDir := filepath.Join(p.String(), "Users")
-	_ = os.MkdirAll(usersDir, 0755)
-	_ = os.MkdirAll(filepath.Join(usersDir, "user1"), 0755)
-	// Now call the init-assigned functions via the vars
-	saveCmdDeps(t)
-	// After save, vars are still original; call them
-	if !metadataBackupFn(p) {
-		// Might be true or false depending on metadata existence, but should not panic
+	if err := os.MkdirAll(filepath.Join(usersDir, "player1"), 0755); err != nil {
+		t.Fatal(err)
 	}
-	// Actually metadataBackupFn for age1? Age1 metadata is not used? But NewPath for age1 has metadata folder ""? Let's check: AoE1 metadataFolder returns ""? In metadata.go, switch: AoE1 not listed, so returns "" => p is empty? Might be edge.
-	// Regardless, coverage is goal.
-	// Call backupProfilesFn
-	_ = backupProfilesFn(p)
-	_ = restoreProfilesFn(p, true)
-	_ = metadataFn(p)
+	if err := os.WriteFile(filepath.Join(usersDir, "player1", "save.dat"), []byte("data"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if !backupProfilesFn(p) {
+		t.Fatal("backupProfilesFn should succeed with one profile")
+	}
+	if _, err := os.Stat(filepath.Join(usersDir, "player1.bak", "save.dat")); err != nil {
+		t.Fatalf("expected the profile content in player1.bak after backupProfilesFn: %v", err)
+	}
+	if entries, err := os.ReadDir(filepath.Join(usersDir, "player1")); err != nil || len(entries) != 0 {
+		t.Fatalf("expected the active profile empty after backupProfilesFn (entries=%d, err=%v)", len(entries), err)
+	}
+
+	if !restoreProfilesFn(p, true) {
+		t.Fatal("restoreProfilesFn should succeed after a successful backup")
+	}
+	if _, err := os.Stat(filepath.Join(usersDir, "player1", "save.dat")); err != nil {
+		t.Fatalf("expected the profile content back after restoreProfilesFn: %v", err)
+	}
 }
 
-func TestRunRevertInvalidGameAndDataPathAlreadyCovered(t *testing.T) {
-	// Ensure we cover the isAdmin and other branches via simple calls
+// With no revert flag set the flags -> kinds table maps to nothing, so every
+// step (including the admin one) is skipped and the run succeeds without
+// touching any dependency: not even the game/data path validation of the
+// metadata and profiles steps runs.
+func TestRunRevertNoFlagsSucceeds(t *testing.T) {
 	resetCmdState(t)
 	saveCmdDeps(t)
-	// Already covered in comprehensive, but we do a quick sanity
-	supportedGamesContainsFn = func(string) bool { return true }
-	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
-	removeUserCertsFn = func() ([]*x509.Certificate, error) { return []*x509.Certificate{dummyCert}, nil }
-	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return true }
-	newCACertFn = func(string, string) caCertifier { return &mockCACert{} }
-	initializeFn = func(string) error { return nil }
-	removeFileFn = func(string) error { return nil }
-	// Trigger a simple revert with all flags false (no admin) should succeed
-	_, code := runRevert([]string{"--game", "age2"})
+	// No step may run: each of these spies fails the test if the run reaches
+	// any effect (removing certificates, restoring metadata or profiles,
+	// touching the game's CA store or a file, running the elevated admin).
+	removeUserCertsFn = func() ([]*x509.Certificate, error) {
+		t.Error("the user cert step must not run with no flags")
+		return nil, nil
+	}
+	metadataRestoreFn = func(*commonUserData.Path) bool {
+		t.Error("the metadata step must not run with no flags")
+		return false
+	}
+	restoreProfilesFn = func(*commonUserData.Path, bool) bool {
+		t.Error("the profiles step must not run with no flags")
+		return false
+	}
+	newCACertFn = func(string, string) caCertifier {
+		t.Error("the game CA cert step must not run with no flags")
+		return nil
+	}
+	removeFileFn = func(string) error {
+		t.Error("the file steps must not run with no flags")
+		return nil
+	}
+	err, code := runRevert([]string{"--game", "age2"})
+	if err != nil {
+		t.Fatalf("err = %v, want nil", err)
+	}
 	if code != common.ErrSuccess {
-		t.Fatalf("code = %d, want 0", code)
+		t.Fatalf("code = %d, want %d", code, common.ErrSuccess)
 	}
 }
 
@@ -337,7 +280,7 @@ func TestRunSetUpCertFileFailureAlreadyCovered(t *testing.T) {
 	saveCmdDeps(t)
 	supportedGamesContainsFn = func(string) bool { return true }
 	initializeFn = func(string) error { return nil }
-	_, code := runSetUp([]string{"--game", "age2", "--certFilePath", "/tmp/cert"})
+	_, code := runSetUp([]string{"--game", "age2", "--certFilePath", filepath.Join(t.TempDir(), "cert.pem")})
 	if code != internal.ErrMissingLocalCertData {
 		t.Fatalf("code = %d, want ErrMissingLocalCertData", code)
 	}
@@ -352,7 +295,3 @@ func TestFlushCacheNoFlagsAlreadyCovered(t *testing.T) {
 		t.Fatalf("code = %d", code)
 	}
 }
-
-// Ensure imports used
-var _ = common.ErrSuccess
-var _ = filepath.Join

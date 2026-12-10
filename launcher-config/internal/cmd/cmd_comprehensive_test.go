@@ -15,6 +15,7 @@ import (
 	"github.com/luskaner/ageServer/common"
 	"github.com/luskaner/ageServer/common/executor/exec"
 	launcherCommon "github.com/luskaner/ageServer/launcher-common"
+	"github.com/luskaner/ageServer/launcher-common/journal"
 	commonUserData "github.com/luskaner/ageServer/launcher-common/userData"
 	"github.com/luskaner/ageServer/launcher-config/internal"
 )
@@ -40,7 +41,10 @@ func (m mockFileInfo) ModTime() time.Time { return time.Time{} }
 func (m mockFileInfo) IsDir() bool        { return m.isDir }
 func (m mockFileInfo) Sys() any           { return nil }
 
-// saveCmdDeps saves all DI vars and restores on cleanup.
+// saveCmdDeps saves all DI vars and restores on cleanup. It also points the
+// journal at a per-test journal inside t.TempDir() by default: no test of this
+// package may ever touch the real user journal (os.UserConfigDir). Tests that
+// need to inspect that journal use openTempJournal (same directory, same file).
 func saveCmdDeps(t *testing.T) {
 	t.Helper()
 	oldIsAdmin := isAdminFn
@@ -70,6 +74,11 @@ func saveCmdDeps(t *testing.T) {
 	oldRemoveFile := removeFileFn
 	oldStat := statFn
 	oldSupported := supportedGamesContainsFn
+	oldJournalOpen := journalOpenFn
+	oldJournalAppend := journalAppendFn
+	oldJournalMarkApplied := journalMarkAppliedFn
+	oldJournalRemove := journalRemoveFn
+	oldNewSignalChan := newSignalChanFn
 	t.Cleanup(func() {
 		isAdminFn = oldIsAdmin
 		connectAgentFn = oldConnect
@@ -98,7 +107,19 @@ func saveCmdDeps(t *testing.T) {
 		removeFileFn = oldRemoveFile
 		statFn = oldStat
 		supportedGamesContainsFn = oldSupported
+		journalOpenFn = oldJournalOpen
+		journalAppendFn = oldJournalAppend
+		journalMarkAppliedFn = oldJournalMarkApplied
+		journalRemoveFn = oldJournalRemove
+		newSignalChanFn = oldNewSignalChan
 	})
+	journalOpenFn = func() (*journal.Journal, error) { return openTempJournal(t), nil }
+	// No test may reach the real config-admin-agent: the default here is "no
+	// agent running" (the real check enumerates the machine's processes) and a
+	// stubbed stop (the real one would stop a REAL running agent). Tests that
+	// need an agent present override these two.
+	configAdminAgentRunningFn = func() bool { return false }
+	stopAgentIfNeededFn = func() bool { return true }
 }
 
 func failureResult() *exec.Result {
@@ -264,17 +285,23 @@ func TestRunRevertAoE1DisablesMetadataAndCA(t *testing.T) {
 	supportedGamesContainsFn = func(string) bool { return true }
 	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
 	removeUserCertsFn = func() ([]*x509.Certificate, error) { return []*x509.Certificate{dummyCert}, nil }
-	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
+	metadataRestoreFn = func(*commonUserData.Path) bool {
+		t.Error("metadata restore should not be attempted for AoE1")
+		return true
+	}
 	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return true }
-	newCACertFn = func(string, string) caCertifier { return &mockCACert{} }
+	newCACertFn = func(string, string) caCertifier {
+		t.Error("the game's certificate store should not be restored for AoE1")
+		return &mockCACert{}
+	}
 	initializeFn = func(string) error { return nil }
 	// No admin elevation needed when no IPs/Certs
 	_, exitCode := runRevert([]string{"--game", "age1", "--metadata"})
 	if exitCode != common.ErrSuccess {
 		t.Fatalf("exitCode = %d, want 0", exitCode)
 	}
-	// Metadata should have been disabled, so no restore should have been attempted via stat? Actually AoE1 sets Metadata false, so no dataPath validation.
-	// If we pass --metadata with age1, it should be ignored and succeed.
+	// Metadata is disabled for AoE1, so the flag is ignored and nothing runs.
+	assertNoJournalEntries(t)
 }
 
 func TestRunRevertAoE4DisablesCA(t *testing.T) {
@@ -285,6 +312,10 @@ func TestRunRevertAoE4DisablesCA(t *testing.T) {
 	removeUserCertsFn = func() ([]*x509.Certificate, error) { return []*x509.Certificate{dummyCert}, nil }
 	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
 	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return true }
+	newCACertFn = func(string, string) caCertifier {
+		t.Error("the game's certificate store should not be restored for AoE4")
+		return &mockCACert{}
+	}
 	initializeFn = func(string) error { return nil }
 	// Age4 with --caStoreCert should have it disabled, so no gamePath needed.
 	_, exitCode := runRevert([]string{"--game", "age4", "--caStoreCert", "--gamePath", ""})
@@ -292,29 +323,47 @@ func TestRunRevertAoE4DisablesCA(t *testing.T) {
 	if exitCode != common.ErrSuccess {
 		t.Fatalf("exitCode = %d, want 0, revert should skip CA for age4", exitCode)
 	}
+	assertNoJournalEntries(t)
 }
 
 func TestRunRevertInvalidGame(t *testing.T) {
 	resetCmdState(t)
 	saveCmdDeps(t)
 	supportedGamesContainsFn = func(string) bool { return false }
+	metadataRestoreFn = func(*commonUserData.Path) bool {
+		t.Error("metadata restore should not be attempted for an unsupported game")
+		return true
+	}
 	initializeFn = func(string) error { return nil }
+	seedJournal(t, "age2", journal.KindMetadata)
 	_, exitCode := runRevert([]string{"--game", "age2", "--metadata"})
 	if exitCode != launcherCommon.ErrInvalidGame {
 		t.Fatalf("exitCode = %d, want ErrInvalidGame %d", exitCode, launcherCommon.ErrInvalidGame)
 	}
+	// The failed metadata step conserves its entry for the next revert.
+	assertJournalKinds(t, "age2", journal.KindMetadata)
 }
 
-func TestRunRevertInvalidDataPath(t *testing.T) {
+// A data path that stats as a non-directory is a configuration error the
+// metadata/profiles steps report as ErrInvalidDataPath. A data path that does
+// not exist at all is instead a successful no-op (see
+// TestRunRevertMissingDataPathIsNoOpSuccess in revert_journal_test.go).
+func TestRunRevertNonDirectoryDataPath(t *testing.T) {
 	resetCmdState(t)
 	saveCmdDeps(t)
 	supportedGamesContainsFn = func(string) bool { return true }
-	statFn = func(string) (os.FileInfo, error) { return nil, os.ErrNotExist }
+	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: false}, nil }
+	metadataRestoreFn = func(*commonUserData.Path) bool {
+		t.Error("metadata restore should not be attempted under a non-directory data path")
+		return true
+	}
 	initializeFn = func(string) error { return nil }
+	seedJournal(t, "age2", journal.KindMetadata)
 	_, exitCode := runRevert([]string{"--game", "age2", "--metadata"})
 	if exitCode != internal.ErrInvalidDataPath {
 		t.Fatalf("exitCode = %d, want ErrInvalidDataPath %d", exitCode, internal.ErrInvalidDataPath)
 	}
+	assertJournalKinds(t, "age2", journal.KindMetadata)
 }
 
 func TestRunRevertRemoveUserCertFailure(t *testing.T) {
@@ -327,10 +376,12 @@ func TestRunRevertRemoveUserCertFailure(t *testing.T) {
 	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
 	removeUserCertsFn = func() ([]*x509.Certificate, error) { return nil, errors.New("fail") }
 	initializeFn = func(string) error { return nil }
+	seedJournal(t, "age2", journal.KindUserCert)
 	_, exitCode := runRevert([]string{"--game", "age2", "--userCert"})
 	if exitCode != internal.ErrUserCertRemove {
 		t.Fatalf("exitCode = %d, want ErrUserCertRemove %d", exitCode, internal.ErrUserCertRemove)
 	}
+	assertJournalKinds(t, "age2", journal.KindUserCert)
 }
 
 func TestRunRevertMetadataRestoreFailure(t *testing.T) {
@@ -340,10 +391,12 @@ func TestRunRevertMetadataRestoreFailure(t *testing.T) {
 	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
 	metadataRestoreFn = func(*commonUserData.Path) bool { return false }
 	initializeFn = func(string) error { return nil }
+	seedJournal(t, "age2", journal.KindMetadata)
 	_, exitCode := runRevert([]string{"--game", "age2", "--metadata"})
 	if exitCode != internal.ErrMetadataRestore {
 		t.Fatalf("exitCode = %d, want ErrMetadataRestore %d", exitCode, internal.ErrMetadataRestore)
 	}
+	assertJournalKinds(t, "age2", journal.KindMetadata)
 }
 
 func TestRunRevertProfilesRestoreFailure(t *testing.T) {
@@ -354,10 +407,12 @@ func TestRunRevertProfilesRestoreFailure(t *testing.T) {
 	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
 	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return false }
 	initializeFn = func(string) error { return nil }
+	seedJournal(t, "age2", journal.KindProfiles)
 	_, exitCode := runRevert([]string{"--game", "age2", "--profiles"})
 	if exitCode != internal.ErrProfilesRestore {
 		t.Fatalf("exitCode = %d, want ErrProfilesRestore %d", exitCode, internal.ErrProfilesRestore)
 	}
+	assertJournalKinds(t, "age2", journal.KindProfiles)
 }
 
 func TestRunRevertGamePathMissing(t *testing.T) {
@@ -365,11 +420,17 @@ func TestRunRevertGamePathMissing(t *testing.T) {
 	saveCmdDeps(t)
 	supportedGamesContainsFn = func(string) bool { return true }
 	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
+	newCACertFn = func(string, string) caCertifier {
+		t.Error("the game's certificate store must not be touched without a game path")
+		return &mockCACert{}
+	}
 	initializeFn = func(string) error { return nil }
+	seedJournal(t, "age2", journal.KindGameCACert)
 	_, exitCode := runRevert([]string{"--game", "age2", "--caStoreCert"})
 	if exitCode != internal.ErrGamePathMissing {
 		t.Fatalf("exitCode = %d, want ErrGamePathMissing %d", exitCode, internal.ErrGamePathMissing)
 	}
+	assertJournalKinds(t, "age2", journal.KindGameCACert)
 }
 
 func TestRunRevertGameCertRestoreFailure(t *testing.T) {
@@ -379,10 +440,12 @@ func TestRunRevertGameCertRestoreFailure(t *testing.T) {
 	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
 	newCACertFn = func(string, string) caCertifier { return &mockCACert{restoreErr: errors.New("restore fail")} }
 	initializeFn = func(string) error { return nil }
+	seedJournal(t, "age2", journal.KindGameCACert)
 	_, exitCode := runRevert([]string{"--game", "age2", "--caStoreCert", "--gamePath", "/tmp"})
 	if exitCode != internal.ErrGameCertRestore {
 		t.Fatalf("exitCode = %d, want ErrGameCertRestore %d", exitCode, internal.ErrGameCertRestore)
 	}
+	assertJournalKinds(t, "age2", journal.KindGameCACert)
 }
 
 func TestRunRevertAdminSuccess(t *testing.T) {
@@ -396,10 +459,14 @@ func TestRunRevertAdminSuccess(t *testing.T) {
 	stopAgentIfNeededFn = func() bool { return true }
 	initializeFn = func(string) error { return nil }
 	removeFileFn = func(string) error { return nil }
+	seedJournal(t, "age2", journal.KindHosts, journal.KindMetadata)
 	_, exitCode := runRevert([]string{"--game", "age2", "--ip"})
 	if exitCode != common.ErrSuccess {
 		t.Fatalf("exitCode = %d, want 0", exitCode)
 	}
+	// Only the kinds the admin step undid are removed; the rest of the journal
+	// is untouched.
+	assertJournalKinds(t, "age2", journal.KindMetadata)
 }
 
 func TestRunRevertAdminFailure(t *testing.T) {
@@ -417,10 +484,13 @@ func TestRunRevertAdminFailure(t *testing.T) {
 	initializeFn = func(string) error { return nil }
 	// Trigger admin path via --ip (requires admin)
 	// But we also need to ensure RemoveAll false, so RevertRequiresAdminElevationValues returns true for IPs
+	seedJournal(t, "age2", journal.KindHosts)
 	_, exitCode := runRevert([]string{"--game", "age2", "--ip"})
 	if exitCode != internal.ErrAdminRevert {
 		t.Fatalf("exitCode = %d, want ErrAdminRevert %d", exitCode, internal.ErrAdminRevert)
 	}
+	// The failed admin step conserves the kind it was asked to undo.
+	assertJournalKinds(t, "age2", journal.KindHosts)
 }
 
 // Regression: the 'config-admin-agent' shutdown used to be the last statement
@@ -531,6 +601,7 @@ func TestRunRevertRemovesSigningKeyFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("key"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	seedJournal(t, "age2", journal.KindSigKeyFile)
 
 	if _, exitCode := runRevert([]string{"--game", "age2", "--sigKeyFilePath", path}); exitCode != common.ErrSuccess {
 		t.Fatalf("exitCode = %d, want 0", exitCode)
@@ -538,6 +609,8 @@ func TestRunRevertRemovesSigningKeyFile(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("signing key file survived the revert: %v", err)
 	}
+	// The successful removal clears the sigKeyFile entry from the journal.
+	assertJournalKinds(t, "age2")
 }
 
 func TestRunRevertRemoveAllSuccess(t *testing.T) {
@@ -555,12 +628,14 @@ func TestRunRevertRemoveAllSuccess(t *testing.T) {
 	stopAgentIfNeededFn = func() bool { return true }
 	removeFileFn = func(string) error { return nil }
 	initializeFn = func(string) error { return nil }
+	seedJournal(t, "age2", journal.KindHosts, journal.KindLocalCert, journal.KindMetadata, journal.KindProfiles, journal.KindGameCACert)
 	// RemoveAll triggers all flags
 	_, exitCode := runRevert([]string{"--game", "age2", "--all", "--dataPath", "/tmp", "--gamePath", "/tmp"})
-	// Should succeed because RemoveAll ignores failfast
 	if exitCode != common.ErrSuccess {
 		t.Fatalf("exitCode = %d, want 0", exitCode)
 	}
+	// A fully successful revert clears the journal of the game.
+	assertJournalKinds(t, "age2")
 }
 
 // ---------------------------------------------------------------------------
@@ -648,86 +723,62 @@ func TestRunSetUpUserCertParseFailure(t *testing.T) {
 	if runtime.GOOS == "linux" {
 		t.Skip("the user certificate store is not used on Linux")
 	}
-	resetCmdState(t)
-	saveCmdDeps(t)
-	supportedGamesContainsFn = func(string) bool { return true }
-	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
-	initializeFn = func(string) error { return nil }
+	successfulSetupDeps(t)
 	bytesToCertFn = func([]byte) *x509.Certificate { return nil }
-	// Need to bypass data path check? No metadata/profiles false so no check.
 	encoded := "dGVzdA==" // base64 "test"
 	_, exitCode := runSetUp([]string{"--game", "age2", "--userCert", encoded})
 	if exitCode != internal.ErrUserCertAddParse {
 		t.Fatalf("exitCode = %d, want ErrUserCertAddParse %d", exitCode, internal.ErrUserCertAddParse)
 	}
+	// The step owns its atomicity: its pending entry is removed.
+	assertNoJournalEntries(t)
 }
 
 func TestRunSetUpUserCertAddFailure(t *testing.T) {
 	if runtime.GOOS == "linux" {
 		t.Skip("the user certificate store is not used on Linux")
 	}
-	resetCmdState(t)
-	saveCmdDeps(t)
-	supportedGamesContainsFn = func(string) bool { return true }
-	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
-	initializeFn = func(string) error { return nil }
-	bytesToCertFn = func([]byte) *x509.Certificate { return dummyCert }
+	successfulSetupDeps(t)
+	forbidCompensation(t)
 	addUserCertsFn = func([]*x509.Certificate) error { return errors.New("add fail") }
-	removeUserCertsFn = func() ([]*x509.Certificate, error) { return nil, nil }
-	removeFileFn = func(string) error { return nil }
-	metadataBackupFn = func(*commonUserData.Path) bool { return true }
-	backupProfilesFn = func(*commonUserData.Path) bool { return true }
-	// need to handle undo
 	encoded := "dGVzdA=="
 	_, exitCode := runSetUp([]string{"--game", "age2", "--userCert", encoded})
 	if exitCode != internal.ErrUserCertAdd {
 		t.Fatalf("exitCode = %d, want ErrUserCertAdd %d", exitCode, internal.ErrUserCertAdd)
 	}
+	// The step owns its atomicity: its pending entry is removed and nothing is
+	// compensated (forbidCompensation fails the test if it were).
+	assertNoJournalEntries(t)
 }
 
 func TestRunSetUpMetadataBackupFailure(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	supportedGamesContainsFn = func(string) bool { return true }
-	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
-	initializeFn = func(string) error { return nil }
+	successfulSetupDeps(t)
+	forbidCompensation(t)
 	metadataBackupFn = func(*commonUserData.Path) bool { return false }
-	removeUserCertsFn = func() ([]*x509.Certificate, error) { return nil, nil }
-	removeFileFn = func(string) error { return nil }
-	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
 	_, exitCode := runSetUp([]string{"--game", "age2", "--metadata", "--dataPath", "/tmp"})
 	if exitCode != internal.ErrMetadataBackup {
 		t.Fatalf("exitCode = %d, want ErrMetadataBackup %d", exitCode, internal.ErrMetadataBackup)
 	}
+	// The step owns its atomicity: its pending entry is removed and nothing is
+	// compensated.
+	assertNoJournalEntries(t)
 }
 
 func TestRunSetUpProfilesBackupFailure(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	supportedGamesContainsFn = func(string) bool { return true }
-	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
-	initializeFn = func(string) error { return nil }
-	metadataBackupFn = func(*commonUserData.Path) bool { return true }
+	successfulSetupDeps(t)
+	forbidCompensation(t)
 	backupProfilesFn = func(*commonUserData.Path) bool { return false }
-	removeUserCertsFn = func() ([]*x509.Certificate, error) { return nil, nil }
-	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return true }
-	removeFileFn = func(string) error { return nil }
 	_, exitCode := runSetUp([]string{"--game", "age2", "--profiles", "--dataPath", "/tmp"})
 	if exitCode != internal.ErrProfilesBackup {
 		t.Fatalf("exitCode = %d, want ErrProfilesBackup", exitCode)
 	}
+	// The step owns its atomicity: its pending entry is removed and nothing is
+	// compensated.
+	assertNoJournalEntries(t)
 }
 
 func TestRunSetUpGamePathMissing(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	supportedGamesContainsFn = func(string) bool { return true }
-	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
-	initializeFn = func(string) error { return nil }
-	bytesToCertFn = func([]byte) *x509.Certificate { return dummyCert }
-	// Need to bypass metadata/profiles, directly to CA cert
-	// Provide caStoreCert via base64 "test"
+	successfulSetupDeps(t)
 	encoded := "dGVzdA=="
 	_, exitCode := runSetUp([]string{"--game", "age2", "--caStoreCert", encoded})
 	if exitCode != internal.ErrGamePathMissing {
@@ -736,16 +787,8 @@ func TestRunSetUpGamePathMissing(t *testing.T) {
 }
 
 func TestRunSetUpGameCertParseFailure(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	supportedGamesContainsFn = func(string) bool { return true }
-	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
-	initializeFn = func(string) error { return nil }
+	successfulSetupDeps(t)
 	bytesToCertFn = func([]byte) *x509.Certificate { return nil }
-	removeFileFn = func(string) error { return nil }
-	removeUserCertsFn = func() ([]*x509.Certificate, error) { return nil, nil }
-	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return true }
 	encoded := "dGVzdA=="
 	_, exitCode := runSetUp([]string{"--game", "age2", "--caStoreCert", encoded, "--gamePath", "/tmp"})
 	if exitCode != internal.ErrGameCertAddParse {
@@ -754,17 +797,8 @@ func TestRunSetUpGameCertParseFailure(t *testing.T) {
 }
 
 func TestRunSetUpGameCertBackupFailure(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	supportedGamesContainsFn = func(string) bool { return true }
-	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
-	initializeFn = func(string) error { return nil }
-	bytesToCertFn = func([]byte) *x509.Certificate { return dummyCert }
+	successfulSetupDeps(t)
 	newCACertFn = func(string, string) caCertifier { return &mockCACert{backupErr: errors.New("backup fail")} }
-	removeFileFn = func(string) error { return nil }
-	removeUserCertsFn = func() ([]*x509.Certificate, error) { return nil, nil }
-	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return true }
 	encoded := "dGVzdA=="
 	_, exitCode := runSetUp([]string{"--game", "age2", "--caStoreCert", encoded, "--gamePath", "/tmp"})
 	if exitCode != internal.ErrGameCertBackup {
@@ -773,63 +807,79 @@ func TestRunSetUpGameCertBackupFailure(t *testing.T) {
 }
 
 func TestRunSetUpGameCertAppendFailure(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	supportedGamesContainsFn = func(string) bool { return true }
-	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
-	initializeFn = func(string) error { return nil }
-	bytesToCertFn = func([]byte) *x509.Certificate { return dummyCert }
-	newCACertFn = func(string, string) caCertifier { return &mockCACert{appendErr: errors.New("append fail")} }
-	removeFileFn = func(string) error { return nil }
-	removeUserCertsFn = func() ([]*x509.Certificate, error) { return nil, nil }
-	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return true }
+	successfulSetupDeps(t)
+	gameCert := &countingCACert{appendErr: errors.New("append fail")}
+	newCACertFn = func(string, string) caCertifier { return gameCert }
 	encoded := "dGVzdA=="
 	_, exitCode := runSetUp([]string{"--game", "age2", "--caStoreCert", encoded, "--gamePath", "/tmp"})
 	if exitCode != internal.ErrGameCertAdd {
 		t.Fatalf("exitCode = %d, want ErrGameCertAdd %d", exitCode, internal.ErrGameCertAdd)
 	}
+	// The step itself restores the backup it took (its internal atomicity), so
+	// the global compensation entry points are never reached and its pending
+	// entry is removed.
+	if gameCert.backupCalls != 1 {
+		t.Errorf("game store backup calls = %d, want 1", gameCert.backupCalls)
+	}
+	if gameCert.restoreCalls == 0 {
+		t.Error("the gameCACert step must restore the game's store backup itself when its append fails")
+	}
+	entries, err := openTempJournal(t).Undoable("age2")
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	for _, entry := range entries {
+		if entry.Kind == journal.KindGameCACert {
+			t.Fatalf("the failed gameCACert step left its entry behind: %v", entries)
+		}
+	}
 }
 
 func TestRunSetUpHostsAddFailure(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	supportedGamesContainsFn = func(string) bool { return true }
-	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
-	initializeFn = func(string) error { return nil }
+	successfulSetupDeps(t)
+	forbidCompensation(t)
 	addHostsFn = func(net.IP, string, string, string, bool, func() *exec.Result) (bool, error) {
 		return false, errors.New("hosts fail")
 	}
-	removeFileFn = func(string) error { return nil }
-	removeUserCertsFn = func() ([]*x509.Certificate, error) { return nil, nil }
-	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return true }
-	newCACertFn = func(string, string) caCertifier { return &mockCACert{} }
 	_, exitCode := runSetUp([]string{"--game", "age2", "--ip", "127.0.0.2", "--hostFilePath", "/tmp/hosts"})
 	if exitCode != internal.ErrHostsAdd {
 		t.Fatalf("exitCode = %d, want ErrHostsAdd %d", exitCode, internal.ErrHostsAdd)
 	}
+	// The hosts-custom step conserves BOTH pending entries (the mapping and the
+	// custom hosts file, which common/hosts may have created before failing),
+	// and nothing is compensated.
+	entries, err := openTempJournal(t).Undoable("age2")
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("journal after the failed hosts step = %v, want the pending hosts and hostFile entries", entries)
+	}
+	for _, entry := range entries {
+		if entry.Kind != journal.KindHosts && entry.Kind != journal.KindHostFile {
+			t.Fatalf("journal after the failed hosts step = %v, want only hosts and hostFile entries", entries)
+		}
+		if entry.State != journal.StatePending {
+			t.Errorf("%s entry state = %s, want pending", entry.Kind, entry.State)
+		}
+	}
 }
 
 func TestRunSetUpCertFileCreateFailure(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	supportedGamesContainsFn = func(string) bool { return true }
-	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
-	initializeFn = func(string) error { return nil }
-	createFileFn = func(string) (*os.File, error) { return nil, errors.New("create fail") }
+	successfulSetupDeps(t)
+	forbidCompensation(t)
+	// The step may clean up its own half-written file through this seam.
 	removeFileFn = func(string) error { return nil }
-	removeUserCertsFn = func() ([]*x509.Certificate, error) { return nil, nil }
-	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return true }
-	newCACertFn = func(string, string) caCertifier { return &mockCACert{} }
+	createFileFn = func(string) (*os.File, error) { return nil, errors.New("create fail") }
 	// Need localCert data for file creation path trigger
 	encodedLocal := "dGVzdA==" // "test"
-	// Also need to provide host file? Actually certFilePath triggers write
 	_, exitCode := runSetUp([]string{"--game", "age2", "--certFilePath", "/tmp/cert.pem", "--localCert", encodedLocal})
 	if exitCode != internal.ErrUserCertAdd {
 		t.Fatalf("exitCode = %d, want ErrUserCertAdd", exitCode)
 	}
+	// The step owns its atomicity: its pending entry is removed. The run stops
+	// here, so the admin step is never reached.
+	assertNoJournalEntries(t)
 }
 
 func TestRunSetUpMissingSigKeyData(t *testing.T) {
@@ -870,23 +920,13 @@ func TestRunSetUpSavesSigningKeyFile(t *testing.T) {
 }
 
 func TestRunSetUpAdminSuccessViaAgent(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	supportedGamesContainsFn = func(string) bool { return true }
-	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
-	initializeFn = func(string) error { return nil }
+	successfulSetupDeps(t)
 	connectAgentFn = func() error { return nil } // agent connected
 	gotCanUseInternet := true
 	runSetUpAdminFn = func(_ string, _ string, _ net.IP, _ bool, _ []byte, canUseInternet bool, _ bool, _ bool) (error, int) {
 		gotCanUseInternet = canUseInternet
 		return nil, common.ErrSuccess
 	}
-	stopAgentIfNeededFn = func() bool { return true }
-	removeFileFn = func(string) error { return nil }
-	removeUserCertsFn = func() ([]*x509.Certificate, error) { return nil, nil }
-	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return true }
-	newCACertFn = func(string, string) caCertifier { return &mockCACert{} }
 	_, exitCode := runSetUp([]string{"--game", "age2", "--ip", "127.0.0.2", "--internet=false"})
 	if exitCode != common.ErrSuccess {
 		t.Fatalf("exitCode = %d, want 0", exitCode)
@@ -894,27 +934,36 @@ func TestRunSetUpAdminSuccessViaAgent(t *testing.T) {
 	if gotCanUseInternet {
 		t.Error("canUseInternet should be forwarded as false to runSetUpAdminFn")
 	}
+	// A successful admin run records (and promotes) the entries its result maps
+	// to: here only the hosts were requested.
+	entries, err := openTempJournal(t).Undoable("age2")
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Kind != journal.KindHosts || entries[0].State != journal.StateApplied {
+		t.Fatalf("journal after the successful admin run = %v, want one applied hosts entry", entries)
+	}
 }
 
 func TestRunSetUpAdminFailureViaAgent(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	supportedGamesContainsFn = func(string) bool { return true }
-	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
-	initializeFn = func(string) error { return nil }
+	successfulSetupDeps(t)
 	connectAgentFn = func() error { return nil } // agent connected
 	runSetUpAdminFn = func(string, string, net.IP, bool, []byte, bool, bool, bool) (error, int) {
 		return errors.New("admin fail"), 1
 	}
-	removeFileFn = func(string) error { return nil }
-	removeUserCertsFn = func() ([]*x509.Certificate, error) { return nil, nil }
-	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return true }
-	newCACertFn = func(string, string) caCertifier { return &mockCACert{} }
-	// AgentEndOnError defaults false, so undo should be called but not stopAgent
 	_, exitCode := runSetUp([]string{"--game", "age2", "--ip", "127.0.0.2"})
 	if exitCode != internal.ErrAdminSetup {
 		t.Fatalf("exitCode = %d, want ErrAdminSetup %d", exitCode, internal.ErrAdminSetup)
+	}
+	// The raw code 1 is none of the known admin codes, so the mapping is
+	// conservative: the hosts the run asked for stay recorded, and nothing is
+	// compensated.
+	entries, err := openTempJournal(t).Undoable("age2")
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Kind != journal.KindHosts {
+		t.Fatalf("journal after the failed admin run = %v, want one hosts entry", entries)
 	}
 }
 
@@ -935,17 +984,8 @@ func TestRunSetUpSuccessMinimal(t *testing.T) {
 // half into the same file, and mapping every domain again would rewrite the
 // API entries with the root server's address.
 func TestRunSetUpRootOnlyHostFilePathMapsRootHalfOnly(t *testing.T) {
-	resetCmdState(t)
-	saveCmdDeps(t)
-	supportedGamesContainsFn = func(string) bool { return true }
-	statFn = func(string) (os.FileInfo, error) { return mockFileInfo{isDir: true}, nil }
-	initializeFn = func(string) error { return nil }
-	removeFileFn = func(string) error { return nil }
-	removeUserCertsFn = func() ([]*x509.Certificate, error) { return nil, nil }
-	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return true }
-	newCACertFn = func(string, string) caCertifier { return &mockCACert{} }
-
+	successfulSetupDeps(t)
+	forbidCompensation(t)
 	var calledAll, calledApi, calledRoot bool
 	var gotIp net.IP
 	var gotHostFilePath string

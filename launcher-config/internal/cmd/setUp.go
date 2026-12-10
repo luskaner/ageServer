@@ -5,8 +5,7 @@ import (
 	"errors"
 	"net"
 	"os"
-	"os/signal"
-	"syscall"
+	"slices"
 
 	"github.com/luskaner/ageServer/common"
 	"github.com/luskaner/ageServer/common/game"
@@ -14,100 +13,520 @@ import (
 	"github.com/luskaner/ageServer/common/logger"
 	launcherCommon "github.com/luskaner/ageServer/launcher-common"
 	launcherCommonCmd "github.com/luskaner/ageServer/launcher-common/cmd/config"
+	"github.com/luskaner/ageServer/launcher-common/journal"
 	commonUi "github.com/luskaner/ageServer/launcher-common/ui"
 	commonUserData "github.com/luskaner/ageServer/launcher-common/userData"
 	"github.com/luskaner/ageServer/launcher-config/internal"
 	"github.com/spf13/pflag"
 )
 
-func removeUserCert() bool {
-	commonLogger.Println(commonUi.Step("Removing previously added user certificate, authorize it if needed ..."))
-	if _, err := removeUserCertsFn(); err == nil {
-		commonLogger.Println(commonUi.Ok("Successfully removed user certificate"))
-		return true
-	}
-
-	commonLogger.Println(commonUi.Fail("Failed to remove user certificate"))
-	return false
-}
-
-func restoreMetadata() bool {
-	commonLogger.Println(commonUi.Step("Restoring previously backed up metadata"))
-	if metadataRestoreFn(path) {
-		commonLogger.Println(commonUi.Ok("Successfully restored metadata"))
-		return true
-	}
-
-	commonLogger.Println(commonUi.Fail("Failed to restore metadata"))
-	return false
-}
-
-func restoreProfiles() bool {
-	commonLogger.Println(commonUi.Step("Restoring previously backed up profiles"))
-	if restoreProfilesFn(path, true) {
-		commonLogger.Println(commonUi.Ok("Successfully restored profiles"))
-		return true
-	}
-
-	commonLogger.Println(commonUi.Fail("Failed to restore profiles"))
-	return false
-}
-
-func restoreGameCert() bool {
-	commonLogger.Println(commonUi.Step("Restoring previously added game's certificate store..."))
-	if err, _ := newCACertFn(setupValues.GameId, setupValues.GamePath).Restore(); err == nil {
-		commonLogger.Println(commonUi.Ok("Successfully restored game's certificate store."))
-		return true
-	}
-
-	commonLogger.Println(commonUi.Fail("Failed to restore game's certificate store."))
-	return false
-}
-
-func undoSetUp() {
-	if addedUserCert {
-		removeUserCert()
-	}
-	if backedUpMetadata {
-		restoreMetadata()
-	}
-	if backedUpProfiles {
-		restoreProfiles()
-	}
-	if addedGameCert {
-		restoreGameCert()
-	}
-	if setupValues.HostFilePath != "" {
-		_ = removeFileFn(setupValues.HostFilePath)
-	}
-	if setupValues.CertFilePath != "" {
-		_ = removeFileFn(setupValues.CertFilePath)
-	}
-	if setupValues.ApiCertFilePath != "" {
-		_ = removeFileFn(setupValues.ApiCertFilePath)
-	}
-	if setupValues.SigKeyFilePath != "" {
-		_ = removeFileFn(setupValues.SigKeyFilePath)
-	}
-}
-
 var setupValues *launcherCommonCmd.SetupValues
 
-// State
-var addedUserCert bool
-var backedUpMetadata bool
-var backedUpProfiles bool
-var addedGameCert bool
+// setupStepResult is what one step of runSetUp produced.
+type setupStepResult struct {
+	// err is the underlying error to report (nil when the step only reports an
+	// exit code).
+	err error
+	// code is the exit code of the run: common.ErrSuccess means the step was
+	// applied.
+	code int
+	// conserve lists the kinds whose pending journal entry must stay recorded
+	// after a failure because the machine may be half changed. An empty list
+	// means the step guarantees its own atomicity, so the pending entry of the
+	// run is dropped again.
+	conserve []journal.Kind
+}
+
+// setupStep is one unit of work of runSetUp. The run records it in the journal
+// as pending BEFORE executing it and promotes it to applied afterwards, so an
+// interrupted run always leaves a record the revert can undo.
+type setupStep struct {
+	// entries are the journal entries the step applies, in the order they are
+	// recorded, with their kind and their params (the run fills in the game and
+	// the pending state). An empty list means this run does not ask for the
+	// step.
+	entries []journal.Entry
+	// code is the exit code of the run when the step cannot run at all because
+	// its journal entries cannot be recorded: nothing is applied without a
+	// record.
+	code int
+	// run executes the step.
+	run func() setupStepResult
+}
+
+// adminResultToKinds maps the raw exit code of the admin step to the journal
+// entries that may have been applied.
+//
+// It is a pure function so the table can be tested on its own: the admin step is
+// an elevated subprocess whose only report is its exit code, and guessing wrong
+// either loses an undo (a change nobody ever undoes) or undoes something that
+// was never applied (an idempotent no-op, which is the safe direction).
+func adminResultToKinds(adminCode int, hostsRequested bool, localCertRequested bool) []journal.Kind {
+	switch adminCode {
+	case common.ErrSuccess:
+		return requestedAdminKinds(hostsRequested, localCertRequested)
+	case adminErrLocalCertAdd, adminErrLocalCertAddParse:
+		// The local certificate failed, so the hosts were never attempted.
+		return nil
+	case adminErrIpMapAdd:
+		// The hosts failed but the certificate they were paired with stayed
+		// applied.
+		if localCertRequested {
+			return []journal.Kind{journal.KindLocalCert}
+		}
+		return nil
+	default:
+		// A signal, a crash or an agent that never reported: record everything
+		// that was asked for, which is the conservative direction.
+		return requestedAdminKinds(hostsRequested, localCertRequested)
+	}
+}
+
+// requestedAdminKinds is the set of entries an admin step applies when it
+// succeeds (or when its outcome is unknown).
+func requestedAdminKinds(hostsRequested bool, localCertRequested bool) []journal.Kind {
+	var kinds []journal.Kind
+	if hostsRequested {
+		kinds = append(kinds, journal.KindHosts)
+	}
+	if localCertRequested {
+		kinds = append(kinds, journal.KindLocalCert)
+	}
+	return kinds
+}
+
+// userCertStep adds the certificate to the user's trusted root store. The store
+// is a single primitive (the whole set or nothing), so a failure leaves it as it
+// was and the pending entry can be dropped.
+func userCertStep() setupStep {
+	step := setupStep{code: internal.ErrUserCertAdd}
+	if setupValues.AddUserCertData != nil {
+		step.entries = []journal.Entry{{Kind: journal.KindUserCert}}
+	}
+	step.run = func() setupStepResult {
+		commonLogger.Println(commonUi.Step("Adding user certificate, authorize it if needed..."))
+		crt := bytesToCertFn(setupValues.AddUserCertData)
+		if crt == nil {
+			commonLogger.Println(commonUi.Fail("Failed to parse certificate"))
+			return setupStepResult{code: internal.ErrUserCertAddParse}
+		}
+		if addErr := addUserCertsFn([]*x509.Certificate{crt}); addErr != nil {
+			commonLogger.Println(commonUi.Fail("Failed to add user certificate"))
+			commonLogger.Println(commonUi.Fault("Error message: %s", addErr.Error()))
+			return setupStepResult{err: addErr, code: internal.ErrUserCertAdd}
+		}
+		commonLogger.Println(commonUi.Ok("Successfully added user certificate"))
+		return setupStepResult{code: common.ErrSuccess}
+	}
+	return step
+}
+
+// metadataStep backs up the game's metadata. A failed backup leaves the files as
+// they were, so the pending entry can be dropped.
+func metadataStep() setupStep {
+	step := setupStep{code: internal.ErrMetadataBackup}
+	if setupValues.Metadata {
+		step.entries = []journal.Entry{{
+			Kind:   journal.KindMetadata,
+			Params: map[string]string{journal.ParamDataPath: setupValues.DataPath},
+		}}
+	}
+	step.run = func() setupStepResult {
+		commonLogger.Println(commonUi.Step("Backing up metadata"))
+		if metadataBackupFn(path) {
+			commonLogger.Println(commonUi.Ok("Successfully backed up metadata"))
+			return setupStepResult{code: common.ErrSuccess}
+		}
+		commonLogger.Println(commonUi.Fail("Failed to back up metadata"))
+		return setupStepResult{code: internal.ErrMetadataBackup}
+	}
+	return step
+}
+
+// profilesStep backs up the profiles. Like the metadata backup it is fail fast
+// and leaves what it already copied as it is, so a failure has nothing to undo
+// beyond the entry of the run.
+func profilesStep() setupStep {
+	step := setupStep{code: internal.ErrProfilesBackup}
+	if setupValues.Profiles {
+		step.entries = []journal.Entry{{
+			Kind:   journal.KindProfiles,
+			Params: map[string]string{journal.ParamDataPath: setupValues.DataPath},
+		}}
+	}
+	step.run = func() setupStepResult {
+		commonLogger.Println(commonUi.Step("Backing up profiles"))
+		if backupProfilesFn(path) {
+			commonLogger.Println(commonUi.Ok("Successfully backed up profiles"))
+			return setupStepResult{code: common.ErrSuccess}
+		}
+		commonLogger.Println(commonUi.Fail("Failed to back up profiles"))
+		return setupStepResult{code: internal.ErrProfilesBackup}
+	}
+	return step
+}
+
+// restoreGameStore restores the backup gameCACertStep took before touching the
+// game's certificate store. That restore IS the atomicity of the step: while it
+// succeeds nothing was applied and the pending entry can be dropped; when it
+// fails the store may be half changed, so the entry is conserved for the revert.
+func restoreGameStore(gameCert caCertifier) []journal.Kind {
+	restoreErr, _ := gameCert.Restore()
+	if restoreErr == nil {
+		commonLogger.Println(commonUi.Ok("Successfully restored game's certificate store."))
+		return nil
+	}
+	commonLogger.Println(commonUi.Fail("Failed to restore game's certificate store."))
+	commonLogger.Println(commonUi.Fault("Error message: %s", restoreErr.Error()))
+	return []journal.Kind{journal.KindGameCACert}
+}
+
+// gameCACertStep adds the certificate to the game's certificate store after
+// backing it up, and restores that backup itself if the append fails.
+func gameCACertStep() setupStep {
+	step := setupStep{code: internal.ErrGameCertAdd}
+	if setupValues.AddCACertData != nil {
+		step.entries = []journal.Entry{{
+			Kind:   journal.KindGameCACert,
+			Params: map[string]string{journal.ParamGamePath: setupValues.GamePath},
+		}}
+	}
+	step.run = func() setupStepResult {
+		commonLogger.Println(commonUi.Step("Adding certificate to game's store..."))
+		if setupValues.GamePath == "" {
+			commonLogger.Println(commonUi.Fail("Game path is required to add certificate to game's store"))
+			return setupStepResult{code: internal.ErrGamePathMissing}
+		}
+		crt := bytesToCertFn(setupValues.AddCACertData)
+		if crt == nil {
+			commonLogger.Println(commonUi.Fail("Failed to parse certificate"))
+			return setupStepResult{code: internal.ErrGameCertAddParse}
+		}
+		gameCert := newCACertFn(setupValues.GameId, setupValues.GamePath)
+		if backupErr := gameCert.Backup(); backupErr != nil {
+			commonLogger.Println(commonUi.Fail("Failed to add certificate to game's store."))
+			commonLogger.Println(commonUi.Fault("Error message: %s", backupErr.Error()))
+			return setupStepResult{err: backupErr, code: internal.ErrGameCertBackup}
+		}
+		commonLogger.Println(commonUi.Ok("Successfully backed up game's store."))
+		if appendErr := gameCert.Append([]*x509.Certificate{crt}); appendErr != nil {
+			commonLogger.Println(commonUi.Fail("Failed to add certificate to game's store."))
+			commonLogger.Println(commonUi.Fault("Error message: %s", appendErr.Error()))
+			return setupStepResult{
+				err:      appendErr,
+				code:     internal.ErrGameCertAdd,
+				conserve: restoreGameStore(gameCert),
+			}
+		}
+		commonLogger.Println(commonUi.Ok("Successfully added certificate to game's store."))
+		return setupStepResult{code: common.ErrSuccess}
+	}
+	return step
+}
+
+// hostsCustomStep maps the game's domains into the custom hosts file the run was
+// given. The file is rewritten in place, so a failed write may leave it half
+// applied: its pending entry is conserved for the revert.
+func hostsCustomStep() setupStep {
+	step := setupStep{code: internal.ErrHostsAdd}
+	if setupValues.HostFilePath != "" && len(setupValues.MapIp) > 0 {
+		// Two records: the mapping itself (undone through the admin) and the
+		// custom hosts file, which only exists because this run asked for it.
+		step.entries = []journal.Entry{
+			{Kind: journal.KindHosts},
+			{Kind: journal.KindHostFile, Params: map[string]string{journal.ParamPath: setupValues.HostFilePath}},
+		}
+	}
+	step.run = func() setupStepResult {
+		mapHostsFn := addHostsFn
+		if setupValues.Api {
+			mapHostsFn = addApiHostsFn
+		} else if setupValues.RootOnly {
+			// The server's half of a split mapping: writing the whole set
+			// here would put the API domains back at the root server's
+			// address and undo the pass that ran before this one.
+			mapHostsFn = addRootHostsFn
+		}
+		ok, addHostsErr := mapHostsFn(setupValues.MapIp, setupValues.GameId, setupValues.HostFilePath, hosts.WindowsLineEnding, setupValues.MacOsExclusiveMappings, nil)
+		if ok {
+			commonLogger.Println(commonUi.Ok("Successfully added host mappings"))
+			return setupStepResult{code: common.ErrSuccess}
+		}
+		commonLogger.Println(commonUi.Fail("Failed to add host mappings with IP %s to custom hosts file %s", setupValues.MapIp.String(), setupValues.HostFilePath))
+		if addHostsErr != nil {
+			commonLogger.Println(commonUi.Fault("Error message: %s", addHostsErr))
+		} else {
+			commonLogger.Println(commonUi.Fault("Error message: unknown (AddHosts returned ok=false with nil error)"))
+		}
+		// common/hosts opens the custom file with O_RDWR|O_CREATE and truncates
+		// the real hosts while swapping, so a failure can leave the mapping half
+		// applied AND the file created or half written. Both records stay: the
+		// revert deletes a file that does not exist as an idempotent no-op, so
+		// conserving a record too many is safe while a lost one is not.
+		commonLogger.Println(commonUi.Warn("Keeping the host mappings and the custom hosts file records: the mapping may be half applied"))
+		return setupStepResult{
+			err:      addHostsErr,
+			code:     internal.ErrHostsAdd,
+			conserve: []journal.Kind{journal.KindHosts, journal.KindHostFile},
+		}
+	}
+	return step
+}
+
+// discardHalfWrittenFile removes the file a failed file step left behind and
+// returns the kinds whose pending entry must then be conserved for this run.
+//
+// A half written file that cannot be deleted survives the step, so the step is
+// no longer internally atomic and its record has to stay: the revert removes the
+// leftover, and deleting a file that no longer exists is an idempotent no-op, so
+// conserving the record is safe while dropping it would leave a file on disk
+// that nothing ever cleans.
+func discardHalfWrittenFile(filePath string, kind journal.Kind) []journal.Kind {
+	removeErr := removeFileFn(filePath)
+	if removeErr == nil {
+		return nil
+	}
+	commonLogger.Println(commonUi.Warn("Keeping the pending %s entry: the half written file %q could not be removed (%s), so the revert has to delete it", kind, filePath, removeErr))
+	return []journal.Kind{kind}
+}
+
+// certFileStep writes the local certificate to the file the configuration asks
+// for. It deletes its own half written file before reporting a failure, so a
+// failed step has nothing left to undo.
+func certFileStep(kind journal.Kind, filePath string) setupStep {
+	step := setupStep{code: internal.ErrUserCertAdd}
+	if filePath != "" {
+		step.entries = []journal.Entry{{Kind: kind, Params: map[string]string{journal.ParamPath: filePath}}}
+	}
+	step.run = func() setupStepResult {
+		certFile, writeErr := createFileFn(filePath)
+		created := writeErr == nil
+		if created {
+			writeErr = writeAsPemFn(setupValues.AddLocalCertData, certFile)
+			_ = certFile.Close()
+		}
+		if writeErr != nil {
+			commonLogger.Println(commonUi.Fail("Error saving certificate file: %s", writeErr))
+			var conserve []journal.Kind
+			if created {
+				// A file that failed to be written is not a configuration the
+				// game (or the revert) can use: the step removes it before
+				// reporting, so a failing step leaves nothing behind.
+				conserve = discardHalfWrittenFile(filePath, kind)
+			}
+			return setupStepResult{err: writeErr, code: internal.ErrUserCertAdd, conserve: conserve}
+		}
+		return setupStepResult{code: common.ErrSuccess}
+	}
+	return step
+}
+
+// sigKeyFileStep writes the server's public signing key. Like the certificate
+// files it removes its own half written file before reporting a failure.
+func sigKeyFileStep() setupStep {
+	filePath := setupValues.SigKeyFilePath
+	step := setupStep{code: internal.ErrSigKeyFileAdd}
+	if filePath != "" {
+		step.entries = []journal.Entry{{
+			Kind:   journal.KindSigKeyFile,
+			Params: map[string]string{journal.ParamPath: filePath},
+		}}
+	}
+	step.run = func() setupStepResult {
+		sigKeyFile, writeErr := createFileFn(filePath)
+		created := writeErr == nil
+		if created {
+			_, writeErr = sigKeyFile.Write(setupValues.AddSigKeyData)
+			_ = sigKeyFile.Close()
+		}
+		if writeErr != nil {
+			commonLogger.Println(commonUi.Fail("Error saving signing key file: %s", writeErr))
+			var conserve []journal.Kind
+			if created {
+				// The key file is the step's only change, so it deletes it
+				// before reporting and keeps its record when it cannot.
+				conserve = discardHalfWrittenFile(filePath, journal.KindSigKeyFile)
+			}
+			return setupStepResult{err: writeErr, code: internal.ErrSigKeyFileAdd, conserve: conserve}
+		}
+		return setupStepResult{code: common.ErrSuccess}
+	}
+	return step
+}
+
+// adminStep adds the local certificate to the machine's trusted root store and/or
+// maps the game's domains in the system hosts file through the elevated
+// config-admin (or the config-admin-agent). Its result is only an exit code, so
+// what may have been applied comes from adminResultToKinds.
+func adminStep(ipToMap net.IP, addLocalCertData []byte) setupStep {
+	hostsRequested := len(ipToMap) > 0
+	localCertRequested := addLocalCertData != nil
+	step := setupStep{code: internal.ErrAdminSetup}
+	for _, kind := range requestedAdminKinds(hostsRequested, localCertRequested) {
+		step.entries = append(step.entries, journal.Entry{Kind: kind})
+	}
+	step.run = func() setupStepResult {
+		agentStarted := connectAgentFn() == nil
+		if agentStarted {
+			commonLogger.Println(commonUi.Step("Communicating with config-admin-agent to add local cert and/or host mappings..."))
+		} else {
+			str := "Running config-admin to add local cert and/or host mappings"
+			if !isAdminFn() {
+				str += ", authorize it if needed"
+			}
+			commonLogger.Println(commonUi.Step("%s", str+"..."))
+		}
+		adminErr, rawCode := runSetUpAdminFn(setupValues.GameId, setupValues.LogRoot, ipToMap, setupValues.MacOsExclusiveMappings, addLocalCertData, setupValues.CanUseInternet, setupValues.SetupBaseValues.Api, setupValues.SetupBaseValues.RootOnly)
+		if adminErr == nil && rawCode == common.ErrSuccess {
+			if agentStarted {
+				commonLogger.Println(commonUi.Ok("Successfully communicated with config-admin-agent"))
+			} else {
+				commonLogger.Println(commonUi.Ok("Successfully ran config-admin"))
+			}
+			return setupStepResult{code: common.ErrSuccess}
+		}
+		commonLogger.Println(commonUi.Fail("Failed admin setup with IP %s (via agent=%v)", ipToMap.String(), agentStarted))
+		if adminErr != nil {
+			commonLogger.Println(commonUi.Fault("Received error:"))
+			commonLogger.Println(commonUi.Detail("%s", adminErr))
+		} else {
+			commonLogger.Println(commonUi.Fault("Received error: none (exit code only)"))
+		}
+		if rawCode != common.ErrSuccess {
+			commonLogger.Println(commonUi.Fault("Received exit code:"))
+			commonLogger.Println(commonUi.Detail("%d", rawCode))
+		}
+		if !agentStarted {
+			commonLogger.Println(commonUi.Detail("Check the config-admin_setup_hosts log file for the underlying config-admin output."))
+		}
+		if agentStarted {
+			commonLogger.Println(commonUi.Fail("Failed to communicate with config-admin-agent. Communicating with it to shutdown..."))
+			if setupValues.AgentEndOnError {
+				_ = stopAgentIfNeededFn()
+			}
+		}
+		return setupStepResult{
+			err:      adminErr,
+			code:     internal.ErrAdminSetup,
+			conserve: adminResultToKinds(rawCode, hostsRequested, localCertRequested),
+		}
+	}
+	return step
+}
+
+// setUpSteps is the ordered list of steps of a setup run. The order is the one
+// the setup has always had: a step assumes the previous ones applied their
+// change or left the machine as they found it.
+func setUpSteps(ipToMap net.IP, addLocalCertData []byte) []setupStep {
+	return []setupStep{
+		userCertStep(),
+		metadataStep(),
+		profilesStep(),
+		gameCACertStep(),
+		hostsCustomStep(),
+		certFileStep(journal.KindCertFile, setupValues.CertFilePath),
+		certFileStep(journal.KindApiCertFile, setupValues.ApiCertFilePath),
+		sigKeyFileStep(),
+		adminStep(ipToMap, addLocalCertData),
+	}
+}
+
+// undoableEntries is what the journal already recorded for gameId, read as the
+// snapshot of "what existed before the step in progress".
+func undoableEntries(j *journal.Journal, journalOpenErr error, gameId string) ([]journal.Entry, error) {
+	if journalOpenErr != nil {
+		return nil, journalOpenErr
+	}
+	return j.Undoable(gameId)
+}
+
+// dropPendingEntry removes the pending entry a failed step left behind, but only
+// when that is provably safe.
+//
+// journal.Remove deletes every entry of a kind for a game, any state and any
+// params, while Append never downgrades an applied entry (it only promotes
+// pending to applied). So when a previous run already recorded this kind, or
+// this very entry, the failed step's record is not the only one of its kind and
+// removing it by kind would erase the record of a change that is still applied.
+// The safe direction is to keep a pending entry: an undo of a pending entry is
+// an idempotent no-op, while a lost entry is a change nobody ever undoes.
+func dropPendingEntry(j *journal.Journal, previous []journal.Entry, previousErr error, entry journal.Entry) {
+	if previousErr != nil {
+		commonLogger.Println(commonUi.Warn("Keeping the pending %s entry: the configuration journal could not be read to prove the entry is new (%s)", entry.Kind, previousErr))
+		return
+	}
+	key := entry.Key()
+	for _, old := range previous {
+		if old.Kind != entry.Kind {
+			continue
+		}
+		if old.Key() == key {
+			commonLogger.Println(commonUi.Warn("Keeping the pending %s entry: it was already recorded before this run", entry.Kind))
+		} else {
+			commonLogger.Println(commonUi.Warn("Keeping the pending %s entry: another %s entry of this game is already recorded and removing by kind would drop it", entry.Kind, entry.Kind))
+		}
+		return
+	}
+	// The step guarantees the machine is as it was and this is the only record of
+	// its kind, so it goes. A failure here is tolerable (the undo of a no-op is
+	// safe).
+	if removeErr := journalRemoveFn(j, setupValues.GameId, entry.Kind); removeErr != nil {
+		commonLogger.Println(commonUi.Warn("Failed to drop the pending %s entry from the configuration journal: %s", entry.Kind, removeErr))
+	}
+}
+
+// runSetupStep records the step as pending, runs it and settles its journal
+// entries. It returns the exit code the run must stop with: common.ErrSuccess
+// means the step applied and the run may continue.
+func runSetupStep(j *journal.Journal, journalOpenErr error, step *setupStep) (err error, exitCode int) {
+	// Snapshot taken BEFORE the step records itself: what the journal already
+	// held for this game, which decides whether a failing step may drop its own
+	// pending entry (see dropPendingEntry).
+	previous, previousErr := undoableEntries(j, journalOpenErr, setupValues.GameId)
+	pending := make([]journal.Entry, 0, len(step.entries))
+	for _, entry := range step.entries {
+		entry.GameId = setupValues.GameId
+		entry.State = journal.StatePending
+		appendErr := journalOpenErr
+		if appendErr == nil {
+			appendErr = journalAppendFn(j, entry)
+		}
+		if appendErr != nil {
+			// Nothing is applied without a record: the step does not run and the
+			// run ends with the step's own code.
+			commonLogger.Println(commonUi.Fail("Failed to record %s in the configuration journal: %s", entry.Kind, appendErr))
+			commonLogger.Println(commonUi.Detail("Not applying %s without a record of it.", entry.Kind))
+			return nil, step.code
+		}
+		pending = append(pending, entry)
+	}
+
+	result := step.run()
+	if result.code == common.ErrSuccess {
+		for _, entry := range pending {
+			if markErr := journalMarkAppliedFn(j, entry.Key()); markErr != nil {
+				// The entry stays pending, which the revert treats as applied:
+				// the run goes on.
+				commonLogger.Println(commonUi.Warn("Failed to mark %s as applied in the configuration journal: %s", entry.Kind, markErr))
+			}
+		}
+		return nil, common.ErrSuccess
+	}
+	for _, entry := range pending {
+		if slices.Contains(result.conserve, entry.Kind) {
+			continue
+		}
+		dropPendingEntry(j, previous, previousErr, entry)
+	}
+	return result.err, result.code
+}
 
 func runSetUp(args []string) (err error, exitCode int) {
 	// Reset state so a previous (failed or partial) invocation in the same
-	// process cannot make undoSetUp revert things this run never did.
+	// process cannot leak into this run. The journal is the only durable state
+	// of a setup, so there is nothing else to reset.
 	setupValues = nil
 	path = nil
-	addedUserCert = false
-	backedUpMetadata = false
-	backedUpProfiles = false
-	addedGameCert = false
 
 	var flags *pflag.FlagSet
 	setupValues, flags = launcherCommonCmd.SetUpFlagSet()
@@ -124,16 +543,12 @@ func runSetUp(args []string) (err error, exitCode int) {
 	}
 	common.SetUseInternet(setupValues.CanUseInternet)
 
-	// signal handler
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
-	go func() {
-		_, ok := <-sigs
-		if ok {
-			exitCode = common.ErrSignal
-			undoSetUp()
-		}
-	}()
+	// A termination signal only stops the run at a step boundary: the steps
+	// already applied are journaled and the pending entry of the step in
+	// progress is enough for the revert, so nothing is compensated.
+	watcher, stopWatching := watchSignals()
+	defer stopWatching()
+
 	if setupValues.LogRoot != "" {
 		if initErr := initializeFn(setupValues.LogRoot); initErr != nil {
 			commonLogger.Println(commonUi.Fail("Failed to initialize file logging: %s", initErr))
@@ -178,188 +593,34 @@ func runSetUp(args []string) (err error, exitCode int) {
 		}
 	}
 	commonLogger.Println(commonUi.Step("Setting up configuration for %s...", setupValues.GameId))
-	if setupValues.AddUserCertData != nil {
-		commonLogger.Println(commonUi.Step("Adding user certificate, authorize it if needed..."))
-		crt := bytesToCertFn(setupValues.AddUserCertData)
-		if crt == nil {
-			commonLogger.Println(commonUi.Fail("Failed to parse certificate"))
-			exitCode = internal.ErrUserCertAddParse
-			undoSetUp()
-			return
-		}
-		if err = addUserCertsFn([]*x509.Certificate{crt}); err == nil {
-			commonLogger.Println(commonUi.Ok("Successfully added user certificate"))
-			addedUserCert = true
-		} else {
-			commonLogger.Println(commonUi.Fail("Failed to add user certificate"))
-			commonLogger.Println(commonUi.Fault("Error message: %s", err.Error()))
-			exitCode = internal.ErrUserCertAdd
-			undoSetUp()
-			return
-		}
-	}
-	if setupValues.Metadata {
-		commonLogger.Println(commonUi.Step("Backing up metadata"))
-		if metadataBackupFn(path) {
-			commonLogger.Println(commonUi.Ok("Successfully backed up metadata"))
-			backedUpMetadata = true
-		} else {
-			commonLogger.Println(commonUi.Fail("Failed to back up metadata"))
-			exitCode = internal.ErrMetadataBackup
-			undoSetUp()
-			return
-		}
-	}
-	if setupValues.Profiles {
-		commonLogger.Println(commonUi.Step("Backing up profiles"))
-		if backupProfilesFn(path) {
-			commonLogger.Println(commonUi.Ok("Successfully backed up profiles"))
-			backedUpProfiles = true
-		} else {
-			commonLogger.Println(commonUi.Fail("Failed to back up profiles"))
-			exitCode = internal.ErrProfilesBackup
-			undoSetUp()
-			return
-		}
-	}
-	if setupValues.AddCACertData != nil {
-		commonLogger.Println(commonUi.Step("Adding certificate to game's store..."))
-		if setupValues.GamePath == "" {
-			commonLogger.Println(commonUi.Fail("Game path is required to add certificate to game's store"))
-			exitCode = internal.ErrGamePathMissing
-			undoSetUp()
-			return
-		}
-		crt := bytesToCertFn(setupValues.AddCACertData)
-		if crt == nil {
-			commonLogger.Println(commonUi.Fail("Failed to parse certificate"))
-			exitCode = internal.ErrGameCertAddParse
-			undoSetUp()
-			return
-		}
-		gameCert := newCACertFn(setupValues.GameId, setupValues.GamePath)
-		if err = gameCert.Backup(); err == nil {
-			commonLogger.Println(commonUi.Ok("Successfully backed up game's store."))
-			addedGameCert = true
-		} else {
-			commonLogger.Println(commonUi.Fail("Failed to add certificate to game's store."))
-			commonLogger.Println(commonUi.Fault("Error message: %s", err.Error()))
-			exitCode = internal.ErrGameCertBackup
-			undoSetUp()
-			return
-		}
-		if err = gameCert.Append([]*x509.Certificate{crt}); err == nil {
-			commonLogger.Println(commonUi.Ok("Successfully added certificate to game's store."))
-		} else {
-			commonLogger.Println(commonUi.Fail("Failed to add certificate to game's store."))
-			commonLogger.Println(commonUi.Fault("Error message: %s", err.Error()))
-			exitCode = internal.ErrGameCertAdd
-			undoSetUp()
-			return
-		}
-	}
+
 	var ipToMap net.IP
-	if setupValues.HostFilePath == "" {
-		if len(setupValues.MapIp) > 0 {
-			ipToMap = setupValues.MapIp
-		}
-	} else if len(setupValues.MapIp) > 0 {
-		mapHostsFn := addHostsFn
-		if setupValues.Api {
-			mapHostsFn = addApiHostsFn
-		} else if setupValues.RootOnly {
-			// The server's half of a split mapping: writing the whole set
-			// here would put the API domains back at the root server's
-			// address and undo the pass that ran before this one.
-			mapHostsFn = addRootHostsFn
-		}
-		if ok, addHostsErr := mapHostsFn(setupValues.MapIp, setupValues.GameId, setupValues.HostFilePath, hosts.WindowsLineEnding, setupValues.MacOsExclusiveMappings, nil); ok {
-			commonLogger.Println(commonUi.Ok("Successfully added host mappings"))
-		} else {
-			commonLogger.Println(commonUi.Fail("Failed to add host mappings with IP %s to custom hosts file %s", setupValues.MapIp.String(), setupValues.HostFilePath))
-			if addHostsErr != nil {
-				commonLogger.Println(commonUi.Fault("Error message: %s", addHostsErr))
-			} else {
-				commonLogger.Println(commonUi.Fault("Error message: unknown (AddHosts returned ok=false with nil error)"))
-			}
-			exitCode = internal.ErrHostsAdd
-			undoSetUp()
-			return
-		}
+	if setupValues.HostFilePath == "" && len(setupValues.MapIp) > 0 {
+		ipToMap = setupValues.MapIp
 	}
-	for _, certFilePath := range []string{setupValues.CertFilePath, setupValues.ApiCertFilePath} {
-		if certFilePath == "" {
+
+	journalFile, journalOpenErr := journalOpenFn()
+	if journalOpenErr != nil {
+		commonLogger.Println(commonUi.Fail("Failed to open the configuration journal: %s", journalOpenErr))
+	}
+
+	steps := setUpSteps(ipToMap, addLocalCertData)
+	for i := range steps {
+		step := &steps[i]
+		if len(step.entries) == 0 {
 			continue
 		}
-		var certFile *os.File
-		certFile, err = createFileFn(certFilePath)
-		if err == nil {
-			err = writeAsPemFn(setupValues.AddLocalCertData, certFile)
-			_ = certFile.Close()
+		if watcher.triggered() {
+			commonLogger.Println(commonUi.Fail("Termination signal received: not running %s", step.entries[0].Kind))
+			return nil, common.ErrSignal
 		}
-		if err != nil {
-			commonLogger.Println(commonUi.Fail("Error saving certificate file: %s", err))
-			exitCode = internal.ErrUserCertAdd
-			undoSetUp()
+		if err, exitCode = runSetupStep(journalFile, journalOpenErr, step); exitCode != common.ErrSuccess {
 			return
 		}
 	}
-	if setupValues.SigKeyFilePath != "" {
-		var sigKeyFile *os.File
-		sigKeyFile, err = createFileFn(setupValues.SigKeyFilePath)
-		if err == nil {
-			_, err = sigKeyFile.Write(setupValues.AddSigKeyData)
-			_ = sigKeyFile.Close()
-		}
-		if err != nil {
-			commonLogger.Println(commonUi.Fail("Error saving signing key file: %s", err))
-			exitCode = internal.ErrSigKeyFileAdd
-			undoSetUp()
-			return
-		}
-	}
-	if addLocalCertData != nil || len(ipToMap) > 0 {
-		agentStarted := connectAgentFn() == nil
-		if agentStarted {
-			commonLogger.Println(commonUi.Step("Communicating with config-admin-agent to add local cert and/or host mappings..."))
-		} else {
-			str := "Running config-admin to add local cert and/or host mappings"
-			if !isAdminFn() {
-				str += ", authorize it if needed"
-			}
-			commonLogger.Println(commonUi.Step("%s", str+"..."))
-		}
-		err, exitCode = runSetUpAdminFn(setupValues.GameId, setupValues.LogRoot, ipToMap, setupValues.MacOsExclusiveMappings, addLocalCertData, setupValues.CanUseInternet, setupValues.SetupBaseValues.Api, setupValues.SetupBaseValues.RootOnly)
-		if err == nil && exitCode == common.ErrSuccess {
-			if agentStarted {
-				commonLogger.Println(commonUi.Ok("Successfully communicated with config-admin-agent"))
-			} else {
-				commonLogger.Println(commonUi.Ok("Successfully ran config-admin"))
-			}
-		} else {
-			commonLogger.Println(commonUi.Fail("Failed admin setup with IP %s (via agent=%v)", ipToMap.String(), agentStarted))
-			if err != nil {
-				commonLogger.Println(commonUi.Fault("Received error:"))
-				commonLogger.Println(commonUi.Detail("%s", err))
-			} else {
-				commonLogger.Println(commonUi.Fault("Received error: none (exit code only)"))
-			}
-			if exitCode != common.ErrSuccess {
-				commonLogger.Println(commonUi.Fault("Received exit code:"))
-				commonLogger.Println(commonUi.Detail("%d", exitCode))
-			}
-			if !agentStarted {
-				commonLogger.Println(commonUi.Detail("Check the config-admin_setup_hosts log file for the underlying config-admin output."))
-			}
-			exitCode = internal.ErrAdminSetup
-			if agentStarted {
-				commonLogger.Println(commonUi.Fail("Failed to communicate with config-admin-agent. Communicating with it to shutdown..."))
-				if setupValues.AgentEndOnError {
-					_ = stopAgentIfNeededFn()
-				}
-				undoSetUp()
-			}
-		}
+	if watcher.triggered() {
+		commonLogger.Println(commonUi.Fail("Termination signal received: cancelling the run"))
+		return nil, common.ErrSignal
 	}
 	return
 }
