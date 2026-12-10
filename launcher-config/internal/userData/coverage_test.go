@@ -155,32 +155,73 @@ func TestSetProfileDataFailure(t *testing.T) {
 	}
 }
 
-func TestRunProfileMethodWithFailureAndRollback(t *testing.T) {
+// BackupProfiles is fail-fast: it stops at the first profile it cannot back up
+// and returns false. There is no per-element rollback (runProfileMethod has no
+// compensation): the profiles already backed up stay backed up, and a profile
+// whose backup was refused or never attempted keeps its active data intact.
+func TestBackupProfilesFailFastStopsAtFirstFailure(t *testing.T) {
 	base := t.TempDir()
 	p := commonUserData.NewPath(base, "age1")
 	usersDir := filepath.Join(p.String(), "Users")
-	_ = os.MkdirAll(usersDir, 0755)
-	// Create two profiles
+	if err := os.MkdirAll(usersDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	// Two active profiles with content...
 	for _, name := range []string{"a", "b"} {
 		dir := filepath.Join(usersDir, name)
-		_ = os.MkdirAll(dir, 0755)
-		_ = os.WriteFile(filepath.Join(dir, "data.txt"), []byte("orig"), 0644)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "data.txt"), []byte("orig"), 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// Pre-create .bak for second profile to make its Backup fail (since backup already exists)
-	// Data.Backup checks if .bak exists and returns false without doing anything
+	// ...and a pre-existing .bak for "b", which makes its Backup fail
+	// (refuseBackupOverExistingBackup). The profile iteration order is not
+	// deterministic, so the fail-fast behavior is asserted order-independently:
+	// the run fails, and every profile is either untouched (its data still
+	// active, no .bak) or completely backed up (.bak holds the data, the active
+	// path is empty) — never a broken half state.
 	bAlreadyBak := filepath.Join(usersDir, "b.bak")
-	_ = os.MkdirAll(bAlreadyBak, 0755)
-	// Now BackupProfiles should attempt to backup "a" succeeds, then "b" fails, and since stopOnFailed true, it should rollback "a" (Restore it)
-	// Note: profiles order is map iteration random, but mapset may iterate in arbitrary order; we need to ensure deterministic test
-	// So we create scenario where at least one fails and we check that BackupProfiles returns false
-	if BackupProfiles(p) {
-		t.Fatal("BackupProfiles should fail when one profile backup fails due to existing .bak")
+	if err := os.MkdirAll(bAlreadyBak, 0755); err != nil {
+		t.Fatal(err)
 	}
-	// After failure, the first profile that succeeded should have been rolled back
-	// Check that "a" still has its data (either still active or restored) - at least not left in broken state where .bak exists but active empty
-	// Hard to assert exact due to random order, but we can assert that at least one of the profiles still has active data
-	// And that we didn't leave partial state where only one was backed up
-	// For now, just ensure function returned false and didn't panic, which already covers branches
+	if BackupProfiles(p) {
+		t.Fatal("BackupProfiles should fail when a profile's .bak already exists")
+	}
+	// Whatever the iteration order, no data may be lost or duplicated: every
+	// profile holds its data.txt at exactly one of the active path or the .bak.
+	for _, name := range []string{"a", "b"} {
+		_, activeErr := os.Stat(filepath.Join(usersDir, name, "data.txt"))
+		_, bakErr := os.Stat(filepath.Join(usersDir, name+".bak", "data.txt"))
+		if (activeErr == nil) == (bakErr == nil) {
+			t.Fatalf("profile %s: its data must be at exactly one of the active path or the .bak (active has data = %v, backup has data = %v)", name, activeErr == nil, bakErr == nil)
+		}
+	}
+}
+
+// The fail-fast itself is deterministic through runProfileMethod with a
+// counting method: with stopOnFailed=true the first failing profile stops the
+// run, so the method runs exactly once.
+func TestRunProfileMethodFailFastStopsAtFirstFailure(t *testing.T) {
+	base := t.TempDir()
+	p := commonUserData.NewPath(base, "age1")
+	usersDir := filepath.Join(p.String(), "Users")
+	if err := os.MkdirAll(usersDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"p1", "p2", "p3"} {
+		if err := os.MkdirAll(filepath.Join(usersDir, name), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := 0
+	if runProfileMethod(p, func(Data) bool { calls++; return false }, true) {
+		t.Fatal("runProfileMethod should return false when every profile fails")
+	}
+	if calls != 1 {
+		t.Fatalf("fail-fast stopped after %d calls, want 1", calls)
+	}
 }
 
 func TestRunProfileMethodStopOnFailedFalseContinues(t *testing.T) {
@@ -188,7 +229,9 @@ func TestRunProfileMethodStopOnFailedFalseContinues(t *testing.T) {
 	base := t.TempDir()
 	p := commonUserData.NewPath(base, "age2")
 	baseDir := p.String()
-	_ = os.MkdirAll(baseDir, 0755)
+	if err := os.MkdirAll(baseDir, 0755); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"10", "20"} {
 		_ = os.MkdirAll(filepath.Join(baseDir, name), 0755)
 	}
@@ -196,14 +239,8 @@ func TestRunProfileMethodStopOnFailedFalseContinues(t *testing.T) {
 	if !BackupProfiles(p) {
 		t.Fatal("initial BackupProfiles failed")
 	}
-	// Now create a .bak blocker for one of the restored profiles to make Restore fail for that one
-	// After backup, we have 10.bak and 20.bak, and 10 and 20 empty
-	// To make Restore fail for one, we need to make its isolated (.lan) already exist? Actually Restore switches isolated <-> original
-	// Restore for profile does switchPaths(isolated, original) where isolated is .lan, original is .bak
-	// Wait: Data.Restore = switchPaths(isolated, original) = original is .bak? Let's see: originalPath = .bak, isolated = .lan
-	// So Restore tries to move active (now empty) to .bak? Actually after Backup, active is empty, .bak holds original data, .lan may not exist
-	// Hmm this is confusing.
-	// Simpler: we directly test runProfileMethod with custom methods to cover continue branch
+	// Now exercise runProfileMethod with custom methods to cover the continue
+	// branch directly.
 	called := 0
 	mainMethod := func(d Data) bool {
 		called++
@@ -212,37 +249,32 @@ func TestRunProfileMethodStopOnFailedFalseContinues(t *testing.T) {
 		}
 		return true
 	}
-	cleanMethod := func(d Data) bool { return true }
-	// Need a Path with at least 2 profiles to iterate
-	usersDir := filepath.Join(baseDir, "dummy") // not used
-	_ = usersDir
-	// Create profiles for age1 to have deterministic 2 entries
+	// Create profiles for age1 to have deterministic 3 entries
 	base2 := t.TempDir()
 	p2 := commonUserData.NewPath(base2, "age1")
 	usersDir2 := filepath.Join(p2.String(), "Users")
 	_ = os.MkdirAll(usersDir2, 0755)
 	_ = os.MkdirAll(filepath.Join(usersDir2, "p1"), 0755)
 	_ = os.MkdirAll(filepath.Join(usersDir2, "p2"), 0755)
-	result := runProfileMethod(p2, mainMethod, cleanMethod, false)
-	if !result {
-		t.Fatal("runProfileMethod with stopOnFailed false should return true even when one fails")
+	_ = os.MkdirAll(filepath.Join(usersDir2, "p3"), 0755)
+	// stopOnFailed=false keeps going past the failed element, but the result is
+	// false: there is no per element compensation anymore, so a failure is
+	// reported and the remaining elements are still attempted.
+	result := runProfileMethod(p2, mainMethod, false)
+	if result {
+		t.Fatal("runProfileMethod with stopOnFailed false should return false when one fails")
 	}
-	if called != 2 {
-		t.Fatalf("expected 2 calls, got %d", called)
+	if called != 3 {
+		t.Fatalf("expected 3 calls (continues past the failure), got %d", called)
 	}
-	// Now test with stopOnFailed true should return false and call clean
+	// stopOnFailed=true is fail-fast: it stops at the failed element.
 	called = 0
-	cleanCalled := 0
-	cleanMethod2 := func(d Data) bool {
-		cleanCalled++
-		return true
-	}
-	result = runProfileMethod(p2, mainMethod, cleanMethod2, true)
+	result = runProfileMethod(p2, mainMethod, true)
 	if result {
 		t.Fatal("expected false when stopOnFailed true and a failure")
 	}
-	if cleanCalled != 1 {
-		t.Fatalf("expected cleanCalled 1, got %d", cleanCalled)
+	if called != 2 {
+		t.Fatalf("expected 2 calls (stops at the failure), got %d", called)
 	}
 }
 

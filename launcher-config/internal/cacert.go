@@ -2,8 +2,10 @@ package internal
 
 import (
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 
 	mapset "github.com/deckarep/golang-set/v3"
@@ -61,13 +63,39 @@ func (c *CACert) Backup() (err error) {
 	return
 }
 
+// statExists reports whether path exists, keeping "it is not there" apart from
+// "it cannot be told", so a permission error is not read as an absent file.
+func statExists(path string) (bool, error) {
+	_, err := os.Stat(path)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return false, err
+}
+
+// Restore is idempotent: a state with nothing to restore succeeds without
+// touching anything, so a full revert is not derailed by a game whose
+// certificates were never backed up.
 func (c *CACert) Restore() (err error, removedCerts []*x509.Certificate) {
 	originalPath := c.OriginalPath()
-	if _, err = os.Stat(originalPath); err != nil {
+	backupPath := c.BackupPath()
+	var originalExists, backupExists bool
+	if originalExists, err = statExists(originalPath); err != nil {
 		return
 	}
-	backupPath := c.BackupPath()
-	if _, err = os.Stat(backupPath); err != nil {
+	if backupExists, err = statExists(backupPath); err != nil {
+		return
+	}
+	if !backupExists {
+		commonLogger.Println(commonUi.Detail("No backup of %s to restore", originalPath))
+		return
+	}
+	if !originalExists {
+		commonLogger.Println(commonUi.Step("Renaming/Moving %s to %s", backupPath, originalPath))
+		err = os.Rename(backupPath, originalPath)
 		return
 	}
 	tmpPath := c.TmpPath()
