@@ -27,6 +27,7 @@ import (
 	commonProcess "github.com/luskaner/ageServer/common/process"
 	"github.com/luskaner/ageServer/common/process/game"
 	launcherCommon "github.com/luskaner/ageServer/launcher-common"
+	"github.com/luskaner/ageServer/launcher-common/journal"
 	"github.com/luskaner/ageServer/launcher-common/launcher"
 	"github.com/luskaner/ageServer/launcher-common/launcher/executor"
 	"github.com/luskaner/ageServer/launcher-common/launcher/ops/logger"
@@ -92,11 +93,36 @@ func (c *Config) SetGameId(gameId string) {
 	c.gameId = gameId
 }
 
+// journalOpenFn opens the configuration journal the cleanup undoes. It is a
+// variable so a test can point it at its own journal instead of reading the one
+// of the user running the tests.
+var journalOpenFn = journal.Open
+
+// configRevertFn is the configuration revert Revert runs. It is a variable so a
+// test can watch the call (its game, its writer, its arguments) without
+// reverting the machine it runs on; the call itself is the same one as always.
+var configRevertFn = launcherCommon.ConfigRevert
+
+// configAdminAgentRunningFn is the probe Revert uses to decide whether there is
+// still a config-admin-agent to stop when there is no configuration to revert.
+// It is a variable for the same reason as configRevertFn: the default reads the
+// process table of the machine, which a test must not depend on (an agent left
+// running by a launcher would answer for it).
+var configAdminAgentRunningFn = launcherCommon.ConfigAdminAgentRunning
+
 func (c *Config) RequiresConfigRevert() bool {
 	if err, args := launcherCommon.RevertConfigStore.Load(); err == nil && len(args) > 0 {
 		return true
 	}
-	return false
+	j, err := journalOpenFn()
+	if err != nil {
+		return false
+	}
+	// A journal that cannot be read proves nothing: it is not the same as a
+	// journal with nothing to undo, so it does not justify announcing a cleanup
+	// that would only try the fallback of an unknown state.
+	hasEntries, err := j.Any()
+	return err == nil && hasEntries
 }
 
 func (c *Config) revertCommand() []string {
@@ -167,13 +193,13 @@ func (c *Config) Revert() {
 	if c.RequiresConfigRevert() {
 		c.report().Step("Cleaning up...")
 		_ = commonLogger.FileLogger.Buffer("config_revert", func(writer io.Writer) {
-			if ok := launcherCommon.ConfigRevert(c.gameId, commonLogger.FileLogger.Folder(), false, writer, func(options *exec.Options) {
+			if ok := configRevertFn(c.gameId, commonLogger.FileLogger.Folder(), false, writer, func(options *exec.Options) {
 				commonLogger.Println("run config revert", options.String())
 			}, executor.RunRevert); !ok {
 				c.report().Fail("Failed to clean up.")
 			}
 		})
-	} else if launcherCommon.ConfigAdminAgentRunning(false) {
+	} else if configAdminAgentRunningFn(false) {
 		c.report().Step("Stopping config-admin-agent...")
 		if result := c.RunStopAgent(); result.Success() {
 			c.report().Ok("Config-admin-agent stopped.")

@@ -60,6 +60,7 @@ func TestResetKeepsTheReporter(t *testing.T) {
 // run that changed nothing must not announce work it will not do.
 func TestResetMakesTeardownQuiet(t *testing.T) {
 	tempStores(t)
+	tempJournal(t)
 	noAgent(t)
 	c := &Config{Report: launcher.Discard{}}
 	c.serverExe = "server.exe"

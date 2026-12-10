@@ -1,7 +1,6 @@
 package executor
 
 import (
-	"errors"
 	"io"
 	"runtime"
 
@@ -100,20 +99,10 @@ func (c *ConfigSetupOptions) RunSetUp() (result *exec.Result) {
 	if reloadHostMappings {
 		common.ClearDNSCache()
 	}
-	if result.Success() {
-		revertArgs := c.ConfigRevertFlagOptions().Flags()
-		if err := launcherCommon.RevertConfigStore.Store(revertArgs); err != nil {
-			c.report().Warn("Failed to store revert arguments, reverting setup...")
-			result = RunRevert(revertArgs, false, c.Out, c.OptionsFn)
-			if !result.Success() {
-				c.report().Fail("Failed to revert setup.")
-			}
-			// Join both errors: the caller needs to know about the store
-			// failure AND that the compensating revert may have also failed
-			// (meaning the system is in an unrecoverable state).
-			result.Err = errors.Join(result.Err, err)
-		}
-	}
+	// Nothing is stored for the revert: config.exe records what it applied in the
+	// journal, so the launcher no longer keeps a second, weaker copy of it. A
+	// store that cannot be written used to turn a successful setup into a failure
+	// and to trigger a compensating revert; the journal makes both unnecessary.
 	return
 }
 

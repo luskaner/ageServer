@@ -2,12 +2,17 @@ package executor
 
 import (
 	"encoding/base64"
+	"io"
 	"net"
+	"os"
+	osexec "os/exec"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/luskaner/ageServer/common/cmd"
 	"github.com/luskaner/ageServer/common/executor/exec"
+	launcherCommon "github.com/luskaner/ageServer/launcher-common"
 )
 
 func TestNewConfigSetupOptions(t *testing.T) {
@@ -149,5 +154,68 @@ func TestRunRevertInvalidFlags(t *testing.T) {
 	result := RunRevert([]string{"--invalid-flag-value"}, false, nil, func(opts *exec.Options) {})
 	if result.Err == nil {
 		t.Error("expected error for invalid flags")
+	}
+}
+
+// fakeExecSucceeds makes every executed command answer success without running
+// anything, so RunSetUp can be driven without launching config.exe.
+func fakeExecSucceeds(t *testing.T) {
+	t.Helper()
+	prev := exec.SetExecCustomExecutableFn(
+		func(string, bool, bool, bool, bool, io.Writer, io.Writer, ...string) (error, *osexec.Cmd) {
+			return nil, &osexec.Cmd{}
+		},
+	)
+	t.Cleanup(func() { exec.SetExecCustomExecutableFn(prev) })
+}
+
+// tempRevertStore replaces the legacy revert store with one on a temporary path
+// and returns that path.
+func tempRevertStore(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "revert.txt")
+	orig := launcherCommon.RevertConfigStore
+	launcherCommon.RevertConfigStore = launcherCommon.NewArgsStore(path)
+	t.Cleanup(func() { launcherCommon.RevertConfigStore = orig })
+	return path
+}
+
+func TestRunSetUpSuccessLeavesTheRevertStoreAlone(t *testing.T) {
+	fakeExecSucceeds(t)
+	tempRevertStore(t)
+
+	opts := NewConfigSetupOptions()
+	opts.GameId = "age2"
+	result := opts.RunSetUp()
+	if !result.Success() {
+		t.Fatalf("RunSetUp should succeed, got %+v", result)
+	}
+	err, stored := launcherCommon.RevertConfigStore.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored) != 0 {
+		t.Errorf("RunSetUp stored revert flags %v; the journal config.exe writes replaced the store", stored)
+	}
+}
+
+// The store is legacy and the journal is the source of truth now: even a store
+// that cannot be written must not turn a successful setup into a failure (the
+// compensating revert and the joined error are gone).
+func TestRunSetUpSucceedsEvenWhenTheRevertStoreCannotBeWritten(t *testing.T) {
+	fakeExecSucceeds(t)
+	storePath := filepath.Join(t.TempDir(), "store-dir")
+	if err := os.Mkdir(storePath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	orig := launcherCommon.RevertConfigStore
+	launcherCommon.RevertConfigStore = launcherCommon.NewArgsStore(storePath)
+	t.Cleanup(func() { launcherCommon.RevertConfigStore = orig })
+
+	opts := NewConfigSetupOptions()
+	opts.GameId = "age2"
+	result := opts.RunSetUp()
+	if !result.Success() || result.Err != nil {
+		t.Fatalf("RunSetUp should ignore a store it cannot write, got %+v", result)
 	}
 }
