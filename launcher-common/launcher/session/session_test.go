@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -148,6 +149,7 @@ func TestResolveServerStop(t *testing.T) {
 }
 
 func TestRunRootInvalidGame(t *testing.T) {
+	safeRevertSeams(t)
 	oldGameId, oldCfgFile, oldGameCfgFile := gameId, cfgFile, gameCfgFile
 	defer func() { gameId, cfgFile, gameCfgFile = oldGameId, oldCfgFile, oldGameCfgFile }()
 
@@ -163,6 +165,7 @@ func TestRunRootInvalidGame(t *testing.T) {
 }
 
 func TestRunRootPidLockError(t *testing.T) {
+	safeRevertSeams(t)
 	origGameId, origCfgFile, origGameCfgFile := gameId, cfgFile, gameCfgFile
 	origNewPidLock := newPidLockFn
 	defer func() {
@@ -203,6 +206,7 @@ func validLauncherConfig() *launcher.Configuration {
 }
 
 func TestRunRootUnsupportedGame(t *testing.T) {
+	safeRevertSeams(t)
 	origGameId, origCfgFile, origGameCfgFile := gameId, cfgFile, gameCfgFile
 	origNewPidLock := newPidLockFn
 	origInitConfig := initConfigFn
@@ -251,6 +255,7 @@ func TestRunRootValidationFailures(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			safeRevertSeams(t)
 			origGameId, origCfgFile, origGameCfgFile := gameId, cfgFile, gameCfgFile
 			origNewPidLock := newPidLockFn
 			origInitConfig := initConfigFn
@@ -287,6 +292,7 @@ func TestRunRootValidationFailures(t *testing.T) {
 }
 
 func TestRunRootOpenFileLogError(t *testing.T) {
+	safeRevertSeams(t)
 	origGameId, origCfgFile, origGameCfgFile := gameId, cfgFile, gameCfgFile
 	origNewPidLock := newPidLockFn
 	origInitConfig := initConfigFn
@@ -313,6 +319,7 @@ func TestRunRootOpenFileLogError(t *testing.T) {
 }
 
 func TestRunRootServerArgsParseFailure(t *testing.T) {
+	safeRevertSeams(t)
 	origGameId, origCfgFile, origGameCfgFile := gameId, cfgFile, gameCfgFile
 	origNewPidLock := newPidLockFn
 	origInitConfig := initConfigFn
@@ -352,6 +359,7 @@ func TestRunRootServerArgsParseFailure(t *testing.T) {
 }
 
 func TestRunRootSetupCommandParseFailure(t *testing.T) {
+	safeRevertSeams(t)
 	origGameId, origCfgFile, origGameCfgFile := gameId, cfgFile, gameCfgFile
 	origNewPidLock := newPidLockFn
 	origInitConfig := initConfigFn
@@ -398,6 +406,7 @@ func TestRunRootSetupCommandParseFailure(t *testing.T) {
 }
 
 func TestRunRootInvalidIsolationPath(t *testing.T) {
+	safeRevertSeams(t)
 	origGameId, origCfgFile, origGameCfgFile := gameId, cfgFile, gameCfgFile
 	origNewPidLock := newPidLockFn
 	origInitConfig := initConfigFn
@@ -435,6 +444,7 @@ func TestRunRootInvalidIsolationPath(t *testing.T) {
 }
 
 func TestRunRootInvalidServerExecutable(t *testing.T) {
+	safeRevertSeams(t)
 	origGameId, origCfgFile, origGameCfgFile := gameId, cfgFile, gameCfgFile
 	origNewPidLock := newPidLockFn
 	origInitConfig := initConfigFn
@@ -476,6 +486,7 @@ func TestRunRootInvalidServerExecutable(t *testing.T) {
 }
 
 func TestRunRootGameLauncherNotFound(t *testing.T) {
+	safeRevertSeams(t)
 	origGameId, origCfgFile, origGameCfgFile := gameId, cfgFile, gameCfgFile
 	origNewPidLock := newPidLockFn
 	origInitConfig := initConfigFn
@@ -511,6 +522,7 @@ func TestRunRootGameLauncherNotFound(t *testing.T) {
 }
 
 func TestRunRootGameAlreadyRunning(t *testing.T) {
+	safeRevertSeams(t)
 	origGameId, origCfgFile, origGameCfgFile := gameId, cfgFile, gameCfgFile
 	origNewPidLock := newPidLockFn
 	origInitConfig := initConfigFn
@@ -557,6 +569,7 @@ func TestRunRootGameAlreadyRunning(t *testing.T) {
 }
 
 func TestRunRootConfigRevertBufferError(t *testing.T) {
+	safeRevertSeams(t)
 	origGameId, origCfgFile, origGameCfgFile := gameId, cfgFile, gameCfgFile
 	origNewPidLock := newPidLockFn
 	origInitConfig := initConfigFn
@@ -655,10 +668,13 @@ type runRootOverrides struct {
 	configRunStopAgentFnVal           func() *commonExecutor.Result
 	waitForProcessFnVal               func(context.Context, *os.Process, *time.Duration) bool
 	dialogNewFnVal                    func() launcher.Dialog
+	initialConfigRevertFnVal          func(string, string, bool, io.Writer, func(*commonExecutor.Options), func([]string, bool, io.Writer, func(*commonExecutor.Options)) *commonExecutor.Result) bool
+	finalTeardownRevertFnVal          func()
 }
 
 func applyOverrides(t *testing.T, o runRootOverrides) func() {
 	t.Helper()
+	safeRevertSeams(t)
 	origGameId, origCfgFile, origGameCfgFile := gameId, cfgFile, gameCfgFile
 	origNewPidLock := newPidLockFn
 	origInitConfig := initConfigFn
@@ -704,6 +720,8 @@ func applyOverrides(t *testing.T, o runRootOverrides) func() {
 	origRunStopAgent := configRunStopAgentFn
 	origWaitForProcess := commonProcessWaitForProcessFn
 	origDialogNew := dialogNewFn
+	origInitialConfigRevert := initialConfigRevertFn
+	origFinalTeardownRevert := finalTeardownRevertFn
 	t.Cleanup(launcher.ResetDialog)
 
 	gameId = o.gameId
@@ -960,6 +978,12 @@ func applyOverrides(t *testing.T, o runRootOverrides) func() {
 			return &fakeDialog{confirm: true}
 		}
 	}
+	if o.initialConfigRevertFnVal != nil {
+		initialConfigRevertFn = o.initialConfigRevertFnVal
+	}
+	if o.finalTeardownRevertFnVal != nil {
+		finalTeardownRevertFn = o.finalTeardownRevertFnVal
+	}
 
 	return func() {
 		launcher.ResetDialog()
@@ -1008,6 +1032,8 @@ func applyOverrides(t *testing.T, o runRootOverrides) func() {
 		configRunStopAgentFn = origRunStopAgent
 		commonProcessWaitForProcessFn = origWaitForProcess
 		dialogNewFn = origDialogNew
+		initialConfigRevertFn = origInitialConfigRevert
+		finalTeardownRevertFn = origFinalTeardownRevert
 	}
 }
 
@@ -2141,5 +2167,200 @@ func TestRunRootApiProbeFailureRunsNothingElse(t *testing.T) {
 	_, exitCode := Run(context.Background(), fs)
 	if exitCode != launcher.ErrApiServerUnreachable {
 		t.Fatalf("expected %d for an API probe that does not answer 200, got %d", launcher.ErrApiServerUnreachable, exitCode)
+	}
+}
+
+// tempRevertStores reemplaza los dos ArgsStore globales por ficheros temporales,
+// igual que en ops: ningún test puede leer ni escribir el store legacy ni el
+// store de comandos del usuario real.
+func tempRevertStores(t *testing.T) {
+	t.Helper()
+	origConfig := launcherCommon.RevertConfigStore
+	origCommand := launcherCommon.RevertCommandStore
+	launcherCommon.RevertConfigStore = launcherCommon.NewArgsStore(filepath.Join(t.TempDir(), "revert_config.txt"))
+	launcherCommon.RevertCommandStore = launcherCommon.NewArgsStore(filepath.Join(t.TempDir(), "revert_command.txt"))
+	t.Cleanup(func() {
+		launcherCommon.RevertConfigStore = origConfig
+		launcherCommon.RevertCommandStore = origCommand
+	})
+}
+
+// Los recorders que safeRevertSeams instala cuentan sus llamadas aquí: los
+// tests pueden leerlos, pero ninguno ejecuta nada real.
+var (
+	safeInitialRevertCalls atomic.Int32
+	safeFinalRevertCalls   atomic.Int32
+)
+
+// safeRevertSeams instala, para todo test que ejecute una sesión, los valores
+// que mantienen el teardown lejos de la máquina real: el revert del teardown
+// inicial y el del final pasan a ser recorders que no ejecutan nada (ningún
+// KillAgent sondeando un launcher-agent sobrante, ningún ConfigRevert leyendo
+// el store legacy y el journal del usuario que ejecuta los tests), los dos
+// stores viven en ficheros temporales y el directorio de configuración del
+// usuario —de donde journal.DefaultPath saca la ruta del journal— resuelve
+// dentro de uno temporal. Un test que inyecte sus propios recorders lo hace
+// después de esto, así que los suyos ganan sin perder el aislamiento.
+func safeRevertSeams(t *testing.T) {
+	t.Helper()
+	tempRevertStores(t)
+	t.Setenv("AppData", t.TempDir())         // os.UserConfigDir en Windows
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // os.UserConfigDir en Linux
+	t.Setenv("HOME", t.TempDir())            // os.UserConfigDir en darwin
+	safeInitialRevertCalls.Store(0)
+	safeFinalRevertCalls.Store(0)
+	origInitial, origFinal := initialConfigRevertFn, finalTeardownRevertFn
+	initialConfigRevertFn = func(gameId string, logRoot string, headless bool, out io.Writer, optionsFn func(*commonExecutor.Options), runRevertFn func([]string, bool, io.Writer, func(*commonExecutor.Options)) *commonExecutor.Result) bool {
+		safeInitialRevertCalls.Add(1)
+		return true
+	}
+	finalTeardownRevertFn = func() { safeFinalRevertCalls.Add(1) }
+	t.Cleanup(func() { initialConfigRevertFn, finalTeardownRevertFn = origInitial, origFinal })
+}
+
+// revertInitialBuffer solo ejecuta el callback del buffer del teardown inicial,
+// que es el que llama al revert de configuración. El resto de buffers (el del
+// revert command, por ejemplo) no ejecutan su callback: ejecutarlo correría un
+// comando guardado, que no es lo que estos tests observan.
+func revertInitialBuffer(t *testing.T) func(string, func(io.Writer)) error {
+	t.Helper()
+	return func(name string, fn func(io.Writer)) error {
+		if name == "config_revert_initial" {
+			fn(nil)
+		}
+		return nil
+	}
+}
+
+// configRevertRecorder devuelve un sustituto del seam initialConfigRevertFn que
+// cuenta sus llamadas y anota el gameId recibido, sin ejecutar revert alguno.
+func configRevertRecorder(calls *[]string) func(string, string, bool, io.Writer, func(*commonExecutor.Options), func([]string, bool, io.Writer, func(*commonExecutor.Options)) *commonExecutor.Result) bool {
+	return func(gameId string, _ string, _ bool, _ io.Writer, _ func(*commonExecutor.Options), _ func([]string, bool, io.Writer, func(*commonExecutor.Options)) *commonExecutor.Result) bool {
+		*calls = append(*calls, gameId)
+		return true
+	}
+}
+
+// (a) Un paso intermedio que falla deja la máquina cambiada, así que el teardown
+// final debe revertir exactamente una vez; el teardown inicial (punto de
+// recuperación de lo pendiente de cualquier juego) también corre exactamente una
+// vez y siempre con gameId vacío. Las frases de narración de las dos fases de
+// teardown no cambian: la GUI las empareja literalmente.
+func TestRunRootFailedStepRunsInitialAndFinalTeardownRevertOnce(t *testing.T) {
+	var initialGameIds []string
+	finalCalls := 0
+	restore := applyOverrides(t, runRootOverrides{
+		gameId:        "age2",
+		isAdmin:       false,
+		gameSupported: true,
+		configMapHostsFnVal: func(string, string, bool, bool, bool, bool) int {
+			return common.ErrGeneral
+		},
+		bufferFn:                 revertInitialBuffer(t),
+		initialConfigRevertFnVal: configRevertRecorder(&initialGameIds),
+		finalTeardownRevertFnVal: func() { finalCalls++ },
+	})
+	defer restore()
+	// Con argumentos en el store legacy el anuncio de la fase es honesto sin
+	// leer ningún journal real; se siembra tras applyOverrides, que instala
+	// los stores temporales que este test usa.
+	if err := launcherCommon.RevertConfigStore.Store([]string{"--ip"}); err != nil {
+		t.Fatal(err)
+	}
+
+	installFrontend(t, stdoutReporter{}, stdoutPresenter{})
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	out := captureStdout(t, func() {
+		if _, exitCode := Run(context.Background(), fs); exitCode != common.ErrGeneral {
+			t.Errorf("exit code = %d, want %d for the failing host mapping", exitCode, common.ErrGeneral)
+		}
+	})
+	if finalCalls != 1 {
+		t.Errorf("finalTeardownRevertFn called %d times, want exactly 1", finalCalls)
+	}
+	if len(initialGameIds) != 1 {
+		t.Fatalf("initialConfigRevertFn called %d times, want exactly 1", len(initialGameIds))
+	}
+	if initialGameIds[0] != "" {
+		t.Errorf("initialConfigRevertFn gameId = %q, want the empty game (every game's pending work)", initialGameIds[0])
+	}
+	if !strings.Contains(out, "Initial teardown") {
+		t.Errorf("the %q heading is missing, got:\n%s", "Initial teardown", out)
+	}
+	if !strings.Contains(out, "Final teardown") {
+		t.Errorf("the %q heading is missing, got:\n%s", "Final teardown", out)
+	}
+	if !strings.Contains(out, "Cleaning up (if needed)...") {
+		t.Errorf("the initial teardown's step line is missing, got:\n%s", out)
+	}
+}
+
+// (b) Un run con éxito no tiene nada que deshacer al salir: el launcher-agent
+// hace la limpieza cuando el juego termina. El teardown inicial, en cambio,
+// sigue corriendo una vez con gameId vacío.
+func TestRunRootSuccessfulRunSkipsFinalTeardownRevert(t *testing.T) {
+	var initialGameIds []string
+	finalCalls := 0
+	restore := applyOverrides(t, runRootOverrides{
+		gameId:                   "age2",
+		isAdmin:                  false,
+		gameSupported:            true,
+		bufferFn:                 revertInitialBuffer(t),
+		initialConfigRevertFnVal: configRevertRecorder(&initialGameIds),
+		finalTeardownRevertFnVal: func() { finalCalls++ },
+	})
+	defer restore()
+
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	if _, exitCode := Run(context.Background(), fs); exitCode != common.ErrSuccess {
+		t.Fatalf("exit code = %d, want success", exitCode)
+	}
+	if finalCalls != 0 {
+		t.Errorf("finalTeardownRevertFn called %d times on a successful run, want 0", finalCalls)
+	}
+	if len(initialGameIds) != 1 || initialGameIds[0] != "" {
+		t.Errorf("initialConfigRevertFn calls = %v, want exactly one with the empty game", initialGameIds)
+	}
+}
+
+// (c) Dos sesiones con comandos de revert distintos no se fusionan: el segundo
+// Run deja el store con exactamente su comando. La unión (el Store de siempre)
+// produciría a.exe|-x|b.exe|-y, que ejecutaría los dos comandos mezclados.
+func TestRunRootRevertCommandReplacesNotMerges(t *testing.T) {
+	runs := 0
+	restore := applyOverrides(t, runRootOverrides{
+		gameId:        "age2",
+		isAdmin:       false,
+		gameSupported: true,
+		cfg: func() *launcher.Configuration {
+			c := validLauncherConfig()
+			runs++
+			if runs == 1 {
+				c.Config.RevertCommand = []string{"a.exe", "-x"}
+			} else {
+				c.Config.RevertCommand = []string{"b.exe", "-y"}
+			}
+			return c
+		},
+	})
+	defer restore()
+
+	wantCommands := [][]string{{"a.exe", "-x"}, {"b.exe", "-y"}}
+	for i, want := range wantCommands {
+		if _, exitCode := Run(context.Background(), pflag.NewFlagSet("test", pflag.ContinueOnError)); exitCode != common.ErrSuccess {
+			t.Fatalf("run %d exited with %d, want success", i+1, exitCode)
+		}
+		err, flags := launcherCommon.RevertCommandStore.Load()
+		if err != nil {
+			t.Fatalf("run %d: loading the store: %v", i+1, err)
+		}
+		if len(flags) != len(want) {
+			t.Fatalf("run %d: RevertCommandStore holds %v, want exactly %v", i+1, flags, want)
+		}
+		for j := range want {
+			if flags[j] != want[j] {
+				t.Fatalf("run %d: RevertCommandStore holds %v, want exactly %v", i+1, flags, want)
+			}
+		}
 	}
 }

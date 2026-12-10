@@ -240,7 +240,16 @@ var (
 	commonProcessWaitForProcessFn   = commonProcess.WaitForProcessContext
 	gameRunningFn                   = func() bool { return ops.GameRunning(reportOrDiscard()) }
 	configKillAgentFn               = config.KillAgent
-	commonLoggerFileLoggerBufferFn  = func(name string, fn func(io.Writer)) error {
+	// initialConfigRevertFn is the revert the initial teardown runs. It is a
+	// variable so a test can watch the call instead of performing it: the call
+	// itself stays unconditional and with the empty game, because what it undoes
+	// is what any game left behind.
+	initialConfigRevertFn = launcherCommon.ConfigRevert
+	// finalTeardownRevertFn is the revert the final teardown runs, the value of
+	// the shared Config's own Revert. A variable for the same reason: a test can
+	// count the call without reverting the machine it runs on.
+	finalTeardownRevertFn          = config.Revert
+	commonLoggerFileLoggerBufferFn = func(name string, fn func(io.Writer)) error {
 		if commonLogger.FileLogger == nil {
 			return nil
 		}
@@ -433,7 +442,7 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 			if config.HasTeardownWork() {
 				launcher.ActivePresenter().Section("Final teardown")
 			}
-			config.Revert()
+			finalTeardownRevertFn()
 		}
 		logger.WriteFileLog(gameId, "before exit")
 		commonLogger.CloseFileLog()
@@ -814,7 +823,7 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 	reportOrDiscard().Step("Cleaning up (if needed)...")
 	configKillAgentFn()
 	if err = commonLoggerFileLoggerBufferFn("config_revert_initial", func(writer io.Writer) {
-		launcherCommon.ConfigRevert("", commonLogger.FileLogger.Folder(), false, writer, func(options *exec.Options) {
+		initialConfigRevertFn("", commonLogger.FileLogger.Folder(), false, writer, func(options *exec.Options) {
 			commonLogger.Println("run config revert", options.String())
 		}, executor.RunRevert)
 	}); err != nil {
@@ -863,7 +872,7 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 	}
 	logger.WriteFileLog(gameId, "post initial cleanup")
 	if len(revertCommand) > 0 {
-		if err = launcherCommon.RevertCommandStore.Store(revertCommand); err != nil {
+		if err = launcherCommon.RevertCommandStore.Replace(revertCommand); err != nil {
 			reportOrDiscard().Fail("Failed to store revert command")
 			atomicExitCode.Store(int32(launcher.ErrInvalidRevertCommand))
 			return
