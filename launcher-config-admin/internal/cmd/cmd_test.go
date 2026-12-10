@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"net"
+	"os"
 	"testing"
 
 	"github.com/luskaner/ageServer/common"
@@ -24,6 +25,7 @@ func resetState(t *testing.T) {
 	oldFlushCerts := flushCertsFn
 	oldInit := initializeFn
 	oldGOOS := runtimeGOOS
+	oldSignalArrived := signalArrivedFn
 	oldSetUp := internal.SetUp
 	oldLogger := internal.Logger
 	t.Cleanup(func() {
@@ -38,6 +40,7 @@ func resetState(t *testing.T) {
 		flushCertsFn = oldFlushCerts
 		initializeFn = oldInit
 		runtimeGOOS = oldGOOS
+		signalArrivedFn = oldSignalArrived
 		internal.SetUp = oldSetUp
 		internal.Logger = oldLogger
 	})
@@ -52,42 +55,6 @@ func failureResult() *exec.Result { return &exec.Result{ExitCode: 1, Err: errors
 var dummyCert = &x509.Certificate{Raw: []byte("dummy")}
 
 // -------------------------------------------------------------------
-// helper function tests
-// -------------------------------------------------------------------
-
-func TestUntrustCertificateSuccess(t *testing.T) {
-	resetState(t)
-	untrustCertsFn = func(bool) ([]*x509.Certificate, error) { return nil, nil }
-	if !untrustCertificate() {
-		t.Fatal("expected true")
-	}
-}
-
-func TestUntrustCertificateFailure(t *testing.T) {
-	resetState(t)
-	untrustCertsFn = func(bool) ([]*x509.Certificate, error) { return nil, errors.New("fail") }
-	if untrustCertificate() {
-		t.Fatal("expected false")
-	}
-}
-
-func TestTrustCertificatesSuccess(t *testing.T) {
-	resetState(t)
-	trustCertsFn = func(bool, []*x509.Certificate) error { return nil }
-	if !trustCertificates([]*x509.Certificate{dummyCert}) {
-		t.Fatal("expected true")
-	}
-}
-
-func TestTrustCertificatesFailure(t *testing.T) {
-	resetState(t)
-	trustCertsFn = func(bool, []*x509.Certificate) error { return errors.New("fail") }
-	if trustCertificates([]*x509.Certificate{dummyCert}) {
-		t.Fatal("expected false")
-	}
-}
-
-// -------------------------------------------------------------------
 // runSetUp tests
 // -------------------------------------------------------------------
 
@@ -98,7 +65,7 @@ func TestRunSetUpSyntaxError(t *testing.T) {
 		t.Fatalf("code=%d want syntax", code)
 	}
 	if internal.SetUp != nil {
-		t.Fatal("SetUp should be nil on syntax error? Actually it sets before parse? Check: it sets after parse, so on syntax error it should be nil")
+		t.Fatal("SetUp must stay nil on a syntax error: the flags are parsed before the run is marked as a setup")
 	}
 }
 
@@ -126,6 +93,23 @@ func TestRunSetUpCertAddFailure(t *testing.T) {
 	trustCertsFn = func(bool, []*x509.Certificate) error { return errors.New("fail") }
 	initializeFn = func(string) error { return nil }
 	_, code := runSetUp([]string{"--game", "age2", "--localCert", "dGVzdA=="})
+	if code != internal.ErrLocalCertAdd {
+		t.Fatalf("code=%d want ErrLocalCertAdd %d", code, internal.ErrLocalCertAdd)
+	}
+}
+
+// A failed certificate means the hosts were never attempted: the certificate
+// step aborts the run before reaching them.
+func TestRunSetUpCertAddFailureDoesNotAttemptHosts(t *testing.T) {
+	resetState(t)
+	bytesToCertFn = func([]byte) *x509.Certificate { return dummyCert }
+	trustCertsFn = func(bool, []*x509.Certificate) error { return errors.New("fail") }
+	addHostsFn = func(net.IP, string, string, string, bool, func() *exec.Result) (bool, error) {
+		t.Error("hosts must not be attempted after the certificate step failed")
+		return true, nil
+	}
+	initializeFn = func(string) error { return nil }
+	_, code := runSetUp([]string{"--game", "age2", "--localCert", "dGVzdA==", "--ip", "127.0.0.2"})
 	if code != internal.ErrLocalCertAdd {
 		t.Fatalf("code=%d want ErrLocalCertAdd %d", code, internal.ErrLocalCertAdd)
 	}
@@ -177,13 +161,47 @@ func TestRunSetUpAddHostsFailureNoCert(t *testing.T) {
 	}
 }
 
-func TestRunSetUpAddHostsFailureWithCertUntrustSuccess(t *testing.T) {
+// There is no compensatory untrust any more: when the hosts fail after the
+// certificate was trusted, the applied certificate STAYS applied (the journal
+// in config.exe records it and the revert undoes it) and the code is exactly
+// ErrIpMapAdd, not a revert code.
+func TestRunSetUpAddHostsFailureKeepsCertificateApplied(t *testing.T) {
+	resetState(t)
+	bytesToCertFn = func([]byte) *x509.Certificate { return dummyCert }
+	trustCalls := 0
+	trustCertsFn = func(bool, []*x509.Certificate) error {
+		trustCalls++
+		return nil
+	}
+	untrustCertsFn = func(bool) ([]*x509.Certificate, error) {
+		t.Error("a failed hosts step must not untrust the applied certificate")
+		return nil, nil
+	}
+	addHostsFn = func(net.IP, string, string, string, bool, func() *exec.Result) (bool, error) {
+		return false, errors.New("hosts fail")
+	}
+	initializeFn = func(string) error { return nil }
+	_, code := runSetUp([]string{"--game", "age2", "--localCert", "dGVzdA==", "--ip", "127.0.0.2"})
+	if code != internal.ErrIpMapAdd {
+		t.Fatalf("code=%d want ErrIpMapAdd %d", code, internal.ErrIpMapAdd)
+	}
+	if trustCalls != 1 {
+		t.Fatalf("trustCertsFn called %d times, want 1 (the certificate stays applied)", trustCalls)
+	}
+}
+
+// Even an untrust that WOULD fail must not happen, and must not change the
+// exit code: no compensation is attempted at all.
+func TestRunSetUpAddHostsFailureNeverCompensates(t *testing.T) {
 	resetState(t)
 	bytesToCertFn = func([]byte) *x509.Certificate { return dummyCert }
 	trustCertsFn = func(bool, []*x509.Certificate) error { return nil }
-	untrustCertsFn = func(bool) ([]*x509.Certificate, error) { return nil, nil }
+	untrustCertsFn = func(bool) ([]*x509.Certificate, error) {
+		t.Error("no compensation must be attempted when the hosts step fails")
+		return nil, errors.New("untrust fail")
+	}
 	addHostsFn = func(net.IP, string, string, string, bool, func() *exec.Result) (bool, error) {
-		return false, errors.New("fail")
+		return false, errors.New("hosts fail")
 	}
 	initializeFn = func(string) error { return nil }
 	_, code := runSetUp([]string{"--game", "age2", "--localCert", "dGVzdA==", "--ip", "127.0.0.2"})
@@ -192,18 +210,35 @@ func TestRunSetUpAddHostsFailureWithCertUntrustSuccess(t *testing.T) {
 	}
 }
 
-func TestRunSetUpAddHostsFailureWithCertUntrustFailure(t *testing.T) {
+// A signal that arrives between the certificate step and the hosts step stops
+// the run before the hosts: nothing is compensated (the applied certificate
+// stays applied) and the code is the one the signal produces.
+func TestRunSetUpSignalBetweenStepsSkipsHostsAndKeepsCertificate(t *testing.T) {
 	resetState(t)
 	bytesToCertFn = func([]byte) *x509.Certificate { return dummyCert }
-	trustCertsFn = func(bool, []*x509.Certificate) error { return nil }
-	untrustCertsFn = func(bool) ([]*x509.Certificate, error) { return nil, errors.New("untrust fail") }
+	certStepDone := false
+	trustCertsFn = func(bool, []*x509.Certificate) error {
+		certStepDone = true
+		return nil
+	}
+	// The signal "arrives" right after the certificate step: consultations
+	// before it say false, every consultation after it says true.
+	signalArrivedFn = func() bool { return certStepDone }
+	untrustCertsFn = func(bool) ([]*x509.Certificate, error) {
+		t.Error("a signal must not trigger any compensation")
+		return nil, nil
+	}
 	addHostsFn = func(net.IP, string, string, string, bool, func() *exec.Result) (bool, error) {
-		return false, errors.New("fail")
+		t.Error("a signal between the steps must stop the run before the hosts step")
+		return true, nil
 	}
 	initializeFn = func(string) error { return nil }
 	_, code := runSetUp([]string{"--game", "age2", "--localCert", "dGVzdA==", "--ip", "127.0.0.2"})
-	if code != internal.ErrIpMapAddRevert {
-		t.Fatalf("code=%d want ErrIpMapAddRevert %d", code, internal.ErrIpMapAddRevert)
+	if code != common.ErrSignal {
+		t.Fatalf("code=%d want ErrSignal %d", code, common.ErrSignal)
+	}
+	if !certStepDone {
+		t.Fatal("the certificate step should have run before the signal")
 	}
 }
 
@@ -255,15 +290,57 @@ func TestRunRevertCertsRemoveFailureNoRemoveAll(t *testing.T) {
 	}
 }
 
-func TestRunRevertCertsRemoveFailureWithRemoveAllContinues(t *testing.T) {
+// Both revert steps are independent: a certificate failure must not stop the
+// IP mappings from being attempted, and the exit code is the FIRST failure,
+// even without --all.
+func TestRunRevertCertFailureStillAttemptsIPsWithoutRemoveAll(t *testing.T) {
 	resetState(t)
 	untrustCertsFn = func(bool) ([]*x509.Certificate, error) { return nil, errors.New("fail") }
-	removeHostsFn = func() error { return nil }
+	removeHostsCalls := 0
+	removeHostsFn = func() error {
+		removeHostsCalls++
+		return nil
+	}
+	initializeFn = func(string) error { return nil }
+	_, code := runRevert([]string{"--localCert", "--ip"})
+	if code != internal.ErrLocalCertRemove {
+		t.Fatalf("code=%d want ErrLocalCertRemove %d", code, internal.ErrLocalCertRemove)
+	}
+	if removeHostsCalls != 1 {
+		t.Fatalf("removeHostsFn called %d times, want 1 (steps are attempted independently)", removeHostsCalls)
+	}
+}
+
+// With --all a certificate failure is no longer swallowed: the IPs are still
+// attempted, but the first failed step wins the exit code.
+func TestRunRevertRemoveAllCertFailureStillAttemptsIPs(t *testing.T) {
+	resetState(t)
+	untrustCertsFn = func(bool) ([]*x509.Certificate, error) { return nil, errors.New("fail") }
+	removeHostsCalls := 0
+	removeHostsFn = func() error {
+		removeHostsCalls++
+		return nil
+	}
 	initializeFn = func(string) error { return nil }
 	_, code := runRevert([]string{"--all"})
-	// With RemoveAll, cert failure should be ignored and continue to IPs, which succeeds, so overall success? Check code: if err != nil and !RemoveAll => return ErrLocalCertRemove, else continue and still check IPs. So with RemoveAll true, it logs but does not return, then proceeds to IPs. So final code should be success if IPs succeed.
-	if code != common.ErrSuccess {
-		t.Fatalf("code=%d want success with RemoveAll", code)
+	if code != internal.ErrLocalCertRemove {
+		t.Fatalf("code=%d want ErrLocalCertRemove %d (first failed step wins)", code, internal.ErrLocalCertRemove)
+	}
+	if removeHostsCalls != 1 {
+		t.Fatalf("removeHostsFn called %d times, want 1 (steps are attempted independently)", removeHostsCalls)
+	}
+}
+
+// When both steps fail with --all, the exit code is the first failure, not
+// success and not the last failure.
+func TestRunRevertRemoveAllBothFailFirstFailureWins(t *testing.T) {
+	resetState(t)
+	untrustCertsFn = func(bool) ([]*x509.Certificate, error) { return nil, errors.New("fail") }
+	removeHostsFn = func() error { return errors.New("hosts fail") }
+	initializeFn = func(string) error { return nil }
+	_, code := runRevert([]string{"--all"})
+	if code != internal.ErrLocalCertRemove {
+		t.Fatalf("code=%d want ErrLocalCertRemove %d (first failed step wins)", code, internal.ErrLocalCertRemove)
 	}
 }
 
@@ -288,10 +365,16 @@ func TestRunRevertIPsRemoveFailureNoCert(t *testing.T) {
 	}
 }
 
-func TestRunRevertIPsRemoveFailureWithCertTrustSuccess(t *testing.T) {
+// There is no re-trust compensation any more: a failed hosts removal leaves
+// the certificates removed and reports ErrIpMapRemove, whatever a re-trust
+// would have returned.
+func TestRunRevertIPsRemoveFailureDoesNotReTrustCertificate(t *testing.T) {
 	resetState(t)
 	untrustCertsFn = func(bool) ([]*x509.Certificate, error) { return []*x509.Certificate{dummyCert}, nil }
-	trustCertsFn = func(bool, []*x509.Certificate) error { return nil }
+	trustCertsFn = func(bool, []*x509.Certificate) error {
+		t.Error("a failed hosts removal must not re-trust the removed certificates")
+		return nil
+	}
 	removeHostsFn = func() error { return errors.New("fail") }
 	initializeFn = func(string) error { return nil }
 	_, code := runRevert([]string{"--localCert", "--ip"})
@@ -300,31 +383,37 @@ func TestRunRevertIPsRemoveFailureWithCertTrustSuccess(t *testing.T) {
 	}
 }
 
-func TestRunRevertIPsRemoveFailureWithCertTrustFailure(t *testing.T) {
+// Even a re-trust that WOULD fail must not be attempted, and must not change
+// the exit code to a revert code.
+func TestRunRevertIPsRemoveFailureReTrustFailureDoesNotChangeCode(t *testing.T) {
 	resetState(t)
 	untrustCertsFn = func(bool) ([]*x509.Certificate, error) { return []*x509.Certificate{dummyCert}, nil }
-	trustCertsFn = func(bool, []*x509.Certificate) error { return errors.New("trust fail") }
+	trustCertsFn = func(bool, []*x509.Certificate) error {
+		t.Error("no re-trust compensation must be attempted when the hosts removal fails")
+		return errors.New("trust fail")
+	}
 	removeHostsFn = func() error { return errors.New("fail") }
 	initializeFn = func(string) error { return nil }
 	_, code := runRevert([]string{"--localCert", "--ip"})
-	if code != internal.ErrIpMapRemoveRevert {
-		t.Fatalf("code=%d want ErrIpMapRemoveRevert %d", code, internal.ErrIpMapRemoveRevert)
+	if code != internal.ErrIpMapRemove {
+		t.Fatalf("code=%d want ErrIpMapRemove %d", code, internal.ErrIpMapRemove)
 	}
 }
 
-func TestRunRevertIPsRemoveFailureWithRemoveAllNoRevert(t *testing.T) {
+// With --all there is no re-trust compensation either: the code stays the
+// honest hosts failure.
+func TestRunRevertRemoveAllIPsFailureNoReTrust(t *testing.T) {
 	resetState(t)
 	untrustCertsFn = func(bool) ([]*x509.Certificate, error) { return []*x509.Certificate{dummyCert}, nil }
-	removeHostsFn = func() error { return errors.New("fail") }
 	trustCertsFn = func(bool, []*x509.Certificate) error {
 		t.Error("trust should not be called with RemoveAll")
 		return nil
 	}
+	removeHostsFn = func() error { return errors.New("fail") }
 	initializeFn = func(string) error { return nil }
 	_, code := runRevert([]string{"--all"})
-	// With RemoveAll, IPs fail should return ErrIpMapRemove (not revert) and not try trust
 	if code != internal.ErrIpMapRemove {
-		t.Fatalf("code=%d want ErrIpMapRemove", code)
+		t.Fatalf("code=%d want ErrIpMapRemove %d", code, internal.ErrIpMapRemove)
 	}
 }
 
@@ -461,21 +550,32 @@ func TestRunFlushCacheCertsSuccessThenIPsFailureOnLinux(t *testing.T) {
 
 func TestExecuteSetsVersionAndHandlesUnknown(t *testing.T) {
 	resetState(t)
-	Version = "test"
-	// Execute with no args will show help and return success (0)
-	// We test via direct rootFlagSet to avoid os.Args dependency
-	// Instead test that Execute can be called without panic
-	// Use Execute with Version set
-	// Since Execute uses os.Args, we just ensure it doesn't panic when called with help
-	// We'll test rootFlagSet directly
-	rootFlagSet = nil
+	oldArgs := os.Args
+	oldVersion := Version
+	t.Cleanup(func() {
+		os.Args = oldArgs
+		Version = oldVersion
+	})
 	Version = "dev"
+
+	// With no command the root flag set is built, help is printed and the call
+	// succeeds.
+	rootFlagSet = nil
+	os.Args = []string{"launcher-config-admin"}
 	err, code := Execute()
-	// With no args, it should print help and return 0
-	_ = err
-	_ = code
+	if err != nil || code != common.ErrSuccess {
+		t.Fatalf("Execute() with no args = (%v, %d), want (nil, %d)", err, code, common.ErrSuccess)
+	}
 	if rootFlagSet == nil {
 		t.Fatal("rootFlagSet should be set")
+	}
+
+	// An unknown command is refused instead of being silently accepted.
+	rootFlagSet = nil
+	os.Args = []string{"launcher-config-admin", "not-a-command"}
+	err, code = Execute()
+	if err == nil || code != common.ErrSyntax {
+		t.Fatalf("Execute() with an unknown command = (%v, %d), want an error and %d", err, code, common.ErrSyntax)
 	}
 }
 

@@ -1,11 +1,6 @@
 package cmd
 
 import (
-	"crypto/x509"
-	"os"
-	"os/signal"
-	"syscall"
-
 	"github.com/luskaner/ageServer/common"
 	"github.com/luskaner/ageServer/common/logger"
 	"github.com/luskaner/ageServer/launcher-common/cmd/config/admin"
@@ -13,16 +8,12 @@ import (
 	"github.com/luskaner/ageServer/launcher-config-admin/internal"
 )
 
-func trustCertificates(certificates []*x509.Certificate) bool {
-	commonLogger.Println(commonUi.Step("Adding previously removed local certificate"))
-	if err := trustCertsFn(false, certificates); err == nil {
-		commonLogger.Println(commonUi.Ok("Successfully added local certificate"))
-		return true
-	}
-	commonLogger.Println(commonUi.Fail("Failed to add local certificate"))
-	return false
-}
-
+// runRevert undoes the requested kinds. Both steps are ALWAYS attempted, no
+// matter how the other one fails: they are independent (a certificate and a set
+// of host mappings), and a compensation that re-applies what was just removed
+// hides the real error and can leave the machine dirty without a record. The
+// first failed step wins the exit code; a signal is left to the process default
+// (nothing is compensated, so nothing has to be unwound from a goroutine).
 func runRevert(args []string) (err error, exitCode int) {
 	values, fs := admin.RevertFlagSet()
 	if err = fs.Parse(args); err != nil {
@@ -39,42 +30,27 @@ func runRevert(args []string) (err error, exitCode int) {
 		values.IPs = true
 		values.Certs = true
 	}
-	var removedCertificates []*x509.Certificate
 	if values.Certs {
 		commonLogger.Println(commonUi.Step("Removing local certificate"))
-		removedCertificates, err = untrustCertsFn(false)
-		if err == nil {
+		if _, certErr := untrustCertsFn(false); certErr == nil {
 			commonLogger.Println(commonUi.Ok("Successfully removed local certificate"))
-			sigs := make(chan os.Signal, 1)
-			signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
-			go func() {
-				_, ok := <-sigs
-				if ok {
-					trustCertificates(removedCertificates)
-					exitCode = common.ErrSignal
-				}
-			}()
 		} else {
 			commonLogger.Println(commonUi.Fail("Failed to remove local certificate"))
-			commonLogger.Println(commonUi.Fault("Error: %s", err))
-			if !values.RemoveAll {
+			commonLogger.Println(commonUi.Fault("Error: %s", certErr))
+			if exitCode == common.ErrSuccess {
 				exitCode = internal.ErrLocalCertRemove
-				return
+				err = certErr
 			}
 		}
 	}
 	if values.IPs {
 		commonLogger.Println(commonUi.Step("Removing IP mappings"))
-		if err = removeHostsFn(); err == nil {
+		if hostsErr := removeHostsFn(); hostsErr == nil {
 			commonLogger.Println(commonUi.Ok("Successfully removed IP mappings"))
 		} else {
-			exitCode = internal.ErrIpMapRemove
-			if !values.RemoveAll {
-				if removedCertificates != nil {
-					if !trustCertificates(removedCertificates) {
-						exitCode = internal.ErrIpMapRemoveRevert
-					}
-				}
+			if exitCode == common.ErrSuccess {
+				exitCode = internal.ErrIpMapRemove
+				err = hostsErr
 			}
 			commonLogger.Println(commonUi.Fail("Failed to remove IP mappings"))
 		}

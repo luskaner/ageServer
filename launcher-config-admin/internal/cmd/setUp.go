@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/luskaner/ageServer/common"
@@ -18,14 +19,39 @@ import (
 	"github.com/luskaner/ageServer/launcher-config-admin/internal/hosts"
 )
 
-func untrustCertificate() bool {
-	commonLogger.Println(commonUi.Step("Removing previously added local certificate"))
-	if _, err := untrustCertsFn(false); err == nil {
-		commonLogger.Println(commonUi.Ok("Successfully removed local certificate"))
-		return true
+// signalReceived records that a termination signal arrived while the run was in
+// progress. Only the notification goroutine writes it; the main flow reads it
+// through signalArrivedFn between steps.
+var signalReceived atomic.Bool
+
+// signalArrived reports whether a termination signal has arrived since the
+// current run started.
+func signalArrived() bool {
+	return signalReceived.Load()
+}
+
+// watchSignals makes a termination signal observable to the main flow instead of
+// unwinding the run from a goroutine: every step is undoable on its own (the
+// journal records what was applied), so there is nothing to compensate here and
+// the flow simply stops between steps reporting the signal code. The returned
+// stop function unregisters the channel and makes the goroutine exit, so nothing
+// outlives the run.
+func watchSignals() (stop func()) {
+	signalReceived.Store(false)
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		if _, ok := <-sigs; !ok {
+			return
+		}
+		signalReceived.Store(true)
+	}()
+	return func() {
+		// Stop first: it waits for any in-flight delivery, so closing the
+		// channel afterwards cannot race with a send.
+		signal.Stop(sigs)
+		close(sigs)
 	}
-	commonLogger.Println(commonUi.Fail("Failed to remove local certificate"))
-	return false
 }
 
 func logHostsDiagnostics() {
@@ -69,7 +95,8 @@ func runSetUp(args []string) (err error, exitCode int) {
 			commonLogger.Println(commonUi.Fail("Failed to initialize file logging: %s", initErr))
 		}
 	}
-	trustedCertificate := false
+	stopWatching := watchSignals()
+	defer stopWatching()
 	if len(values.AddLocalCertData) > 0 {
 		commonLogger.Println(commonUi.Step("Adding local certificate"))
 		crt := bytesToCertFn(values.AddLocalCertData)
@@ -80,16 +107,6 @@ func runSetUp(args []string) (err error, exitCode int) {
 		}
 		if err = trustCertsFn(false, []*x509.Certificate{crt}); err == nil {
 			commonLogger.Println(commonUi.Ok("Successfully added local certificate"))
-			trustedCertificate = true
-			sigs := make(chan os.Signal, 1)
-			signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
-			go func() {
-				_, ok := <-sigs
-				if ok {
-					untrustCertificate()
-					exitCode = common.ErrSignal
-				}
-			}()
 		} else {
 			commonLogger.Println(commonUi.Fail("Failed to add local certificate"))
 			commonLogger.Println(commonUi.Fault("Error: %s", err))
@@ -98,6 +115,11 @@ func runSetUp(args []string) (err error, exitCode int) {
 		}
 	}
 	if len(values.MapIp) > 0 {
+		if signalArrivedFn() {
+			commonLogger.Println(commonUi.Fail("Termination signal received: not adding IP mappings"))
+			exitCode = common.ErrSignal
+			return
+		}
 		commonLogger.Println(commonUi.Step("Adding IP mappings for game %s with IP %s...", values.GameId, values.MapIp.String()))
 		mapHostsFn := addHostsFn
 		if values.Api {
@@ -108,6 +130,11 @@ func runSetUp(args []string) (err error, exitCode int) {
 		if ok, addHostsErr := mapHostsFn(values.MapIp, values.GameId, "", "", values.MacOsExclusiveMappings, hosts.FlushDns); ok {
 			commonLogger.Println(commonUi.Ok("Successfully added IP mappings"))
 		} else {
+			// The certificate applied by the previous step STAYS applied: there is
+			// no compensating untrust here. The journal records what was applied
+			// and the revert undoes it; running a compensation whose own failure
+			// would leave the machine dirty WITHOUT a record is worse than being
+			// honest about the failed step.
 			exitCode = internal.ErrIpMapAdd
 			commonLogger.Println(commonUi.Fail("Failed to add IP mappings"))
 			if addHostsErr != nil {
@@ -116,11 +143,6 @@ func runSetUp(args []string) (err error, exitCode int) {
 				commonLogger.Println(commonUi.Fault("Error message: unknown (AddHosts returned ok=false with nil error)"))
 			}
 			logHostsDiagnostics()
-			if trustedCertificate {
-				if !untrustCertificate() {
-					exitCode = internal.ErrIpMapAddRevert
-				}
-			}
 		}
 	}
 	return

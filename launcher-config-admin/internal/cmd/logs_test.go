@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"crypto/x509"
 	"os"
 	"path/filepath"
 	"testing"
@@ -115,14 +116,32 @@ func TestRunFlushCacheNoFlagsReturnsNoError(t *testing.T) {
 
 func TestRunRevertRemoveAllSetsBothFlags(t *testing.T) {
 	resetLogState(t)
+	resetState(t)
 
-	// --all should set both IPs and Certs to true
-	// We can't fully run it (OS-level), but we verify the flag is accepted
-	// by checking it doesn't syntax-error
+	// --all has to activate BOTH steps: the certificate removal and the IP
+	// mapping removal are both attempted. Both seams are mocked (and logging
+	// initialization is stubbed) so that the test never touches the real
+	// certificate store, the real hosts file or the real log directory.
+	initializeFn = func(string) error { return nil }
+	certCalls, hostsCalls := 0, 0
+	untrustCertsFn = func(bool) ([]*x509.Certificate, error) {
+		certCalls++
+		return []*x509.Certificate{dummyCert}, nil
+	}
+	removeHostsFn = func() error {
+		hostsCalls++
+		return nil
+	}
+
 	err, exitCode := runRevert([]string{"--all", "--logRoot", filepath.Join(t.TempDir(), "logs")})
 
-	// It will fail later (OS-level cert/hosts operations), but shouldn't be a syntax error
-	if exitCode == common.ErrSyntax {
-		t.Fatalf("all flag caused syntax error: %v", err)
+	if exitCode != common.ErrSuccess {
+		t.Fatalf("all flag run = %d, want %d (error: %v)", exitCode, common.ErrSuccess, err)
+	}
+	if certCalls != 1 {
+		t.Fatalf("certificate removal ran %d times, want 1 (--all must remove the local certificate)", certCalls)
+	}
+	if hostsCalls != 1 {
+		t.Fatalf("IP mapping removal ran %d times, want 1 (--all must remove the IP mappings)", hostsCalls)
 	}
 }

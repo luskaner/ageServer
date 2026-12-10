@@ -22,4 +22,10 @@ var (
 	flushCertsFn   = cert.FlushCerts
 	initializeFn   = internal.Initialize
 	runtimeGOOS    = runtime.GOOS
+
+	// signalArrivedFn is consulted by the main flow BETWEEN steps to find out
+	// whether a termination signal has already arrived. The notification
+	// goroutine only raises the atomic flag behind it; no goroutine writes the
+	// exit code or unwinds anything concurrently.
+	signalArrivedFn = signalArrived
 )
