@@ -2,13 +2,25 @@ package launcher_common
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/luskaner/ageServer/common/executor/exec"
 )
 
+// tempRevertCommandStore replaces the global command store with one in a
+// temporary directory, so these tests never read nor write the store of the user
+// running them (the real one lives in os.TempDir(), shared by every run).
+func tempRevertCommandStore(t *testing.T) {
+	t.Helper()
+	orig := RevertCommandStore
+	RevertCommandStore = NewArgsStore(filepath.Join(t.TempDir(), "revert_command.txt"))
+	t.Cleanup(func() { RevertCommandStore = orig })
+}
+
 func storeCommand(t *testing.T, cmd []string) {
 	t.Helper()
+	tempRevertCommandStore(t)
 	if err := RevertCommandStore.Delete(); err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +80,7 @@ func TestRunRevertCommandClearsStoreOnSuccess(t *testing.T) {
 }
 
 func TestRunRevertCommandNoopWithoutStore(t *testing.T) {
+	tempRevertCommandStore(t)
 	if err := RevertCommandStore.Delete(); err != nil {
 		t.Fatal(err)
 	}
