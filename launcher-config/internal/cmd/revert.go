@@ -16,6 +16,7 @@ import (
 	commonUi "github.com/luskaner/ageServer/launcher-common/ui"
 	commonUserData "github.com/luskaner/ageServer/launcher-common/userData"
 	"github.com/luskaner/ageServer/launcher-config/internal"
+	"github.com/luskaner/ageServer/launcher-config/internal/userData"
 	"github.com/spf13/pflag"
 )
 
@@ -117,16 +118,30 @@ func contentGameSupported() bool {
 // contentDataPath resolves the data path the metadata and profiles steps restore
 // under into path, and reports whether the step is a successful no-op instead.
 //
-// The three outcomes a revert has to tell apart:
-//   - the data path is a directory: path is resolved and the step runs;
+// The four outcomes a revert has to tell apart:
+//   - there is no data path at all: a configuration error. An empty path is what
+//     a run that never got its flags (or a journal without a dataPath) looks
+//     like, and resolving it against the working directory is exactly how the
+//     isolated data ended up next to the binaries. It is reported as
+//     ErrInvalidDataPath and the journal entry is conserved.
 //   - the data path does not exist: nothing is isolated under it, so the step is
 //     a successful no-op and its journal entry can go;
-//   - the data path cannot be used: it exists but is not a directory, or it
-//     cannot be inspected at all (permissions, I/O), a configuration error, so the
-//     step fails with ErrInvalidDataPath and conserves its entry (a path we cannot
-//     rule out is not an already reverted state, so it must not be reported as
-//     done: the data isolated under it would lose its record).
+//   - the data path cannot be used: it exists but is not a directory, it cannot
+//     be inspected at all (permissions, I/O), it is not anchored (a relative path
+//     names no folder: the binaries resolve user data against their own
+//     directory), or it IS the directory of the executables. All of them are
+//     configuration errors, so the step fails with ErrInvalidDataPath and
+//     conserves its entry (a path we cannot rule out is not an already reverted
+//     state, so it must not be reported as done: the data isolated under it would
+//     lose its record).
+//   - the data path is a directory to restore under: path is resolved and the
+//     step runs.
 func contentDataPath() (noOp bool, code int) {
+	if revertValues.DataPath == "" {
+		commonLogger.Println(commonUi.Fail("No data path to restore under"))
+		commonLogger.Println(commonUi.Detail("Set --dataPath to the game user data folder the setup isolated."))
+		return false, internal.ErrInvalidDataPath
+	}
 	fileInfo, statErr := statFn(revertValues.DataPath)
 	if statErr != nil {
 		if !errors.Is(statErr, fs.ErrNotExist) {
@@ -140,9 +155,22 @@ func contentDataPath() (noOp bool, code int) {
 		return true, common.ErrSuccess
 	}
 	if fileInfo == nil || !fileInfo.IsDir() {
+		commonLogger.Println(commonUi.Fail("The data path %s is not a directory", revertValues.DataPath))
+		return false, internal.ErrInvalidDataPath
+	}
+	if rejectDataPathAtTheBinaries(revertValues.DataPath) {
 		return false, internal.ErrInvalidDataPath
 	}
 	path = commonUserData.NewPath(revertValues.DataPath, revertValues.GameId)
+	if path == nil {
+		// The data path exists and is a directory, but it is not anchored:
+		// commonUserData.NewPath refuses to resolve one against the working
+		// directory, which the binaries set to the directory of their own
+		// executables, so there is no folder to name and the restore cannot be
+		// done. The steps keep their journal entries.
+		commonLogger.Println(commonUi.Fail("The data path %s is not absolute: the isolated user data cannot be located under it", revertValues.DataPath))
+		return false, internal.ErrInvalidDataPath
+	}
 	return false, common.ErrSuccess
 }
 
@@ -171,8 +199,20 @@ func revertUserCertStep(active bool) revertStep {
 }
 
 // revertMetadataStep restores the metadata the setup isolated. It is idempotent: with
-// nothing isolated under the data path (or no data path at all) there is nothing
-// to restore and the step succeeds.
+// nothing isolated under the data path there is nothing to restore and the step
+// succeeds (a data path the run cannot use is a failure, see contentDataPath).
+//
+// The success line is only printed for a real restore (ResultDone): a restore
+// that reports it had nothing to do has not given the user their data back, and
+// saying otherwise is what hid the stranded .bak folders.
+//
+// Unlike the profiles step, a ResultNothingToDo here does remove the entry: the
+// metadata is one folder, and userData.MetadataForRestore names it explicitly
+// without creating it (a folder with only metadata.bak answers ResultDone, not
+// "nothing to do"; the three variants missing is genuinely empty), so
+// ResultNothingToDo means the folder was inspected in full and there is nothing
+// isolated under it. Keeping the record would leave the journal dirty forever,
+// which is what makes the launcher announce a revert on every exit.
 func revertMetadataStep(active bool) revertStep {
 	step := revertStep{}
 	if active {
@@ -188,18 +228,58 @@ func revertMetadataStep(active bool) revertStep {
 			commonLogger.Println(commonUi.Fail("Invalid data path"))
 			return revertStepResult{code: code}
 		}
-		if !noOp && !metadataRestoreFn(path) {
+		if noOp {
+			// The run itself proved there is nothing under the data path.
+			commonLogger.Println(commonUi.Ok("Successfully restored metadata"))
+			return revertStepResult{code: common.ErrSuccess, kinds: []journal.Kind{journal.KindMetadata}}
+		}
+		switch metadataRestoreFn(path) {
+		case userData.ResultFailed:
 			commonLogger.Println(commonUi.Fail("Failed to restore metadata"))
 			return revertStepResult{code: internal.ErrMetadataRestore}
+		case userData.ResultNothingToDo:
+			commonLogger.Println(commonUi.Ok("Nothing to restore in the metadata folder of %s", revertValues.DataPath))
+			return revertStepResult{code: common.ErrSuccess, kinds: []journal.Kind{journal.KindMetadata}}
+		default:
+			commonLogger.Println(commonUi.Ok("Successfully restored metadata"))
+			return revertStepResult{code: common.ErrSuccess, kinds: []journal.Kind{journal.KindMetadata}}
 		}
-		commonLogger.Println(commonUi.Ok("Successfully restored metadata"))
-		return revertStepResult{code: common.ErrSuccess, kinds: []journal.Kind{journal.KindMetadata}}
 	}
 	return step
 }
 
+// gameDataFolderAbsent reports whether the folder the game's user data lives in
+// under the resolved data path is provably not there.
+//
+// It is the same proven absence the profiles enumeration tells apart (fs.ErrNotExist
+// of a data path that was already validated and resolved into path), asked once in
+// the run too, because the journal record has to go with it: a revert of a game
+// that was never played on this machine has nothing to restore and nothing that
+// could be hidden behind the absence, so it is a successful no-op. Anything else
+// (the folder is there, or it cannot be inspected at all) is not an absence and
+// keeps the conservative answer of the step.
+func gameDataFolderAbsent() bool {
+	if path == nil {
+		return false
+	}
+	_, err := statFn(path.String())
+	return err != nil && errors.Is(err, fs.ErrNotExist)
+}
+
 // revertProfilesStep restores the profiles the setup isolated. Like the metadata step it
 // is an idempotent no-op when there is nothing isolated under the data path.
+//
+// The decided contract for a restore that reports ResultNothingToDo under an
+// existing data path: the run succeeds, it does NOT print "Successfully restored
+// profiles" (nothing was restored) and the KindProfiles entry is CONSERVED.
+// NothingToDo is what a stranded .bak save looks like when the enumeration cannot
+// see it, so deleting the record would leave it stranded forever.
+//
+// The entry is deleted when the run itself proved there is nothing under the data
+// path, which is the absence of the data path and the absence of the game's own
+// folder inside it: a game that was never played on this machine has no data to
+// restore and nothing that could be hiding, so failing it (exit 13) and keeping
+// the record forever was wrong on every machine where that game is not installed.
 func revertProfilesStep(active bool) revertStep {
 	step := revertStep{}
 	if active {
@@ -215,14 +295,31 @@ func revertProfilesStep(active bool) revertStep {
 			commonLogger.Println(commonUi.Fail("Invalid data path"))
 			return revertStepResult{code: code}
 		}
+		if noOp {
+			// The run itself proved there is nothing under the data path.
+			commonLogger.Println(commonUi.Ok("Successfully restored profiles"))
+			return revertStepResult{code: common.ErrSuccess, kinds: []journal.Kind{journal.KindProfiles}}
+		}
+		if gameDataFolderAbsent() {
+			// Proven absence, the same one the enumeration distinguishes: there is
+			// no folder for this game, so there is nothing to restore and nothing
+			// hidden behind the absence.
+			commonLogger.Println(commonUi.Ok("Nothing to restore under %s: there is no data folder for the game there", revertValues.DataPath))
+			return revertStepResult{code: common.ErrSuccess, kinds: []journal.Kind{journal.KindProfiles}}
+		}
 		// reverseFailed is the "not everything is going away" hint the profiles
 		// restore has always used: --all is the only case where it is false.
-		if !noOp && !restoreProfilesFn(path, !revertValues.RemoveAll) {
+		switch restoreProfilesFn(path, !revertValues.RemoveAll) {
+		case userData.ResultFailed:
 			commonLogger.Println(commonUi.Fail("Failed to restore profiles"))
 			return revertStepResult{code: internal.ErrProfilesRestore}
+		case userData.ResultNothingToDo:
+			commonLogger.Println(commonUi.Warn("The profiles restore had nothing to restore under %s: keeping the %s entry so the backup is not forgotten", revertValues.DataPath, journal.KindProfiles))
+			return revertStepResult{code: common.ErrSuccess}
+		default:
+			commonLogger.Println(commonUi.Ok("Successfully restored profiles"))
+			return revertStepResult{code: common.ErrSuccess, kinds: []journal.Kind{journal.KindProfiles}}
 		}
-		commonLogger.Println(commonUi.Ok("Successfully restored profiles"))
-		return revertStepResult{code: common.ErrSuccess, kinds: []journal.Kind{journal.KindProfiles}}
 	}
 	return step
 }

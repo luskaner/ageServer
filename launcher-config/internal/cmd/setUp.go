@@ -17,6 +17,7 @@ import (
 	commonUi "github.com/luskaner/ageServer/launcher-common/ui"
 	commonUserData "github.com/luskaner/ageServer/launcher-common/userData"
 	"github.com/luskaner/ageServer/launcher-config/internal"
+	"github.com/luskaner/ageServer/launcher-config/internal/userData"
 	"github.com/spf13/pflag"
 )
 
@@ -121,8 +122,15 @@ func userCertStep() setupStep {
 	return step
 }
 
-// metadataStep backs up the game's metadata. A failed backup leaves the files as
-// they were, so the pending entry can be dropped.
+// metadataStep backs up the game's metadata.
+//
+// The backup is NOT atomic: it is fail-fast, so a failure may leave the folder
+// already moved to .bak and the active one missing or half created. That is why
+// a ResultFailed keeps its pending journal entry (conserve) instead of dropping
+// it: the record is the only thing that makes the revert ask for the data again.
+// ResultNothingToDo is not a failure -- there was nothing to isolate, which is
+// the steady state of a repeated setup -- so the step applies and the entry is
+// promoted to applied like any other.
 func metadataStep() setupStep {
 	step := setupStep{code: internal.ErrMetadataBackup}
 	if setupValues.Metadata {
@@ -133,19 +141,28 @@ func metadataStep() setupStep {
 	}
 	step.run = func() setupStepResult {
 		commonLogger.Println(commonUi.Step("Backing up metadata"))
-		if metadataBackupFn(path) {
+		switch metadataBackupFn(path) {
+		case userData.ResultFailed:
+			commonLogger.Println(commonUi.Fail("Failed to back up metadata"))
+			return setupStepResult{
+				code:     internal.ErrMetadataBackup,
+				conserve: []journal.Kind{journal.KindMetadata},
+			}
+		case userData.ResultNothingToDo:
+			commonLogger.Println(commonUi.Ok("Nothing to back up in the metadata folder"))
+			return setupStepResult{code: common.ErrSuccess}
+		default:
 			commonLogger.Println(commonUi.Ok("Successfully backed up metadata"))
 			return setupStepResult{code: common.ErrSuccess}
 		}
-		commonLogger.Println(commonUi.Fail("Failed to back up metadata"))
-		return setupStepResult{code: internal.ErrMetadataBackup}
 	}
 	return step
 }
 
-// profilesStep backs up the profiles. Like the metadata backup it is fail fast
-// and leaves what it already copied as it is, so a failure has nothing to undo
-// beyond the entry of the run.
+// profilesStep backs up the profiles. It has the same non-atomicity as the
+// metadata step (fail fast: the profiles already moved stay moved), so a
+// ResultFailed conserves its pending entry for the revert, and a
+// ResultNothingToDo -- no profile holds data yet -- applies the step.
 func profilesStep() setupStep {
 	step := setupStep{code: internal.ErrProfilesBackup}
 	if setupValues.Profiles {
@@ -156,12 +173,20 @@ func profilesStep() setupStep {
 	}
 	step.run = func() setupStepResult {
 		commonLogger.Println(commonUi.Step("Backing up profiles"))
-		if backupProfilesFn(path) {
+		switch backupProfilesFn(path) {
+		case userData.ResultFailed:
+			commonLogger.Println(commonUi.Fail("Failed to back up profiles"))
+			return setupStepResult{
+				code:     internal.ErrProfilesBackup,
+				conserve: []journal.Kind{journal.KindProfiles},
+			}
+		case userData.ResultNothingToDo:
+			commonLogger.Println(commonUi.Ok("Nothing to back up in the profiles folder"))
+			return setupStepResult{code: common.ErrSuccess}
+		default:
 			commonLogger.Println(commonUi.Ok("Successfully backed up profiles"))
 			return setupStepResult{code: common.ErrSuccess}
 		}
-		commonLogger.Println(commonUi.Fail("Failed to back up profiles"))
-		return setupStepResult{code: internal.ErrProfilesBackup}
 	}
 	return step
 }
@@ -440,6 +465,39 @@ func undoableEntries(j *journal.Journal, journalOpenErr error, gameId string) ([
 	return j.Undoable(gameId)
 }
 
+// keepBackupRecordHint explains, for a backup step whose pending entry is
+// conserved, what the .bak that stopped it is.
+//
+// The two cases need different advice and the journal is the only thing that
+// tells them apart:
+//   - the journal already records this kind for the game, so the data in the
+//     .bak is the backup of a session that is still pending: running the revert
+//     restores it and the setup is re-executable afterwards;
+//   - it records nothing, so the .bak is an orphan (a backup left by an
+//     installation or a session this journal never knew about): it has to be
+//     checked and removed by hand, or restored by a revert, before a new backup
+//     can be taken.
+//
+// The message is only a diagnosis: the entry stays conserved either way, which
+// is the conservative direction (undoing a pending entry is an idempotent
+// no-op, a lost entry is a change nobody ever undoes).
+func keepBackupRecordHint(previous []journal.Entry, previousErr error, entry journal.Entry) {
+	switch entry.Kind {
+	case journal.KindMetadata, journal.KindProfiles:
+	default:
+		return
+	}
+	if previousErr != nil {
+		commonLogger.Println(commonUi.Warn("Keeping the pending %s entry: the configuration journal could not be read, so it is not known whether the backup that stopped the step belongs to a pending session. Run the revert to restore it.", entry.Kind))
+		return
+	}
+	if slices.ContainsFunc(previous, func(old journal.Entry) bool { return old.Kind == entry.Kind }) {
+		commonLogger.Println(commonUi.Detail("The journal already records a %s backup for this game: the existing .bak belongs to that pending session. Run the revert to restore it; the setup can be run again once it is restored.", entry.Kind))
+		return
+	}
+	commonLogger.Println(commonUi.Detail("The journal records no previous %s backup: an existing .bak is an orphan. Check it and delete the .bak by hand, or run the revert to restore it, before running the setup again.", entry.Kind))
+}
+
 // dropPendingEntry removes the pending entry a failed step left behind, but only
 // when that is provably safe.
 //
@@ -514,6 +572,7 @@ func runSetupStep(j *journal.Journal, journalOpenErr error, step *setupStep) (er
 	}
 	for _, entry := range pending {
 		if slices.Contains(result.conserve, entry.Kind) {
+			keepBackupRecordHint(previous, previousErr, entry)
 			continue
 		}
 		dropPendingEntry(j, previous, previousErr, entry)
@@ -572,7 +631,25 @@ func runSetUp(args []string) (err error, exitCode int) {
 			exitCode = internal.ErrInvalidDataPath
 			return
 		}
+		// The same guard the revert applies, and for the same reason: a data path
+		// that IS the folder the process runs from (the binaries chdir to the
+		// directory of their own executables) would create "Games\<game>" next to
+		// them. Nothing runs: the steps are what writes, so the guard has to be
+		// here, before the first one.
+		if rejectDataPathAtTheBinaries(setupValues.DataPath) {
+			exitCode = internal.ErrInvalidDataPath
+			return
+		}
 		path = commonUserData.NewPath(setupValues.DataPath, setupValues.GameId)
+		if path == nil {
+			// There is a data path and it is a directory, but it is not anchored:
+			// commonUserData.NewPath refuses to resolve one against the working
+			// directory, which the binaries set to the directory of their own
+			// executables, so the isolated user data has no folder here. The
+			// steps that need it fail on their own with the nil path (see
+			// userData.Metadata and userData.BackupProfiles); this says why.
+			commonLogger.Println(commonUi.Warn("The data path %s is not absolute: the isolated user data cannot be located under it", setupValues.DataPath))
+		}
 	}
 
 	var addLocalCertData []byte = nil

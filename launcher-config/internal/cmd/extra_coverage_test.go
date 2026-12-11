@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/luskaner/ageServer/launcher-common/journal"
 	commonUserData "github.com/luskaner/ageServer/launcher-common/userData"
 	"github.com/luskaner/ageServer/launcher-config/internal"
+	"github.com/luskaner/ageServer/launcher-config/internal/userData"
 )
 
 // The old per-helper tests of setUp.go's compensation helpers
@@ -42,7 +44,7 @@ func withOsArgs(t *testing.T, args ...string) {
 func TestRunSetUpDoesNotCompensateFailedSteps(t *testing.T) {
 	successfulSetupDeps(t)
 	forbidCompensation(t)
-	backupProfilesFn = func(*commonUserData.Path) bool { return false }
+	backupProfilesFn = func(*commonUserData.Path) userData.Result { return userData.ResultFailed }
 	_, exitCode := runSetUp([]string{"--game", "age2", "--metadata", "--profiles", "--dataPath", "data"})
 	if exitCode != internal.ErrProfilesBackup {
 		t.Fatalf("exitCode = %d, want ErrProfilesBackup %d", exitCode, internal.ErrProfilesBackup)
@@ -51,8 +53,22 @@ func TestRunSetUpDoesNotCompensateFailedSteps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("journal: %v", err)
 	}
-	if len(entries) != 1 || entries[0].Kind != journal.KindMetadata || entries[0].State != journal.StateApplied {
-		t.Fatalf("journal after the failed run = %v, want only the applied metadata entry", entries)
+	// The applied metadata entry is untouched and the failed profiles backup
+	// CONSERVES its pending entry: the backup is fail-fast, so the profiles it
+	// already moved stay moved and the record is what makes the revert ask for
+	// them (see setUp_journal_test.go). Nothing is compensated.
+	if len(entries) != 2 {
+		t.Fatalf("journal after the failed run = %v, want the applied metadata entry and the conserved pending profiles entry", entries)
+	}
+	if !slices.ContainsFunc(entries, func(entry journal.Entry) bool {
+		return entry.Kind == journal.KindMetadata && entry.State == journal.StateApplied
+	}) {
+		t.Fatalf("journal after the failed run = %v, want the applied metadata entry", entries)
+	}
+	if !slices.ContainsFunc(entries, func(entry journal.Entry) bool {
+		return entry.Kind == journal.KindProfiles && entry.State == journal.StatePending
+	}) {
+		t.Fatalf("journal after the failed run = %v, want the conserved pending profiles entry", entries)
 	}
 }
 
@@ -157,13 +173,13 @@ func TestInitLambdasCoverage(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(md.Path, "data.xml"), []byte("x"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if !metadataBackupFn(p) {
+	if !metadataBackupFn(p).Success() {
 		t.Fatal("metadataBackupFn should succeed on a fresh metadata directory")
 	}
 	if _, err := os.Stat(md.Path + ".bak"); err != nil {
 		t.Fatalf("expected the metadata backup at %s.bak: %v", md.Path, err)
 	}
-	if !metadataRestoreFn(p) {
+	if !metadataRestoreFn(p).Success() {
 		t.Fatal("metadataRestoreFn should succeed after a backup")
 	}
 	if _, err := os.Stat(filepath.Join(md.Path, "data.xml")); err != nil {
@@ -217,7 +233,7 @@ func TestDepsInitCoversMetadataBackupRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !backupProfilesFn(p) {
+	if !backupProfilesFn(p).Success() {
 		t.Fatal("backupProfilesFn should succeed with one profile")
 	}
 	if _, err := os.Stat(filepath.Join(usersDir, "player1.bak", "save.dat")); err != nil {
@@ -227,7 +243,7 @@ func TestDepsInitCoversMetadataBackupRestore(t *testing.T) {
 		t.Fatalf("expected the active profile empty after backupProfilesFn (entries=%d, err=%v)", len(entries), err)
 	}
 
-	if !restoreProfilesFn(p, true) {
+	if !restoreProfilesFn(p, true).Success() {
 		t.Fatal("restoreProfilesFn should succeed after a successful backup")
 	}
 	if _, err := os.Stat(filepath.Join(usersDir, "player1", "save.dat")); err != nil {
@@ -249,13 +265,13 @@ func TestRunRevertNoFlagsSucceeds(t *testing.T) {
 		t.Error("the user cert step must not run with no flags")
 		return nil, nil
 	}
-	metadataRestoreFn = func(*commonUserData.Path) bool {
+	metadataRestoreFn = func(*commonUserData.Path) userData.Result {
 		t.Error("the metadata step must not run with no flags")
-		return false
+		return userData.ResultFailed
 	}
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool {
+	restoreProfilesFn = func(*commonUserData.Path, bool) userData.Result {
 		t.Error("the profiles step must not run with no flags")
-		return false
+		return userData.ResultFailed
 	}
 	newCACertFn = func(string, string) caCertifier {
 		t.Error("the game CA cert step must not run with no flags")

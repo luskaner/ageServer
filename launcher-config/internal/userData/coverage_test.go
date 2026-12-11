@@ -46,7 +46,9 @@ func TestMetadataActiveFound(t *testing.T) {
 	p := commonUserData.NewPath(base, "age2")
 	data := Metadata(p)
 	expectedActive := filepath.Join(base, "Games", "Age of Empires 2 DE", "metadata")
-	// Metadatas() creates the directory, so Metadata should find active
+	// Metadata() creates the directory when it is missing, because the backup is
+	// the step that needs the original to move to .bak, and it then resolves the
+	// active path it just created.
 	if data.Path != expectedActive {
 		t.Fatalf("Metadata Path = %q, want %q", data.Path, expectedActive)
 	}
@@ -83,7 +85,7 @@ func TestBackupProfilesAge1Success(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(profile, "save.dat"), []byte("data"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if !BackupProfiles(p) {
+	if got := BackupProfiles(p); !got.Success() {
 		t.Fatal("BackupProfiles should succeed")
 	}
 	// After backup, active profile should be empty, backup should contain data
@@ -93,7 +95,7 @@ func TestBackupProfilesAge1Success(t *testing.T) {
 	if entries, _ := os.ReadDir(profile); len(entries) != 0 {
 		t.Fatalf("expected active dir empty after backup, got %d entries", len(entries))
 	}
-	if !RestoreProfiles(p, true) {
+	if got := RestoreProfiles(p, true); !got.Success() {
 		t.Fatal("RestoreProfiles should succeed")
 	}
 	if _, err := os.Stat(filepath.Join(profile, "save.dat")); err != nil {
@@ -120,7 +122,7 @@ func TestBackupProfilesAge2Numeric(t *testing.T) {
 	// Non-numeric should be ignored
 	_ = os.MkdirAll(filepath.Join(baseDir, "notNumeric"), 0755)
 
-	if !BackupProfiles(p) {
+	if !BackupProfiles(p).Success() {
 		t.Fatal("BackupProfiles for age2 should succeed")
 	}
 	// Check backups exist
@@ -130,7 +132,7 @@ func TestBackupProfilesAge2Numeric(t *testing.T) {
 		}
 	}
 	// Restore with reverseFailed=false (still should succeed because all succeeded)
-	if !RestoreProfiles(p, false) {
+	if got := RestoreProfiles(p, false); !got.Success() {
 		t.Fatal("RestoreProfiles false should succeed")
 	}
 }
@@ -144,13 +146,13 @@ func TestSetProfileDataFailure(t *testing.T) {
 	_ = os.MkdirAll(p.String(), 0755)
 	_ = os.WriteFile(usersFile, []byte("blocker"), 0644)
 	// Now Profiles will try to ReadDir on a file, should error
-	if setProfileData(p) {
-		t.Fatal("setProfileData should fail when Users is file")
+	if got := setProfileData(p); got != profilesUnreadable {
+		t.Fatalf("setProfileData = %v, want profilesUnreadable when Users is a file", got)
 	}
-	if BackupProfiles(p) {
+	if got := BackupProfiles(p); got.Success() {
 		t.Fatal("BackupProfiles should fail when setProfileData fails")
 	}
-	if RestoreProfiles(p, true) {
+	if got := RestoreProfiles(p, true); got.Success() {
 		t.Fatal("RestoreProfiles should fail when setProfileData fails")
 	}
 }
@@ -186,7 +188,7 @@ func TestBackupProfilesFailFastStopsAtFirstFailure(t *testing.T) {
 	if err := os.MkdirAll(bAlreadyBak, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if BackupProfiles(p) {
+	if got := BackupProfiles(p); got.Success() {
 		t.Fatal("BackupProfiles should fail when a profile's .bak already exists")
 	}
 	// Whatever the iteration order, no data may be lost or duplicated: every
@@ -236,7 +238,7 @@ func TestRunProfileMethodStopOnFailedFalseContinues(t *testing.T) {
 		_ = os.MkdirAll(filepath.Join(baseDir, name), 0755)
 	}
 	// First do Backup so that active -> .bak, leaving active empty
-	if !BackupProfiles(p) {
+	if !BackupProfiles(p).Success() {
 		t.Fatal("initial BackupProfiles failed")
 	}
 	// Now exercise runProfileMethod with custom methods to cover the continue

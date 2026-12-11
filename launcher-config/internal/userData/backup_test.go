@@ -88,14 +88,15 @@ const (
 type switchTableCase struct {
 	name    string
 	initial [3]dirExpect
-	wantOK  bool
-	final   [3]dirExpect
+	// want is the Result the contract fixes for the combination.
+	want  Result
+	final [3]dirExpect
 }
 
 // runSwitchTable drives the state table over (exists active, exists .bak,
 // exists .lan). It only uses the exported Backup/Restore API, so it stays
 // valid regardless of the internal switchPaths parameter order.
-func runSwitchTable(t *testing.T, cases []switchTableCase, op func(Data) bool, opName string) {
+func runSwitchTable(t *testing.T, cases []switchTableCase, op func(Data) Result, opName string) {
 	t.Helper()
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -111,8 +112,8 @@ func runSwitchTable(t *testing.T, cases []switchTableCase, op func(Data) bool, o
 					writeDataDir(t, paths[i], state.content)
 				}
 			}
-			if got := op(d); got != tc.wantOK {
-				t.Fatalf("%s returned %v, want %v", opName, got, tc.wantOK)
+			if got := op(d); got != tc.want {
+				t.Fatalf("%s returned %v, want %v", opName, got, tc.want)
 			}
 			for i, state := range tc.final {
 				assertDataDir(t, paths[i], paths[i], state)
@@ -123,46 +124,60 @@ func runSwitchTable(t *testing.T, cases []switchTableCase, op func(Data) bool, o
 
 // Backup = "the active path moves to .bak and .lan (or a freshly created empty
 // one) becomes the active path". Table over (exists active, exists .bak,
-// exists .lan).
+// exists .lan) — the eight combinations. Every state with a .bak refuses:
+// renaming the active path over an existing .bak would destroy the only copy
+// there is, whoever put it there.
 func TestBackupStateTable(t *testing.T) {
 	runSwitchTable(t, []switchTableCase{
 		{
 			name:    "existing .bak refuses: active, .bak and nothing else",
 			initial: switchState(dirWithData(activeDataMarker), dirWithData(backupDataMarker), dirNone),
-			wantOK:  false,
+			want:    ResultFailed,
 			final:   switchState(dirWithData(activeDataMarker), dirWithData(backupDataMarker), dirNone),
 		},
 		{
 			name:    "existing .bak refuses: no active, .bak only",
 			initial: switchState(dirNone, dirWithData(backupDataMarker), dirNone),
-			wantOK:  false,
+			want:    ResultFailed,
 			final:   switchState(dirNone, dirWithData(backupDataMarker), dirNone),
+		},
+		{
+			name:    "existing .bak refuses: active, .bak and .lan",
+			initial: switchState(dirWithData(activeDataMarker), dirWithData(backupDataMarker), dirWithData(isolatedDataMarker)),
+			want:    ResultFailed,
+			final:   switchState(dirWithData(activeDataMarker), dirWithData(backupDataMarker), dirWithData(isolatedDataMarker)),
+		},
+		{
+			name:    "existing .bak refuses: .bak and .lan, no active",
+			initial: switchState(dirNone, dirWithData(backupDataMarker), dirWithData(isolatedDataMarker)),
+			want:    ResultFailed,
+			final:   switchState(dirNone, dirWithData(backupDataMarker), dirWithData(isolatedDataMarker)),
 		},
 		{
 			name:    "plain backup: active to .bak, fresh empty active",
 			initial: switchState(dirWithData(activeDataMarker), dirNone, dirNone),
-			wantOK:  true,
+			want:    ResultDone,
 			final:   switchState(dirEmpty, dirWithData(activeDataMarker), dirNone),
 		},
 		{
 			name:    "existing .lan is promoted to active",
 			initial: switchState(dirWithData(activeDataMarker), dirNone, dirWithData(isolatedDataMarker)),
-			wantOK:  true,
+			want:    ResultDone,
 			final:   switchState(dirWithData(isolatedDataMarker), dirWithData(activeDataMarker), dirNone),
 		},
 		{
 			name:    "nothing anywhere creates the empty hierarchy",
 			initial: switchState(dirNone, dirNone, dirNone),
-			wantOK:  true,
+			want:    ResultDone,
 			final:   switchState(dirEmpty, dirEmpty, dirNone),
 		},
 		{
 			name:    "only .lan: hierarchy created, .lan promoted to active",
 			initial: switchState(dirNone, dirNone, dirWithData(isolatedDataMarker)),
-			wantOK:  true,
+			want:    ResultDone,
 			final:   switchState(dirWithData(isolatedDataMarker), dirEmpty, dirNone),
 		},
-	}, func(d Data) bool { return d.Backup() }, "Backup")
+	}, func(d Data) Result { return d.Backup() }, "Backup")
 }
 
 // Restore = "the active path moves to .lan and .bak becomes the active path".
@@ -172,31 +187,31 @@ func TestRestoreStateTable(t *testing.T) {
 		{
 			name:    "already restored with active and .lan is a no-op success",
 			initial: switchState(dirWithData(activeDataMarker), dirNone, dirWithData(isolatedDataMarker)),
-			wantOK:  true,
+			want:    ResultNothingToDo,
 			final:   switchState(dirWithData(activeDataMarker), dirNone, dirWithData(isolatedDataMarker)),
 		},
 		{
 			name:    "already restored with all three is a no-op success",
 			initial: switchState(dirWithData(activeDataMarker), dirWithData(backupDataMarker), dirWithData(isolatedDataMarker)),
-			wantOK:  true,
+			want:    ResultNothingToDo,
 			final:   switchState(dirWithData(activeDataMarker), dirWithData(backupDataMarker), dirWithData(isolatedDataMarker)),
 		},
 		{
 			name:    "completes an interrupted restore: .bak moves to active, .lan preserved",
 			initial: switchState(dirNone, dirWithData(backupDataMarker), dirWithData(isolatedDataMarker)),
-			wantOK:  true,
+			want:    ResultDone,
 			final:   switchState(dirWithData(backupDataMarker), dirNone, dirWithData(isolatedDataMarker)),
 		},
 		{
 			name:    ".lan only is a no-op success",
 			initial: switchState(dirNone, dirNone, dirWithData(isolatedDataMarker)),
-			wantOK:  true,
+			want:    ResultNothingToDo,
 			final:   switchState(dirNone, dirNone, dirWithData(isolatedDataMarker)),
 		},
 		{
 			name:    "no .lan and no .bak touches nothing (no apparent data loss)",
 			initial: switchState(dirWithData(activeDataMarker), dirNone, dirNone),
-			wantOK:  true,
+			want:    ResultNothingToDo,
 			// The real data must stay in the active path: no move to .lan, no
 			// empty active directory created out of thin air.
 			final: switchState(dirWithData(activeDataMarker), dirNone, dirNone),
@@ -204,22 +219,22 @@ func TestRestoreStateTable(t *testing.T) {
 		{
 			name:    "nothing anywhere is a no-op success",
 			initial: switchState(dirNone, dirNone, dirNone),
-			wantOK:  true,
+			want:    ResultNothingToDo,
 			final:   switchState(dirNone, dirNone, dirNone),
 		},
 		{
 			name:    "normal restore: active to .lan, .bak to active",
 			initial: switchState(dirWithData(activeDataMarker), dirWithData(backupDataMarker), dirNone),
-			wantOK:  true,
+			want:    ResultDone,
 			final:   switchState(dirWithData(backupDataMarker), dirNone, dirWithData(activeDataMarker)),
 		},
 		{
 			name:    "only .bak is restored directly (no .lan side effects)",
 			initial: switchState(dirNone, dirWithData(backupDataMarker), dirNone),
-			wantOK:  true,
+			want:    ResultDone,
 			final:   switchState(dirWithData(backupDataMarker), dirNone, dirNone),
 		},
-	}, func(d Data) bool { return d.Restore() }, "Restore")
+	}, func(d Data) Result { return d.Restore() }, "Restore")
 }
 
 // Backup with an existing .bak must return false AND log one reason line
@@ -238,10 +253,13 @@ func TestBackupOverExistingBakLogsReason(t *testing.T) {
 
 		var buf bytes.Buffer
 		commonLogger.Initialize(&buf)
-		ok := d.Backup()
+		got := d.Backup()
 		commonLogger.Initialize(os.Stdout)
-		if ok {
+		if got.Success() {
 			t.Fatal("Backup must fail when the .bak already exists")
+		}
+		if got != ResultFailed {
+			t.Fatalf("Backup over an existing .bak = %v, want ResultFailed", got)
 		}
 		out := buf.String()
 		if !strings.Contains(out, bakPath) || !strings.Contains(out, "exist") {
@@ -271,8 +289,8 @@ func TestBackupRestoreCycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !d.Backup() {
-		t.Fatal("Backup failed")
+	if got := d.Backup(); !got.Success() {
+		t.Fatalf("Backup failed: %v", got)
 	}
 	// Original data must live in the .bak directory...
 	bakData, err := os.ReadFile(filepath.Join(base, "profile.bak", "save.txt"))
@@ -285,8 +303,8 @@ func TestBackupRestoreCycle(t *testing.T) {
 		t.Fatalf("active dir after Backup = %v (%d entries), want empty", entries, len(entries))
 	}
 
-	if !d.Restore() {
-		t.Fatal("Restore failed")
+	if got := d.Restore(); !got.Success() {
+		t.Fatalf("Restore failed: %v", got)
 	}
 	restored, err := os.ReadFile(filepath.Join(active, "save.txt"))
 	if err != nil || string(restored) != "data" {
@@ -303,8 +321,8 @@ func TestBackupWhenOriginalMissingCreatesHierarchy(t *testing.T) {
 	active := filepath.Join(base, "Games", "My Games", "Age of Empires 2 DE")
 	d := Data{Path: active}
 
-	if !d.Backup() {
-		t.Fatal("Backup failed")
+	if got := d.Backup(); !got.Success() {
+		t.Fatalf("Backup failed: %v", got)
 	}
 	// The whole hierarchy must exist with a fresh active dir, and the
 	// original data preserved in the .bak sibling.
@@ -444,8 +462,8 @@ func TestRestoreProfilesContinuesPastFailedElement(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !BackupProfiles(p) {
-		t.Fatal("initial BackupProfiles failed")
+	if got := BackupProfiles(p); !got.Success() {
+		t.Fatalf("initial BackupProfiles failed: %v", got)
 	}
 	calls := 0
 	main := func(data Data) bool {
@@ -505,10 +523,10 @@ func TestRestoreProfilesIgnoresReverseFailed(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if !BackupProfiles(p) {
+		if !BackupProfiles(p).Success() {
 			t.Fatalf("reverseFailed=%v: initial BackupProfiles failed", reverseFailed)
 		}
-		if !RestoreProfiles(p, reverseFailed) {
+		if got := RestoreProfiles(p, reverseFailed); !got.Success() {
 			t.Fatalf("reverseFailed=%v: RestoreProfiles failed", reverseFailed)
 		}
 		for _, name := range []string{"1", "2", "3"} {

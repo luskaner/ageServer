@@ -42,10 +42,10 @@ var (
 	newCACertFn               func(gameId string, gamePath string) caCertifier
 	initializeFn              = internal.Initialize
 	metadataFn                func(path *commonUserData.Path) userData.Data
-	metadataBackupFn          func(path *commonUserData.Path) bool
-	metadataRestoreFn         func(path *commonUserData.Path) bool
-	backupProfilesFn          func(path *commonUserData.Path) bool
-	restoreProfilesFn         func(path *commonUserData.Path, reverseFailed bool) bool
+	metadataBackupFn          func(path *commonUserData.Path) userData.Result
+	metadataRestoreFn         func(path *commonUserData.Path) userData.Result
+	backupProfilesFn          func(path *commonUserData.Path) userData.Result
+	restoreProfilesFn         func(path *commonUserData.Path, reverseFailed bool) userData.Result
 	addHostsFn                func(ip net.IP, gameId string, hostFilePath string, lineEnding string, withMacOsExclusive bool, flushFn func() *exec.Result) (bool, error)
 	addApiHostsFn             func(ip net.IP, gameId string, hostFilePath string, lineEnding string, withMacOsExclusive bool, flushFn func() *exec.Result) (bool, error)
 	addRootHostsFn            func(ip net.IP, gameId string, hostFilePath string, lineEnding string, withMacOsExclusive bool, flushFn func() *exec.Result) (bool, error)
@@ -64,16 +64,18 @@ func init() {
 	metadataFn = func(path *commonUserData.Path) userData.Data {
 		return userData.Metadata(path)
 	}
-	metadataBackupFn = func(path *commonUserData.Path) bool {
+	metadataBackupFn = func(path *commonUserData.Path) userData.Result {
 		return userData.Metadata(path).Backup()
 	}
-	metadataRestoreFn = func(path *commonUserData.Path) bool {
-		return userData.Metadata(path).Restore()
+	metadataRestoreFn = func(path *commonUserData.Path) userData.Result {
+		// The restore resolves the folder without creating it: a revert must not
+		// leave an empty metadata folder behind in the user's data path.
+		return userData.MetadataForRestore(path).Restore()
 	}
-	backupProfilesFn = func(path *commonUserData.Path) bool {
+	backupProfilesFn = func(path *commonUserData.Path) userData.Result {
 		return userData.BackupProfiles(path)
 	}
-	restoreProfilesFn = func(path *commonUserData.Path, reverseFailed bool) bool {
+	restoreProfilesFn = func(path *commonUserData.Path, reverseFailed bool) userData.Result {
 		return userData.RestoreProfiles(path, reverseFailed)
 	}
 	addHostsFn = func(ip net.IP, gameId string, hostFilePath string, lineEnding string, withMacOsExclusive bool, flushFn func() *exec.Result) (bool, error) {

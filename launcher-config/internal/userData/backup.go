@@ -92,10 +92,14 @@ func (p concretePaths) state() (state pathSet, err error) {
 // switchRow is one row of a state table: the combinations of existing paths
 // the row answers and the renames it performs for them. Rows are evaluated in
 // order and the first match wins, so a row may cover more than one combination.
+//
+// apply answers the Result of the row: ResultDone when it renamed something,
+// ResultNothingToDo for the states that are already the state the operation
+// produces, and ResultFailed when a rename could not happen.
 type switchRow struct {
 	name    string
 	matches func(state pathSet) bool
-	apply   func(paths concretePaths, state pathSet) bool
+	apply   func(paths concretePaths, state pathSet) Result
 }
 
 // switchPlan is the state table of one operation together with the pair of
@@ -204,9 +208,15 @@ func makeEmptyDir(path string, modeSource string) bool {
 // refuseBackupOverExistingBackup keeps the original data safe: renaming the
 // active path over an existing .bak would destroy the only copy there is, so
 // the switch is refused and the reason is logged instead of failing silently.
-func refuseBackupOverExistingBackup(paths concretePaths, _ pathSet) bool {
+//
+// The refusal is also the only place that knows the .bak is not the one this
+// run would have created, so it names the path and how to get the data back: a
+// .bak nobody restores is a backup stranded outside the game's folder, and
+// "failed to back up" alone said nothing about what to do with it.
+func refuseBackupOverExistingBackup(paths concretePaths, _ pathSet) Result {
 	commonLogger.Println(commonUi.Fail("Failed to back up %s: %s already exists", paths.active, paths.backup))
-	return false
+	commonLogger.Println(commonUi.Detail("Run the revert to restore the data kept in %s, or delete it by hand once you have checked it, before backing the data up again.", paths.backup))
+	return ResultFailed
 }
 
 // backupWithNoBak performs the Backup cases without a .bak yet: the active path
@@ -214,12 +224,12 @@ func refuseBackupOverExistingBackup(paths concretePaths, _ pathSet) bool {
 // freshly created empty directory -- becomes the active path. A failure after
 // the first rename rolls it back, so the next run starts from the same state
 // instead of leaving the data in a path no case expects.
-func backupWithNoBak(paths concretePaths, state pathSet) bool {
+func backupWithNoBak(paths concretePaths, state pathSet) Result {
 	if !ensurePathExists(paths.active) {
-		return false
+		return ResultFailed
 	}
 	if !movePath(paths.active, paths.backup) {
-		return false
+		return ResultFailed
 	}
 
 	var revertMethods []func() bool
@@ -237,43 +247,44 @@ func backupWithNoBak(paths concretePaths, state pathSet) bool {
 
 	if state.isolated {
 		if !movePath(paths.isolated, paths.active) {
-			return false
+			return ResultFailed
 		}
 	} else if !makeEmptyDir(paths.active, paths.backup) {
-		return false
+		return ResultFailed
 	}
 
 	revertMethods = nil
-	return true
+	return ResultDone
 }
 
 // nothingToDo is the answer of every Restore case that has nothing to restore:
 // a success that touches nothing, so a --all revert is not derailed by a
-// profile that never got backed up.
-func nothingToDo(_ concretePaths, _ pathSet) bool {
-	return true
+// profile that never got backed up. It is NOT ResultDone: a restore that moved
+// nothing has not restored anything.
+func nothingToDo(_ concretePaths, _ pathSet) Result {
+	return ResultNothingToDo
 }
 
 // promoteBackupToActive finishes a restore whose first half already happened
 // (there is no active path, so the .bak is the only data there is).
-func promoteBackupToActive(paths concretePaths, _ pathSet) bool {
-	return movePath(paths.backup, paths.active)
+func promoteBackupToActive(paths concretePaths, _ pathSet) Result {
+	return doneOrFailed(movePath(paths.backup, paths.active))
 }
 
 // restoreWithNoIsolated performs the Restore case with a .bak and no .lan yet:
 // the active path moves to .lan (kept for the next Backup) and .bak becomes the
 // active path. The first rename is rolled back when the second one fails.
-func restoreWithNoIsolated(paths concretePaths, _ pathSet) bool {
+func restoreWithNoIsolated(paths concretePaths, _ pathSet) Result {
 	if !movePath(paths.active, paths.isolated) {
-		return false
+		return ResultFailed
 	}
 	if !movePath(paths.backup, paths.active) {
 		if !movePath(paths.isolated, paths.active) {
 			commonLogger.Println(commonUi.Detail("The active data is left in %s", paths.isolated))
 		}
-		return false
+		return ResultFailed
 	}
-	return true
+	return ResultDone
 }
 
 // backupStates is Backup's state table: "the active path moves to .bak and .lan
@@ -363,16 +374,16 @@ var restorePlan = switchPlan{
 // switchPaths applies the state table of one operation: it reads which of the
 // three paths exist, logs that state and dispatches to the single row that
 // answers it.
-func (d Data) switchPaths(plan switchPlan) bool {
+func (d Data) switchPaths(plan switchPlan) Result {
 	paths, ok := d.paths()
 	if !ok {
 		logSwitchFailure("switch the user data paths of", d.Path, fmt.Errorf("%q is not an active user data path", d.Path))
-		return false
+		return ResultFailed
 	}
 	state, err := paths.state()
 	if err != nil {
 		logSwitchFailure("stat", d.Path, err)
-		return false
+		return ResultFailed
 	}
 	from, to := plan.entry(paths)
 	commonLogger.Println(commonUi.Detail("Switching %s <-> %s", from, to))
@@ -391,13 +402,13 @@ func (d Data) switchPaths(plan switchPlan) bool {
 		state.backup,
 		state.isolated,
 	))
-	return false
+	return ResultFailed
 }
 
-func (d Data) Backup() bool {
+func (d Data) Backup() Result {
 	return d.switchPaths(backupPlan)
 }
 
-func (d Data) Restore() bool {
+func (d Data) Restore() Result {
 	return d.switchPaths(restorePlan)
 }

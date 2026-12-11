@@ -1,12 +1,14 @@
 package cmd
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/luskaner/ageServer/common"
 	"github.com/luskaner/ageServer/launcher-common/journal"
 	commonUserData "github.com/luskaner/ageServer/launcher-common/userData"
 	"github.com/luskaner/ageServer/launcher-config/internal"
+	"github.com/luskaner/ageServer/launcher-config/internal/userData"
 )
 
 // Regression: the package-level state was never reset between invocations, so a
@@ -36,12 +38,12 @@ func TestRunSetUpFailedRunDoesNotLeakIntoNextRun(t *testing.T) {
 	resetCmdState(t)
 	successfulSetupDeps(t)
 
-	metadataBackupFn = func(*commonUserData.Path) bool { return false }
+	metadataBackupFn = func(*commonUserData.Path) userData.Result { return userData.ResultFailed }
 	if _, exitCode := runSetUp([]string{"--game", "age2", "--metadata", "--dataPath", "data"}); exitCode != internal.ErrMetadataBackup {
 		t.Fatalf("first run exitCode = %d, want ErrMetadataBackup %d", exitCode, internal.ErrMetadataBackup)
 	}
 
-	metadataBackupFn = func(*commonUserData.Path) bool { return true }
+	metadataBackupFn = func(*commonUserData.Path) userData.Result { return userData.ResultDone }
 	if _, exitCode := runSetUp([]string{"--game", "age2", "--metadata", "--dataPath", "data"}); exitCode != common.ErrSuccess {
 		t.Fatalf("second run exitCode = %d, want 0", exitCode)
 	}
@@ -75,13 +77,18 @@ func TestRunRevertFailedRunDoesNotLeakIntoNextRun(t *testing.T) {
 	successfulRevertDeps(t)
 
 	seedJournal(t, "age2", journal.KindMetadata)
-	metadataRestoreFn = func(*commonUserData.Path) bool { return false }
-	if _, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--dataPath", "data"}); exitCode != internal.ErrMetadataRestore {
+	// The data path has to be anchored: an empty or relative one is the
+	// configuration error contentDataPath now reports (see
+	// revert_journal_test.go), so it would mask the step failure this test is
+	// about.
+	dataPath := filepath.Join(t.TempDir(), "data")
+	metadataRestoreFn = func(*commonUserData.Path) userData.Result { return userData.ResultFailed }
+	if _, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--dataPath", dataPath}); exitCode != internal.ErrMetadataRestore {
 		t.Fatalf("first run exitCode = %d, want ErrMetadataRestore %d", exitCode, internal.ErrMetadataRestore)
 	}
 
-	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
-	if _, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--dataPath", "data"}); exitCode != common.ErrSuccess {
+	metadataRestoreFn = func(*commonUserData.Path) userData.Result { return userData.ResultDone }
+	if _, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--dataPath", dataPath}); exitCode != common.ErrSuccess {
 		t.Fatalf("second run exitCode = %d, want 0", exitCode)
 	}
 

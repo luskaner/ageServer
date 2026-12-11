@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/luskaner/ageServer/launcher-common/journal"
 	commonUserData "github.com/luskaner/ageServer/launcher-common/userData"
 	"github.com/luskaner/ageServer/launcher-config/internal"
+	"github.com/luskaner/ageServer/launcher-config/internal/userData"
 )
 
 // tempJournalPaths remembers the journal path of the test that is running. It is
@@ -85,8 +87,8 @@ func successfulSetupDeps(t *testing.T) {
 	stopAgentIfNeededFn = func() bool { return true }
 	bytesToCertFn = func([]byte) *x509.Certificate { return dummyCert }
 	addUserCertsFn = func([]*x509.Certificate) error { return nil }
-	metadataBackupFn = func(*commonUserData.Path) bool { return true }
-	backupProfilesFn = func(*commonUserData.Path) bool { return true }
+	metadataBackupFn = func(*commonUserData.Path) userData.Result { return userData.ResultDone }
+	backupProfilesFn = func(*commonUserData.Path) userData.Result { return userData.ResultDone }
 	newCACertFn = func(string, string) caCertifier { return &mockCACert{} }
 	addHostsFn = func(net.IP, string, string, string, bool, func() *exec.Result) (bool, error) {
 		return true, nil
@@ -103,13 +105,13 @@ func forbidCompensation(t *testing.T) {
 		t.Error("runSetUp compensated: removeUserCertsFn was called")
 		return nil, nil
 	}
-	metadataRestoreFn = func(*commonUserData.Path) bool {
+	metadataRestoreFn = func(*commonUserData.Path) userData.Result {
 		t.Error("runSetUp compensated: metadataRestoreFn was called")
-		return true
+		return userData.ResultDone
 	}
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool {
+	restoreProfilesFn = func(*commonUserData.Path, bool) userData.Result {
 		t.Error("runSetUp compensated: restoreProfilesFn was called")
-		return true
+		return userData.ResultDone
 	}
 	// The certFile step may clean up its own half-written file through this
 	// seam, so tests that exercise it must replace this spy.
@@ -211,7 +213,7 @@ func TestRunSetUpStepFailureKeepsEarlierStepsApplied(t *testing.T) {
 		removedKinds = append(removedKinds, kinds...)
 		return j.Remove(gameId, kinds...)
 	}
-	backupProfilesFn = func(*commonUserData.Path) bool { return false }
+	backupProfilesFn = func(*commonUserData.Path) userData.Result { return userData.ResultFailed }
 	_, exitCode := runSetUp([]string{"--game", "age2", "--metadata", "--profiles", "--dataPath", "data"})
 	if exitCode != internal.ErrProfilesBackup {
 		t.Fatalf("exitCode = %d, want ErrProfilesBackup %d", exitCode, internal.ErrProfilesBackup)
@@ -220,8 +222,16 @@ func TestRunSetUpStepFailureKeepsEarlierStepsApplied(t *testing.T) {
 	if err != nil {
 		t.Fatalf("journal: %v", err)
 	}
-	if len(entries) != 1 || entries[0].Kind != journal.KindMetadata || entries[0].State != journal.StateApplied {
-		t.Fatalf("journal after the failed run = %v, want only the applied metadata entry", entries)
+	// The failed backup conserves its pending entry: a backup that failed half
+	// way may have already moved profiles, so the run must not look clean.
+	if len(entries) != 2 {
+		t.Fatalf("journal after the failed run = %v, want the conserved profiles entry and the applied metadata entry", entries)
+	}
+	if !slices.ContainsFunc(entries, func(e journal.Entry) bool { return e.Kind == journal.KindProfiles && e.State == journal.StatePending }) {
+		t.Errorf("the pending profiles entry must be conserved: %v", entries)
+	}
+	if !slices.ContainsFunc(entries, func(e journal.Entry) bool { return e.Kind == journal.KindMetadata && e.State == journal.StateApplied }) {
+		t.Errorf("the applied metadata entry must be untouched: %v", entries)
 	}
 	if slices.Contains(removedKinds, journal.KindMetadata) {
 		t.Error("the entry of a successful step must never be removed")
@@ -368,12 +378,12 @@ func TestRunSetUpAdminFailureRecordsConservativeEntries(t *testing.T) {
 func TestRunSetUpAppendFailureSkipsStep(t *testing.T) {
 	successfulSetupDeps(t)
 	forbidCompensation(t)
-	backupProfilesFn = func(*commonUserData.Path) bool {
+	backupProfilesFn = func(*commonUserData.Path) userData.Result {
 		t.Error("a step whose journal append failed must not run")
-		return true
+		return userData.ResultDone
 	}
 	metadataRan := false
-	metadataBackupFn = func(*commonUserData.Path) bool { metadataRan = true; return true }
+	metadataBackupFn = func(*commonUserData.Path) userData.Result { metadataRan = true; return userData.ResultDone }
 	journalAppendFn = func(j *journal.Journal, entry journal.Entry) error {
 		if entry.Kind == journal.KindProfiles {
 			return errors.New("disk full")
@@ -401,9 +411,9 @@ func TestRunSetUpAppendFailureSkipsStep(t *testing.T) {
 func TestRunSetUpAppendAlwaysFailingRunsNoStep(t *testing.T) {
 	successfulSetupDeps(t)
 	forbidCompensation(t)
-	metadataBackupFn = func(*commonUserData.Path) bool {
+	metadataBackupFn = func(*commonUserData.Path) userData.Result {
 		t.Error("a step whose journal append failed must not run")
-		return true
+		return userData.ResultDone
 	}
 	journalAppendFn = func(*journal.Journal, journal.Entry) error {
 		return errors.New("disk full")
@@ -422,13 +432,13 @@ func TestRunSetUpJournalOpenFailureRunsNoStep(t *testing.T) {
 	successfulSetupDeps(t)
 	forbidCompensation(t)
 	journalOpenFn = func() (*journal.Journal, error) { return nil, errors.New("cannot open") }
-	metadataBackupFn = func(*commonUserData.Path) bool {
+	metadataBackupFn = func(*commonUserData.Path) userData.Result {
 		t.Error("a step whose journal cannot be opened must not run")
-		return true
+		return userData.ResultDone
 	}
-	backupProfilesFn = func(*commonUserData.Path) bool {
+	backupProfilesFn = func(*commonUserData.Path) userData.Result {
 		t.Error("a step whose journal cannot be opened must not run")
-		return true
+		return userData.ResultDone
 	}
 	_, exitCode := runSetUp([]string{"--game", "age2", "--metadata", "--profiles", "--dataPath", "data"})
 	if exitCode != internal.ErrMetadataBackup {
@@ -451,7 +461,7 @@ func TestRunSetUpMarkAppliedFailureDoesNotAbort(t *testing.T) {
 		return j.MarkApplied(key)
 	}
 	profilesRan := false
-	backupProfilesFn = func(*commonUserData.Path) bool { profilesRan = true; return true }
+	backupProfilesFn = func(*commonUserData.Path) userData.Result { profilesRan = true; return userData.ResultDone }
 	_, exitCode := runSetUp([]string{"--game", "age2", "--metadata", "--profiles", "--dataPath", "data"})
 	if exitCode != common.ErrSuccess {
 		t.Fatalf("exitCode = %d, want 0: a failed mark must not abort the run", exitCode)
@@ -487,7 +497,7 @@ func TestRunSetUpSignalBeforeStepSkipsRemainingSteps(t *testing.T) {
 	ch <- os.Interrupt
 	newSignalChanFn = func() chan os.Signal { return ch }
 	metadataRan := false
-	metadataBackupFn = func(*commonUserData.Path) bool { metadataRan = true; return true }
+	metadataBackupFn = func(*commonUserData.Path) userData.Result { metadataRan = true; return userData.ResultDone }
 	_, exitCode := runSetUp([]string{"--game", "age2", "--metadata", "--dataPath", "data"})
 	if exitCode != common.ErrSignal {
 		t.Fatalf("exitCode = %d, want ErrSignal %d", exitCode, common.ErrSignal)
@@ -746,5 +756,226 @@ func TestAdminMirrorConstantsMatchAdminOrder(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("the adminErr* mirror block drifted from launcher-config-admin/internal/errors.go: %v", got)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// T3: a backup that stops half way conserves its journal entry
+// ---------------------------------------------------------------------------
+//
+// The profiles and metadata backups are NOT internally atomic (they are fail
+// fast: what they already moved stays moved), so a failing backup leaves the
+// machine half changed and its pending journal entry must be conserved for the
+// revert. Only ResultFailed conserves; ResultNothingToDo is not a failure: the
+// run goes on and its entry is marked applied, because undoing a no-op is safe
+// and there is nothing half changed to describe.
+
+// Criterion (T3.1): a profiles backup that reports ResultFailed conserves the
+// pending KindProfiles entry. The seam simulates the partial failure (a profile
+// already moved to <id>.bak before the failure), which from cmd's side is
+// indistinguishable from any other ResultFailed: cmd conserves the entry either
+// way, the conservative direction.
+func TestRunSetUpProfilesBackupFailureKeepsPendingEntry(t *testing.T) {
+	successfulSetupDeps(t)
+	forbidCompensation(t)
+	dataDir := t.TempDir()
+	dataPath := filepath.Join(dataDir, "data")
+	backupProfilesFn = func(*commonUserData.Path) userData.Result {
+		// Simulate the half moved profile a fail-fast backup leaves behind.
+		if writeErr := os.WriteFile(filepath.Join(dataDir, "player1.bak"), []byte("half moved"), 0o600); writeErr != nil {
+			t.Fatalf("seeding the half moved profile: %v", writeErr)
+		}
+		return userData.ResultFailed
+	}
+	_, exitCode := runSetUp([]string{"--game", "age2", "--profiles", "--dataPath", dataPath})
+	if exitCode != internal.ErrProfilesBackup {
+		t.Fatalf("exitCode = %d, want ErrProfilesBackup %d", exitCode, internal.ErrProfilesBackup)
+	}
+	entries, err := openTempJournal(t).Undoable("age2")
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	// TODAY: the entry is dropped (setUp.go:146-167), so the half moved profile
+	// is stranded with no record and the revert never asks for it again.
+	if len(entries) != 1 || entries[0].Kind != journal.KindProfiles || entries[0].State != journal.StatePending {
+		t.Fatalf("journal after the failed backup = %v, want the pending profiles entry CONSERVED", entries)
+	}
+}
+
+// Criterion (T3.1, contrary case): ResultNothingToDo is not a failure. The run
+// succeeds (a backup with nothing to do is the steady state of a repeated
+// setup, not a half changed machine) and its entry is marked applied: undoing
+// that no-op through the revert is safe, so there is no reason to keep it
+// pending.
+func TestRunSetUpProfilesBackupNothingToDoIsNotAFailure(t *testing.T) {
+	successfulSetupDeps(t)
+	forbidCompensation(t)
+	dataPath := filepath.Join(t.TempDir(), "data")
+	backupProfilesFn = func(*commonUserData.Path) userData.Result { return userData.ResultNothingToDo }
+	_, exitCode := runSetUp([]string{"--game", "age2", "--profiles", "--dataPath", dataPath})
+	if exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want 0: NothingToDo is not a failure", exitCode)
+	}
+	entries, err := openTempJournal(t).Undoable("age2")
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Kind != journal.KindProfiles || entries[0].State != journal.StateApplied {
+		t.Fatalf("journal = %v, want the profiles entry marked applied", entries)
+	}
+}
+
+// Criterion (T3.2): the same conservation for the metadata backup: a
+// ResultFailed backup keeps its pending KindMetadata entry.
+func TestRunSetUpMetadataBackupFailureKeepsPendingEntry(t *testing.T) {
+	successfulSetupDeps(t)
+	forbidCompensation(t)
+	dataPath := filepath.Join(t.TempDir(), "data")
+	metadataBackupFn = func(*commonUserData.Path) userData.Result { return userData.ResultFailed }
+	_, exitCode := runSetUp([]string{"--game", "age2", "--metadata", "--dataPath", dataPath})
+	if exitCode != internal.ErrMetadataBackup {
+		t.Fatalf("exitCode = %d, want ErrMetadataBackup %d", exitCode, internal.ErrMetadataBackup)
+	}
+	entries, err := openTempJournal(t).Undoable("age2")
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Kind != journal.KindMetadata || entries[0].State != journal.StatePending {
+		t.Fatalf("journal after the failed backup = %v, want the pending metadata entry CONSERVED", entries)
+	}
+}
+
+// Criterion (T3.2, contrary case): a metadata backup reporting
+// ResultNothingToDo is not a failure either: the run succeeds and the entry is
+// marked applied, like the profiles one.
+func TestRunSetUpMetadataBackupNothingToDoIsNotAFailure(t *testing.T) {
+	successfulSetupDeps(t)
+	forbidCompensation(t)
+	dataPath := filepath.Join(t.TempDir(), "data")
+	metadataBackupFn = func(*commonUserData.Path) userData.Result { return userData.ResultNothingToDo }
+	_, exitCode := runSetUp([]string{"--game", "age2", "--metadata", "--dataPath", dataPath})
+	if exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want 0: NothingToDo is not a failure", exitCode)
+	}
+	entries, err := openTempJournal(t).Undoable("age2")
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Kind != journal.KindMetadata || entries[0].State != journal.StateApplied {
+		t.Fatalf("journal = %v, want the metadata entry marked applied", entries)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// T3 (setup side): the setup must reject its own working directory as data path
+// ---------------------------------------------------------------------------
+//
+// The real binaries chdir to the directory of their own executables
+// (common.ChdirToExe), so a data path equal to the working directory is the
+// directory the executables run from: the isolated user data would be created
+// next to the binaries ("bin\Games\..."). The revert already rejects it with
+// internal.ErrInvalidDataPath; the setup must reject it the same way, BEFORE
+// any step runs and without touching the journal.
+
+// dirTreeSnapshot lists every path under root, relative to root and sorted, so
+// a test can compare the tree of the data path before and after a run.
+func dirTreeSnapshot(t *testing.T, root string) []string {
+	t.Helper()
+	var paths []string
+	walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return relErr
+		}
+		paths = append(paths, rel)
+		return nil
+	})
+	if walkErr != nil {
+		t.Fatalf("walking %s: %v", root, walkErr)
+	}
+	slices.Sort(paths)
+	return paths
+}
+
+// Criterion (setup guard): `--dataPath` equal to the directory the process runs
+// from (the equivalent of the executables' own directory, because the binaries
+// chdir to it) is rejected with internal.ErrInvalidDataPath BEFORE any step
+// runs: no backup step is called, the journal is left without entries and the
+// data path tree is untouched (no "Games" directory, no .bak files).
+func TestRunSetUpDataPathAtWorkingDirectoryRejected(t *testing.T) {
+	successfulSetupDeps(t)
+	forbidCompensation(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	statFn = os.Stat
+	before := dirTreeSnapshot(t, dir)
+	metadataCalled := false
+	metadataBackupFn = func(*commonUserData.Path) userData.Result {
+		metadataCalled = true
+		t.Error("the setup must reject its own working directory as data path before any step runs")
+		return userData.ResultFailed
+	}
+	backupProfilesFn = func(*commonUserData.Path) userData.Result {
+		t.Error("the setup must reject its own working directory as data path before any step runs")
+		return userData.ResultFailed
+	}
+	_, exitCode := runSetUp([]string{"--game", "age2", "--metadata", "--dataPath", dir})
+	if exitCode != internal.ErrInvalidDataPath {
+		t.Fatalf("exitCode = %d, want ErrInvalidDataPath %d", exitCode, internal.ErrInvalidDataPath)
+	}
+	if metadataCalled {
+		t.Error("no step may run with an invalid data path")
+	}
+	assertNoJournalEntries(t)
+	after := dirTreeSnapshot(t, dir)
+	if !slices.Equal(before, after) {
+		t.Fatalf("the rejected run must not touch the data path: before=%v after=%v", before, after)
+	}
+}
+
+// Regression: an empty --dataPath is already rejected by the setup with
+// internal.ErrInvalidDataPath before any step runs (the stat of the empty path
+// fails), and nothing is recorded in the journal.
+func TestRunSetUpEmptyDataPathRejected(t *testing.T) {
+	successfulSetupDeps(t)
+	statFn = os.Stat
+	metadataBackupFn = func(*commonUserData.Path) userData.Result {
+		t.Error("no step may run with an empty data path")
+		return userData.ResultFailed
+	}
+	_, exitCode := runSetUp([]string{"--game", "age2", "--metadata", "--dataPath", ""})
+	if exitCode != internal.ErrInvalidDataPath {
+		t.Fatalf("exitCode = %d, want ErrInvalidDataPath %d", exitCode, internal.ErrInvalidDataPath)
+	}
+	assertNoJournalEntries(t)
+}
+
+// Control case: an absolute data path that is NOT the working directory passes
+// the validation, the metadata step runs and its entry is recorded as applied.
+func TestRunSetUpValidDataPathRunsStep(t *testing.T) {
+	successfulSetupDeps(t)
+	statFn = os.Stat
+	dir := t.TempDir()
+	metadataCalled := false
+	metadataBackupFn = func(*commonUserData.Path) userData.Result {
+		metadataCalled = true
+		return userData.ResultDone
+	}
+	_, exitCode := runSetUp([]string{"--game", "age2", "--metadata", "--dataPath", dir})
+	if exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want 0: a valid absolute data path must not fail the validation", exitCode)
+	}
+	if !metadataCalled {
+		t.Error("the metadata step must run with a valid data path")
+	}
+	entries, err := openTempJournal(t).Undoable("age2")
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Kind != journal.KindMetadata || entries[0].State != journal.StateApplied {
+		t.Fatalf("journal = %v, want the metadata entry applied", entries)
 	}
 }

@@ -1,19 +1,23 @@
 package cmd
 
 import (
+	"bytes"
 	"crypto/x509"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/luskaner/ageServer/common"
+	commonLogger "github.com/luskaner/ageServer/common/logger"
 	launcherCommonCmd "github.com/luskaner/ageServer/launcher-common/cmd/config"
 	"github.com/luskaner/ageServer/launcher-common/journal"
 	commonUserData "github.com/luskaner/ageServer/launcher-common/userData"
 	"github.com/luskaner/ageServer/launcher-config/internal"
+	"github.com/luskaner/ageServer/launcher-config/internal/userData"
 )
 
 // This file mirrors setUp_journal_test.go for the revert: runRevert executes
@@ -40,8 +44,8 @@ func successfulRevertDeps(t *testing.T) {
 	runRevertAdminFn = func(string, bool, bool, bool) (error, int) { return nil, common.ErrSuccess }
 	stopAgentIfNeededFn = func() bool { return true }
 	removeUserCertsFn = func() ([]*x509.Certificate, error) { return []*x509.Certificate{dummyCert}, nil }
-	metadataRestoreFn = func(*commonUserData.Path) bool { return true }
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return true }
+	metadataRestoreFn = func(*commonUserData.Path) userData.Result { return userData.ResultDone }
+	restoreProfilesFn = func(*commonUserData.Path, bool) userData.Result { return userData.ResultDone }
 	newCACertFn = func(string, string) caCertifier { return &mockCACert{} }
 	useTempJournal(t)
 }
@@ -55,13 +59,13 @@ func forbidRevertCompensation(t *testing.T) {
 		t.Error("runRevert compensated: addUserCertsFn was called")
 		return nil
 	}
-	metadataBackupFn = func(*commonUserData.Path) bool {
+	metadataBackupFn = func(*commonUserData.Path) userData.Result {
 		t.Error("runRevert compensated: metadataBackupFn was called")
-		return true
+		return userData.ResultDone
 	}
-	backupProfilesFn = func(*commonUserData.Path) bool {
+	backupProfilesFn = func(*commonUserData.Path) userData.Result {
 		t.Error("runRevert compensated: backupProfilesFn was called")
-		return true
+		return userData.ResultDone
 	}
 	// The gameCACert step legitimately calls Restore on the caCertifier; only
 	// Append (re-adding what the revert just removed) is compensation.
@@ -136,7 +140,7 @@ func TestRunRevertContinuesAfterStepFailure(t *testing.T) {
 	certPath := filepath.Join(dir, "cert.pem")
 	seedJournal(t, "age2",
 		journal.KindMetadata, journal.KindProfiles, journal.KindGameCACert, journal.KindCertFile)
-	restoreProfilesFn = func(*commonUserData.Path, bool) bool { return false }
+	restoreProfilesFn = func(*commonUserData.Path, bool) userData.Result { return userData.ResultFailed }
 	newCACertFn = func(string, string) caCertifier { return &mockCACert{restoreErr: errors.New("restore fail")} }
 	var removed []journal.Kind
 	journalRemoveFn = func(j *journal.Journal, gameId string, kinds ...journal.Kind) error {
@@ -250,7 +254,10 @@ func TestRunRevertJournalRemoveFailureKeepsStepSuccessful(t *testing.T) {
 	journalRemoveFn = func(*journal.Journal, string, ...journal.Kind) error {
 		return errors.New("disk full")
 	}
-	_, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--dataPath", "data"})
+	// The data path is anchored: an empty or relative one is the configuration
+	// error contentDataPath reports, which would mask the journal.Remove
+	// failure this test is about.
+	_, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--dataPath", filepath.Join(t.TempDir(), "data")})
 	if exitCode != common.ErrSuccess {
 		t.Fatalf("exitCode = %d, want 0: a failed journal.Remove must not fail the step", exitCode)
 	}
@@ -413,7 +420,7 @@ func TestRunRevertSignalStopsAtStepBoundary(t *testing.T) {
 	ch <- os.Interrupt
 	newSignalChanFn = func() chan os.Signal { return ch }
 	metadataRan := false
-	metadataRestoreFn = func(*commonUserData.Path) bool { metadataRan = true; return true }
+	metadataRestoreFn = func(*commonUserData.Path) userData.Result { metadataRan = true; return userData.ResultDone }
 	seedJournal(t, "age2", journal.KindMetadata, journal.KindProfiles)
 	_, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--profiles", "--dataPath", "data"})
 	if exitCode != common.ErrSignal {
@@ -494,4 +501,127 @@ func TestRevertFlagsToKindsTable(t *testing.T) {
 			}
 		})
 	}
+}
+
+// ---------------------------------------------------------------------------
+// T3: an unusable data path conserves the entries; a restore that did nothing
+// does not claim it restored
+// ---------------------------------------------------------------------------
+
+// captureRevertLog points the common logger at a buffer the test can inspect.
+// The real user output is never touched.
+func captureRevertLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	commonLogger.Initialize(&buf)
+	t.Cleanup(func() { commonLogger.Initialize(nil) })
+	return &buf
+}
+
+// Criterion (T3.3, empty path): `--dataPath ""` is a configuration error, NOT
+// an already reverted state: the run reports internal.ErrInvalidDataPath and
+// the metadata and profiles entries stay in the journal. TODAY the empty path
+// is treated as a missing one (stat fails with ErrNotExist), so the steps are
+// successful no-ops, the entries are removed and the revert reports success.
+func TestRunRevertEmptyDataPathFailsAndKeepsEntries(t *testing.T) {
+	successfulRevertDeps(t)
+	forbidRevertCompensation(t)
+	seedJournal(t, "age2", journal.KindMetadata, journal.KindProfiles)
+	statFn = func(string) (os.FileInfo, error) { return nil, os.ErrNotExist }
+	_, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--profiles", "--dataPath", ""})
+	if exitCode != internal.ErrInvalidDataPath {
+		t.Fatalf("exitCode = %d, want ErrInvalidDataPath %d", exitCode, internal.ErrInvalidDataPath)
+	}
+	assertJournalKinds(t, "age2", journal.KindMetadata, journal.KindProfiles)
+}
+
+// Criterion (T3.3, relative path): a relative data path names no folder (the
+// binaries resolve user data against the directory of their own executables),
+// so it is the same configuration error: internal.ErrInvalidDataPath and the
+// entries conserved. TODAY the steps run with a nil path, the seams report
+// success and the entries are removed.
+func TestRunRevertRelativeDataPathFailsAndKeepsEntries(t *testing.T) {
+	successfulRevertDeps(t)
+	forbidRevertCompensation(t)
+	seedJournal(t, "age2", journal.KindMetadata, journal.KindProfiles)
+	_, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--profiles", "--dataPath", "relative-data"})
+	if exitCode != internal.ErrInvalidDataPath {
+		t.Fatalf("exitCode = %d, want ErrInvalidDataPath %d", exitCode, internal.ErrInvalidDataPath)
+	}
+	assertJournalKinds(t, "age2", journal.KindMetadata, journal.KindProfiles)
+}
+
+// Regression (T3.4): an ABSOLUTE data path that does not exist is a successful
+// no-op (nothing is isolated under it) and its entries are removed. This
+// already works: pinned so the empty/relative fix above does not turn a
+// provably empty path into an error.
+func TestRunRevertMissingAbsoluteDataPathIsNoOpAndClearsEntries(t *testing.T) {
+	successfulRevertDeps(t)
+	forbidRevertCompensation(t)
+	seedJournal(t, "age2", journal.KindMetadata, journal.KindProfiles)
+	statFn = os.Stat
+	dir := t.TempDir()
+	_, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--profiles", "--dataPath", filepath.Join(dir, "missing")})
+	if exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want 0: a missing absolute data path is a no-op", exitCode)
+	}
+	assertJournalKinds(t, "age2")
+}
+
+// Criterion (T3.5): a data path equal to the directory the process runs from
+// (for the real binaries, the directory of their own executables after
+// common.ChdirToExe) is a configuration error: the isolated user data would be
+// created next to the binaries. The run reports
+// internal.ErrInvalidDataPath and the entries are conserved. TODAY the path is
+// accepted, the restore succeeds and the entries are removed.
+func TestRunRevertDataPathAtExecutableDirectoryFailsAndKeepsEntries(t *testing.T) {
+	successfulRevertDeps(t)
+	forbidRevertCompensation(t)
+	seedJournal(t, "age2", journal.KindMetadata, journal.KindProfiles)
+	exePath, exeErr := os.Executable()
+	if exeErr != nil {
+		t.Fatalf("os.Executable: %v", exeErr)
+	}
+	exeDir := filepath.Dir(exePath)
+	t.Chdir(exeDir)
+	_, exitCode := runRevert([]string{"--game", "age2", "--metadata", "--profiles", "--dataPath", exeDir})
+	if exitCode != internal.ErrInvalidDataPath {
+		t.Fatalf("exitCode = %d, want ErrInvalidDataPath %d", exitCode, internal.ErrInvalidDataPath)
+	}
+	assertJournalKinds(t, "age2", journal.KindMetadata, journal.KindProfiles)
+}
+
+// Criterion (T3.6): a profiles restore reporting ResultNothingToDo under an
+// existing data path is not a failure, but it is NOT a completed restore
+// either. The decided contract:
+//   - the run succeeds (nothing went wrong, so no error is reported);
+//   - it does NOT print "Successfully restored profiles" (nothing was
+//     restored);
+//   - the KindProfiles entry is CONSERVED: NothingToDo is what the stranded
+//     .bak saves look like today (the active directory is gone and the restore
+//     sees zero profiles), so removing the record would strand them forever;
+//     the deletion of the entry only happens when the run itself proved there
+//     was nothing under the data path (the no-op of a missing data path).
+func TestRunRevertProfilesNothingToDoKeepsEntryAndDoesNotClaimRestored(t *testing.T) {
+	successfulRevertDeps(t)
+	forbidRevertCompensation(t)
+	seedJournal(t, "age2", journal.KindProfiles)
+	logBuffer := captureRevertLog(t)
+	var gotReverseFailed bool
+	restoreProfilesFn = func(_ *commonUserData.Path, reverseFailed bool) userData.Result {
+		gotReverseFailed = reverseFailed
+		return userData.ResultNothingToDo
+	}
+	dataPath := filepath.Join(t.TempDir(), "data")
+	_, exitCode := runRevert([]string{"--game", "age2", "--profiles", "--dataPath", dataPath})
+	if exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want 0: NothingToDo is not a failure", exitCode)
+	}
+	if !gotReverseFailed {
+		t.Fatal("the restore seam must receive the reverseFailed hint (true without --all)")
+	}
+	if strings.Contains(logBuffer.String(), "Successfully restored profiles") {
+		t.Error("a restore that restored nothing must not report \"Successfully restored profiles\"")
+	}
+	assertJournalKinds(t, "age2", journal.KindProfiles)
 }
