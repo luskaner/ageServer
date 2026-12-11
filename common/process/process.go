@@ -57,12 +57,30 @@ func getPidPaths(exePath string) (paths []string) {
 	return
 }
 
+// ErrStartTimeMismatch means the pid written in a pid file is alive but was not
+// started at the time recorded next to it, so the process the file describes is
+// provably gone and the file is an orphan.
+//
+// It is a sentinel because it is the one lookup failure that IS evidence of
+// absence: every other error (a denied OpenProcess, an unreadable stat, a
+// platform call that failed) says nothing about the process, so a caller such as
+// Process must not treat it as one.
+var ErrStartTimeMismatch = errors.New("process start time mismatch")
+
 func Process(exe string) (pidPath string, proc *os.Process, err error) {
 	pidPaths := getPidPaths(exe)
-	for _, pidPath = range pidPaths {
+	// inconclusive is the first candidate whose payload could not be turned into
+	// a verdict: its start time could not be obtained, so neither "the process is
+	// gone" nor "it is running" can be concluded from it. The other candidates
+	// are still looked at (one of them may prove the process alive), and if none
+	// does the file is left where it is and the error is reported as what it is:
+	// "unknown", never "dead".
+	var inconclusiveErr error
+	var inconclusivePath string
+	for _, candidate := range pidPaths {
 		var data []byte
 		var localErr error
-		data, localErr = osReadFileFn(pidPath)
+		data, localErr = osReadFileFn(candidate)
 		if localErr != nil {
 			continue
 		}
@@ -84,20 +102,38 @@ func Process(exe string) (pidPath string, proc *os.Process, err error) {
 			// Leaving the file is safe. A payload nobody can parse cannot make a
 			// live process look like it is running, and the next PidLock
 			// rewrites it in place.
-			err = nil
 			continue
 		}
 		pid := int(binary.LittleEndian.Uint64(data[0:8]))
 		startTime := int64(binary.LittleEndian.Uint64(data[8:16]))
-		proc, err = findProcessWithStartTimeFn(pid, startTime)
-		if proc == nil {
-			err = nil
-			// Process doesn't exist or startTime doesn't match, remove orphan file
-			// Error ignored: file may have been removed by concurrent process (race condition)
-			_ = osRemoveFn(pidPath)
+		var found *os.Process
+		var findErr error
+		found, findErr = findProcessWithStartTimeFn(pid, startTime)
+		if found != nil {
+			return candidate, found, nil
+		}
+		if findErr != nil && !errors.Is(findErr, ErrStartTimeMismatch) {
+			// A transient failure (the start time could not be read: no access to
+			// the process, an I/O error) proves nothing about the process, so it
+			// is neither an orphan nor a live one. Deleting the file here made a
+			// live agent look dead and unlinked the file the owner was about to
+			// lock; keeping it costs nothing, because the next PidLock rewrites
+			// it in place.
+			if inconclusiveErr == nil {
+				inconclusiveErr = findErr
+				inconclusivePath = candidate
+			}
 			continue
 		}
-		return
+		// Proven absence: the process does not exist (no entry at all, and no
+		// error) or it exists with another start time (ErrStartTimeMismatch).
+		// Only then is the file an orphan, and only then is deleting it safe.
+		// Error ignored: file may have been removed by a concurrent process
+		// (race condition).
+		_ = osRemoveFn(candidate)
+	}
+	if inconclusiveErr != nil {
+		return inconclusivePath, nil, inconclusiveErr
 	}
 	pidPath = pidPaths[0]
 	return

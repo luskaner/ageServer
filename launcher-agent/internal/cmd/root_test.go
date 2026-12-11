@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"context"
+	"io"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -148,5 +150,119 @@ func TestRunRootReportsATrayExitAsStopped(t *testing.T) {
 	}
 	if starts != 1 {
 		t.Errorf("the tray was started %d times, want exactly 1", starts)
+	}
+}
+
+// captureOsOutput swaps a destination standard stream for a pipe and returns
+// the function that stops capturing and hands back what was written. It is
+// how a test reads what a run said without pointing it at a file on the
+// machine, and both streams are swapped because a stack trace goes to stderr
+// while everything the run narrates goes to stdout.
+func captureOsOutput(t *testing.T, target **os.File) (collect func() string) {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := *target
+	*target = writer
+	done := make(chan string, 1)
+	go func() {
+		b, _ := io.ReadAll(reader)
+		done <- string(b)
+	}()
+	t.Cleanup(func() {
+		*target = original
+	})
+	return func() string {
+		_ = writer.Close()
+		return <-done
+	}
+}
+
+// The agent used to initialize its file log only when BOTH a log root and a
+// base data path arrived, and the executor annulled the log root whenever the
+// base data path was missing, so a default run (no isolation) initialized
+// nothing at all: the 60 s death left not one line behind. A log root on its
+// own has to be enough.
+func TestRunRootInitializesTheLogWithOnlyALogRoot(t *testing.T) {
+	_ = overrides(t, "age2", common.ErrSuccess)
+	var gotRoot string
+	var initialized bool
+	initializeFn = func(logRoot string) {
+		initialized = true
+		gotRoot = logRoot
+	}
+	values.LogRoot = "log-folder"
+	values.BaseDataPath = ""
+
+	_, _ = runRoot(nil)
+
+	if !initialized {
+		t.Fatal("the log was not initialized although a log root was given")
+	}
+	if gotRoot != "log-folder" {
+		t.Errorf("the log was initialized with %q, want %q", gotRoot, "log-folder")
+	}
+}
+
+// With neither a log root nor a base data path there is no file to log to and
+// the logger stays uninitialized (watch.loggerBufferFn handles that state);
+// initializing it with an empty path would invent one.
+func TestRunRootDoesNotInitializeTheLogWithoutAnyPath(t *testing.T) {
+	_ = overrides(t, "age2", common.ErrSuccess)
+	initialized := false
+	initializeFn = func(string) { initialized = true }
+
+	_, _ = runRoot(nil)
+
+	if initialized {
+		t.Error("the log was initialized although neither a log root nor a base data path was given")
+	}
+}
+
+// Both paths is the case that already worked and must keep working.
+func TestRunRootInitializesTheLogWithBothPaths(t *testing.T) {
+	_ = overrides(t, "age2", common.ErrSuccess)
+	var gotRoot string
+	initializeFn = func(logRoot string) { gotRoot = logRoot }
+	values.LogRoot = "log-folder"
+	values.BaseDataPath = "data-folder"
+
+	_, _ = runRoot(nil)
+
+	if gotRoot != "log-folder" {
+		t.Errorf("the log was initialized with %q, want %q", gotRoot, "log-folder")
+	}
+}
+
+// A panic in one of the run's injected functions used to kill the agent with
+// no recover anywhere in root.go: no exit code, no stack, nothing in the log.
+// The run has to catch it, leave the stack (which starts with "goroutine")
+// in its output and end with a code that is not success.
+func TestRunRootRecoversAPanicInTheWatch(t *testing.T) {
+	_ = overrides(t, "age2", common.ErrSuccess)
+	watchFn = func(context.Context, *agent.Values, *watch.ExitCode, *sync.Once) {
+		panic("watch exploded")
+	}
+	collectOut := captureOsOutput(t, &os.Stdout)
+	collectErr := captureOsOutput(t, &os.Stderr)
+
+	// The recover belongs to the run itself, so the panic has to unwind out of
+	// this call and be caught there: if it reaches the test, there is nothing
+	// catching it in production either.
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("runRoot let the panic escape: %v", r)
+		}
+	}()
+	_, exitCode := runRoot(nil)
+
+	out, errOut := collectOut(), collectErr()
+	if exitCode == common.ErrSuccess {
+		t.Errorf("a recovered panic ended the run with exit code %d, want a non-success code", exitCode)
+	}
+	if !strings.Contains(out+errOut, "goroutine") {
+		t.Errorf("the recovered panic left no stack trace in the output (stdout: %q, stderr: %q)", out, errOut)
 	}
 }

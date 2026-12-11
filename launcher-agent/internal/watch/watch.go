@@ -13,6 +13,7 @@ import (
 
 	"github.com/luskaner/ageServer/common"
 	"github.com/luskaner/ageServer/common/battleServer"
+	"github.com/luskaner/ageServer/common/executables"
 	"github.com/luskaner/ageServer/common/executor/exec"
 	commonProcess "github.com/luskaner/ageServer/common/process"
 	"github.com/luskaner/ageServer/launcher-agent/internal"
@@ -75,7 +76,8 @@ var (
 // does not exist: the second writer is only reachable on the platforms where
 // the signal actually fires.
 type ExitCode struct {
-	code atomic.Int32
+	code     atomic.Int32
+	teardown atomic.Bool
 }
 
 func NewExitCode() *ExitCode {
@@ -86,6 +88,27 @@ func NewExitCode() *ExitCode {
 
 func (e *ExitCode) Get() int {
 	return int(e.code.Load())
+}
+
+// SetTeardownRan records that the session's teardown started running.
+//
+// The exit code says how a run ended, not what it managed to do, and the one fact
+// a run cannot reconstruct from its exit code alone is whether the machine was
+// put back. That is the question left after a session that went wrong — whether
+// there is still a hosts file to fix by hand — and it is recorded here, next to
+// the code, because it is part of the same answer: this is what the run's last
+// line reports.
+func (e *ExitCode) SetTeardownRan() {
+	e.teardown.Store(true)
+}
+
+// TeardownRan reports whether Cleanup ran for this session.
+//
+// It is set when the teardown starts, not when it finishes: a teardown that
+// failed halfway still ran, and reporting otherwise would send somebody looking
+// for a run that never got that far.
+func (e *ExitCode) TeardownRan() bool {
+	return e.teardown.Load()
 }
 
 // Set records code unconditionally. Reserved for the signal handler: an
@@ -152,6 +175,7 @@ func session(gameID string, names []string, pids []int) string {
 // signal handler), so which one ran depended on how the agent was asked to stop.
 // Both ways in now cancel the run instead, and the teardown runs here, once.
 func Cleanup(values *agent.Values, exitCode *ExitCode) {
+	exitCode.SetTeardownRan()
 	if values.ServerExecutable != "" {
 		internal.SetActivity(activityStoppingServer, "")
 		cmdlog.Step("Killing server...")
@@ -225,7 +249,31 @@ func Cleanup(values *agent.Values, exitCode *ExitCode) {
 // through the same deferred cleanup, so a stop and a game that closes at the same
 // moment produce one teardown rather than two racing ones.
 func Watch(ctx context.Context, values *agent.Values, exitCode *ExitCode, cleanupOnce *sync.Once) {
+	// Every way out of this function unwinds through the teardown, which is the
+	// point of it being deferred, except the one where there is nothing to tear
+	// down: a wait that ran out of time without ever seeing the game.
+	//
+	// That is not the same as a session that ended, it is a session that may not
+	// have started yet. The whole teardown is wrong at that moment, not just the
+	// revert: stopping the server and the battle server is stopping the very
+	// things the game is about to connect to, and reverting the hosts entry, the
+	// certificate and the user data isolation is pulling the configuration out
+	// from under it. The failure that produces is nowhere near its cause — the
+	// game starts, cannot log in, and the log says "Failed to find the game".
+	// The age3/2026-11-09T22-07-11 session is that run: 60 s after starting the
+	// agent, with the game still starting, the configuration was reverted and the
+	// agent left.
+	//
+	// The other side of the trade is that a game which really never starts
+	// leaves the configuration applied. That is recoverable and visible, which
+	// the other mistake is not: the run says so in its log and in its exit code,
+	// the launcher undoes it on its next run (its initial teardown reverts every
+	// remaining entry of the journal) and `config revert` undoes it now.
+	teardown := true
 	defer func() {
+		if !teardown {
+			return
+		}
 		cleanupOnce.Do(func() {
 			Cleanup(values, exitCode)
 		})
@@ -235,10 +283,19 @@ func Watch(ctx context.Context, values *agent.Values, exitCode *ExitCode, cleanu
 	processes := waitUntilAnyProcessExistFn(ctx, values.ProcessNames, processWaitInterval, oneMinuteWaitTimeout)
 	if len(processes) == 0 {
 		if stopped(ctx) {
+			// A wait the user cut short is still their session: they asked for
+			// the run to end, so the machine still has to go back to how it was.
 			cmdlog.Step("Stopped before the game started.")
 			return
 		}
+		teardown = false
 		cmdlog.Fail("Failed to find the game.")
+		// The one thing this run can no longer fix is the reader's doubt about
+		// the state of the machine, so it says what it left behind and how to
+		// undo it. Without this line the log ends at the failure and the user has
+		// to guess whether the hosts file and the certificate are still there.
+		cmdlog.Info("No process named %v appeared within %s, so the configuration is left applied: the game may still be starting and needs it. The next launcher run reverts it, and `%s revert` reverts it now.",
+			values.ProcessNames, oneMinuteWaitTimeout, executables.NativeFileName(false, executables.LauncherConfig))
 		exitCode.SetIfSuccess(internal.ErrGameTimeoutStart)
 		return
 	}

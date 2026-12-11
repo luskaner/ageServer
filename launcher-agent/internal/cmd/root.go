@@ -2,8 +2,11 @@ package cmd
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"sync"
 	"syscall"
 
@@ -38,25 +41,90 @@ var (
 func Execute() (err error, exitCode int) {
 	var singleFs *cmd.SingleFlagSet
 	values, singleFs = agent.SingleFlagSet(Version, runRoot)
-	return singleFs.Execute()
+	err, exitCode = singleFs.Execute()
+	// A command line that does not parse is the one exit that never reaches
+	// runRoot, so it is the one that would leave no closing line behind: main
+	// prints the parse error, and the file the launcher captured keeps the error
+	// without the reason or the code. Every other exit is reported by the run.
+	if exitCode == common.ErrSyntax {
+		recordOutcome(gameID(), exitCode, false)
+	}
+	return
 }
 
+// runRoot is one agent run: take the pid lock, set the log up, watch the game and
+// report how it went.
+//
+// Everything it says when it leaves goes through one pair of calls at the end,
+// because the two things a user needs after a run — whether the machine was put
+// back and why the run ended — are exactly what used to be missing. The agent
+// outlives the launcher and prints to a console nobody is watching, so what is
+// left of a run is its notification and its log.
 func runRoot(_ *pflag.FlagSet) (err error, exitCode int) {
 	commonLogger.Initialize(os.Stdout)
 	lock := createLockFn()
 	if err = lock.Lock(); err != nil {
 		cmdlog.Fail("Failed to lock pid file. Kill process agent if it is running in your task manager.")
 		exitCode = common.ErrPidLock
+		// No session, so no teardown: this run never applied nor reverted
+		// anything, and saying so is the difference between "the other agent is
+		// still holding the configuration" and "this one left it applied".
+		recordOutcome(gameID(), exitCode, false)
 		return
 	}
 	chdirToExeFn()
-	if values.LogRoot != "" && values.BaseDataPath != "" {
+	// A log root on its own is enough to log with. It used to require the base
+	// data path as well, and the executor cleared it whenever there was none,
+	// which is the default configuration (no user data isolation): a default run
+	// then initialized no file log at all and the 60 s death left not one line
+	// behind. The base data path is only where the game logs are copied from, and
+	// the watch decides about that on its own.
+	if values.LogRoot != "" {
 		initializeFn(values.LogRoot)
 	}
-	var cleanupOnce sync.Once
-	// Shared by the signal handler below and Watch, which run concurrently, so
-	// the exit code goes through a synchronised holder rather than a bare *int.
+	// Shared by the signal handler and Watch, which run concurrently, so the exit
+	// code goes through a synchronised holder rather than a bare *int. It also
+	// records whether the teardown ran, which is half of what the run reports when
+	// it leaves.
 	code := watch.NewExitCode()
+	// The run's only recover. Everything that happens while the agent is alive —
+	// the tray, the signal handler, the wait and the teardown — is inside the
+	// session, and a panic there used to kill the process outright: no exit code,
+	// no stack, nothing in the log, and a user left with a modified machine and
+	// nothing to read. The value is handed back rather than acted on inside the
+	// session so that the unwinding (which stops the tray and cancels the run)
+	// finishes before anything else is printed.
+	if panicked := runSession(code); panicked != nil {
+		// SetIfSuccess and not Set: a failure recorded before the panic is the
+		// more specific story, and the panic itself is reported on a line of its
+		// own right after this.
+		code.SetIfSuccess(common.ErrGeneral)
+		reportPanic(panicked)
+	}
+	exitCode = code.Get()
+	// The last three things a run does, in this order: say what happened where it
+	// can be read afterwards, tell the user, and let go of the lock. The trace
+	// comes before the notification because a notification can fail — or panic —
+	// and the file is what remains after that.
+	recordOutcome(gameID(), exitCode, code.TeardownRan())
+	announce(gameID(), exitCode)
+	_ = lock.Unlock()
+	return
+}
+
+// runSession is everything the agent does while it is alive: wait for the game,
+// outlive it, put the machine back.
+//
+// It reports a panic instead of dying on it. The alternative is what the agent
+// used to do — vanish into a process that no longer exists, leaving the launcher
+// (already gone) and the user (who cannot see it) with no explanation at all.
+func runSession(code *watch.ExitCode) (panicked any) {
+	defer func() {
+		if p := recover(); p != nil {
+			panicked = p
+		}
+	}()
+	var cleanupOnce sync.Once
 	// The one way a run is asked to stop before it has finished on its own.
 	// A terminate signal and the tray's Exit both cancel it and nothing else:
 	// neither of them tears anything down, because the teardown has an order and
@@ -76,7 +144,7 @@ func runRoot(_ *pflag.FlagSet) (err error, exitCode int) {
 	// Started before the wait, not after: the whole point is to be on screen for
 	// the wait, which is where the run spends its life. It reports what is
 	// happening through internal.SetActivity, which the steps below publish to.
-	systemTray := startTrayFn(values.GameId, stopRun)
+	systemTray := startTrayFn(gameID(), stopRun)
 	defer systemTray.Stop()
 	watchFn(
 		ctx,
@@ -92,17 +160,110 @@ func runRoot(_ *pflag.FlagSet) (err error, exitCode int) {
 	if ctx.Err() != nil {
 		code.SetIfSuccess(internal.ErrStopped)
 	}
-	exitCode = code.Get()
-	_ = lock.Unlock()
-	// The session is over and this is the only moment left to tell the user so. The
-	// terminal is a window nobody is looking at by now, and the answer they want is
-	// the one they cannot ask for: whether the machine is clean again. All three
-	// outcomes are announced, because "everything is back to normal" is the message
-	// that lets them stop thinking about it, "something did not revert" is the one
-	// that makes them go and read the logs, and "you stopped this" is the one that
-	// stops a user who closed a game that is still open from looking for it.
-	announce(*values.GameIdRef(), exitCode)
 	return
+}
+
+// gameID is the game this run is for, safe to ask for once the run is over: the
+// pid lock and a panic can both end a run before the flags were read, and a
+// report that panics while reporting a panic is no report at all.
+func gameID() string {
+	if values == nil || values.GameIdValues == nil {
+		return ""
+	}
+	return *values.GameIdRef()
+}
+
+// exitReasons names the way a run ended, for the line it leaves behind.
+//
+// An exit code is a number nobody remembers, and the log is read by somebody who
+// wants to know what happened rather than which integer it maps to. The reasons
+// are short noun phrases so that they read well between the code and the state of
+// the teardown.
+var exitReasons = map[int]string{
+	common.ErrSuccess:                    "the session ended cleanly",
+	common.ErrGeneral:                    "an unexpected failure",
+	common.ErrSyntax:                     "a bad command line",
+	common.ErrSignal:                     "a terminate signal",
+	common.ErrPidLock:                    "another agent held the pid lock",
+	common.ErrFileLog:                    "a log file could not be written",
+	common.ErrConfigParse:                "the configuration could not be read",
+	internal.ErrGameTimeoutStart:         "the game did not start in time",
+	internal.ErrBattleServerTimeOutStart: "the battle server did not start in time",
+	internal.ErrFailedStopServer:         "the server could not be stopped",
+	internal.ErrFailedWaitForProcess:     "waiting for the game failed",
+	internal.ErrStopped:                  "the run was stopped on request",
+}
+
+func exitReason(exitCode int) string {
+	if reason, ok := exitReasons[exitCode]; ok {
+		return reason
+	}
+	return "an unknown reason"
+}
+
+// recordOutcome is the run's last line: why it ended, with which code, and
+// whether the teardown ran.
+//
+// The three are not derivable from each other. The code says how the run ended
+// and not what it did; the reason is the searchable half of it; and the teardown
+// is the question a user is left with after a failure — whether the hosts file
+// and the certificate are still applied, which is work they have to do by hand if
+// nobody tried. A run that skipped the teardown on purpose (a game that never
+// appeared) is indistinguishable in its exit code from one that tried and failed,
+// and it is the one case where the log has to say so.
+//
+// It goes to both destinations a run has, because either can be the only one that
+// survives. The console is what the launcher captured into agent.txt, which is the
+// file a user is pointed at; the log root is where the rest of the run wrote its
+// own files. A run started without a log root has no folder of its own, and a run
+// whose console nobody captured has only the folder.
+func recordOutcome(game string, exitCode int, teardownRan bool) {
+	teardown := "the teardown ran"
+	if !teardownRan {
+		teardown = "the teardown did not run"
+	}
+	what := "Run"
+	if game != "" {
+		what = "Run for " + game
+	}
+	line := fmt.Sprintf("%s ended with exit code %d (%s); %s.", what, exitCode, exitReason(exitCode), teardown)
+	switch exitCode {
+	case common.ErrSuccess, internal.ErrStopped:
+		cmdlog.Info("%s", line)
+	default:
+		// A failure, marked as one: the line is what a reader greps for after a
+		// session that went wrong, and it has to stand out from the narration.
+		cmdlog.Fail("%s", line)
+	}
+	// A nil logger hands the function a nil writer instead of skipping it, which is
+	// the state of a run started without a log root. The console copy above is all
+	// there is then, and the launcher's agent.txt is where it lands.
+	_ = internal.Logger.Buffer("agent_end", func(writer io.Writer) {
+		if writer == nil {
+			return
+		}
+		_, _ = fmt.Fprintln(writer, line)
+	})
+}
+
+// reportPanic leaves a panic where somebody can act on it: the sentence that says
+// the run is over, and the stack that says where it died.
+//
+// The stack is the part a summary cannot carry and the reason the log of a crash
+// is worth keeping. It goes to stderr, as the runtime would have printed it, and
+// to the session log, for the same reason recordOutcome writes twice: the console
+// is captured into agent.txt by the launcher and the log root is where a run
+// without a captured console still leaves something behind.
+func reportPanic(panicked any) {
+	cmdlog.Fail("The agent panicked and could not finish: %v", panicked)
+	stack := debug.Stack()
+	_, _ = fmt.Fprintf(os.Stderr, "%s", stack)
+	_ = internal.Logger.Buffer("panic", func(writer io.Writer) {
+		if writer == nil {
+			return
+		}
+		_, _ = fmt.Fprintf(writer, "panic: %v\n\n%s", panicked, stack)
+	})
 }
 
 // announce is the notification, behind a var so a test can observe it without a

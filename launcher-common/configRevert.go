@@ -508,6 +508,48 @@ func RevertRequiresAdminElevationValues(values *config.RevertValues) bool {
 		(values.IPs && values.HostFilePath == "")
 }
 
+// consoleWriter is where the output of a revert goes when its caller had no
+// writer to give it, and it is the process's stdout because that is where the
+// agent's own narration already ends up: the launcher starts it with both streams
+// pointing at agent.txt, so a revert failure keeps its reason in the same place as
+// the run that caused it.
+//
+// It wraps os.Stdout instead of being os.Stdout on purpose. os/exec hands an
+// *os.File straight to the child as its handle, and the launcher is a windowed
+// process on Windows with no console, so there is no valid stdout handle to
+// inherit: CreateProcess fails with it. A writer of any other type makes os/exec
+// allocate a pipe, so the child always gets a working handle and a run with no
+// console only loses the copy on this side.
+type consoleWriter struct{}
+
+func (consoleWriter) Write(p []byte) (int, error) {
+	// A console that cannot be written to is not a reason to fail the revert that
+	// produced the output: the copy sits between the child and a log nobody asked
+	// for, so it reports success and lets the exit code speak. The error would
+	// otherwise reach Cmd.Wait and turn a successful revert into a failed one.
+	if os.Stdout != nil {
+		_, _ = os.Stdout.Write(p)
+	}
+	return len(p), nil
+}
+
+// revertWriter is the destination of a revert's output: the caller's writer when
+// there is one, and the console when there is not.
+//
+// "Not" used to mean the whole thing was thrown away: both streams stayed unset
+// and an os/exec.Cmd with a nil stream sends the child's output to the null
+// device, so the agent's log had the revert's command line and none of its
+// reasons. The agent is the caller that reaches this: it gets no writer when it
+// was started without a log root, which is the default configuration (no user data
+// isolation, hence no base data path), and that is exactly the run whose log
+// matters most.
+func revertWriter(out io.Writer) io.Writer {
+	if out != nil {
+		return out
+	}
+	return consoleWriter{}
+}
+
 func (r *Reverter) RunRevert(flags []string, bin bool, out io.Writer, optionsFn func(options *exec.Options)) (result *exec.Result) {
 	args := []string{ConfigRevertCmd}
 	args = append(args, flags...)
@@ -515,10 +557,9 @@ func (r *Reverter) RunRevert(flags []string, bin bool, out io.Writer, optionsFn 
 	if optionsFn != nil {
 		optionsFn(&options)
 	}
-	if out != nil {
-		options.Stdout = out
-		options.Stderr = out
-	}
+	out = revertWriter(out)
+	options.Stdout = out
+	options.Stderr = out
 	result = r.deps.exec(options)
 	return
 }

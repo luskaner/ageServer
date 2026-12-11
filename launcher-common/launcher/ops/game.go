@@ -23,7 +23,12 @@ import (
 // nothing.
 var processFn = commonProcess.Process
 
-// AgentRunning reports whether there is a config-admin-agent process to stop.
+// AgentRunning reports whether there is an agent (agent.exe) process to stop.
+//
+// It is not the config-admin-agent: that one is the elevated helper the shared
+// configuration code prints through, and it is probed by ConfigAdminAgentRunning.
+// This is the session's own agent, the one that watches the game and reverts the
+// configuration when it exits.
 func (c *Config) AgentRunning() bool {
 	_, proc, err := processFn(executables.NativeFileName(false, executables.LauncherAgent))
 	return err == nil && proc != nil
@@ -31,19 +36,19 @@ func (c *Config) AgentRunning() bool {
 
 // KillAgent stops the agent, and says so only when there was one.
 //
-// Announcing "Stopping config-admin-agent..." over an agent that is not running
-// would be a step that did not happen, and on a clean run that is every run.
+// Announcing "Stopping agent..." over an agent that is not running would be a
+// step that did not happen, and on a clean run that is every run.
 func (c *Config) KillAgent() {
 	agent := executables.NativeFileName(false, executables.LauncherAgent)
 	if _, proc, err := processFn(agent); err != nil || proc == nil {
 		return
 	}
-	c.report().Step("Stopping config-admin-agent...")
+	c.report().Step("Stopping agent...")
 	if err := commonProcess.Kill(agent); err != nil {
 		c.report().Warn("Failed to kill it: %s, try using the task manager.", err)
 		return
 	}
-	c.report().Ok("config-admin-agent stopped.")
+	c.report().Ok("Agent stopped.")
 }
 
 // clientArgsValues are the replacement values the client launcher arguments may
