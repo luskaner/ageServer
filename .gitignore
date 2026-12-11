@@ -20,7 +20,8 @@ go.work.sum
 coverage
 cover_routes
 coverage_all
-userData/
+/userData/
+**/resources/userData/
 .gocache/
 server/resources/config/age4/menuBackgrounds.toml
 server/api_spec_internal.yml
