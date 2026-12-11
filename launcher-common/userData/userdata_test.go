@@ -1,8 +1,10 @@
 package userData
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -22,8 +24,12 @@ func TestNewPathJoinsPerGame(t *testing.T) {
 		{game.AoM, "Age of Mythology Retold", "Games"},
 	}
 	for _, tc := range cases {
-		p := NewPath("base", tc.gameId)
-		want := filepath.Join("base", tc.prefix, tc.sub)
+		// The base must be absolute: an empty or relative base is rejected by
+		// NewPath (see TestNewPathRejectsEmptyAndRelativeBase), so this test
+		// exercises the join itself against a valid base.
+		base := t.TempDir()
+		p := NewPath(base, tc.gameId)
+		want := filepath.Join(base, tc.prefix, tc.sub)
 		if p.String() != want {
 			t.Errorf("%s: path = %q, want %q", tc.gameId, p.String(), want)
 		}
@@ -155,9 +161,11 @@ func TestProfilesMissingDir(t *testing.T) {
 	}
 }
 
-func TestMetadatasCreatesAndFindsDirs(t *testing.T) {
+// T1: Metadatas is a read. It must NOT create the metadata folder as a side
+// effect (that used to materialize "Games\<game>" inside the binaries'
+// directory); it only returns the variants that already exist.
+func TestMetadatasDoesNotCreateMissingMetadataFolder(t *testing.T) {
 	dir := t.TempDir()
-	// Create the base path manually so metadata subfolder can be created
 	basePath := filepath.Join(dir, "Games", "Age of Empires 2 DE")
 	if err := os.MkdirAll(basePath, 0755); err != nil {
 		t.Fatal(err)
@@ -168,16 +176,14 @@ func TestMetadatasCreatesAndFindsDirs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Metadatas: %v", err)
 	}
-	// Metadatas() creates the metadata dir if it doesn't exist but only returns
-	// dirs that already exist with a recognized suffix. Since we just created it,
-	// there should be no matching subdirectories.
-	// However, Metadatas may create directories for all suffixes, so check
-	// that it didn't error.
-	_ = metadatas
-	// Verify the metadata directory was created
+	// Nothing existed with a recognized suffix, so the set stays empty...
+	if metadatas.Cardinality() != 0 {
+		t.Errorf("expected 0 metadatas, got %d", metadatas.Cardinality())
+	}
+	// ...and the read must have left the disk untouched.
 	metadataDir := filepath.Join(basePath, "metadata")
-	if _, statErr := os.Stat(metadataDir); os.IsNotExist(statErr) {
-		t.Error("metadata directory should have been created")
+	if _, statErr := os.Stat(metadataDir); statErr == nil {
+		t.Error("metadata directory must NOT be created by a read")
 	}
 }
 
@@ -192,15 +198,34 @@ func TestMetadatasWithSubDirs(t *testing.T) {
 	// For each, TransformPath(metadataPath, TypeActive, t) is called.
 	// So for TypeBackup: metadataPath.bak, for TypeServer: metadataPath.lan,
 	// for TypeActive: metadataPath (the dir itself).
-	// Create both .bak and .lan variants.
+	// The three variants are created in the arrange (option B over changing
+	// the expectation to 2): this test covers the case where all three exist
+	// and must all be seen; the "nothing exists" cases are covered by
+	// TestMetadatasDoesNotCreateMissingMetadataFolder and
+	// TestMetadatasMissingMetadataFolderCreatesNothing in this package.
 	metaDir := filepath.Join(basePath, "metadata")
 	backupDir := metaDir + backupSuffix
 	serverDir := metaDir + serverSuffix
-	for _, d := range []string{backupDir, serverDir} {
+	for _, d := range []string{metaDir, backupDir, serverDir} {
 		if err := os.MkdirAll(d, 0755); err != nil {
 			t.Fatal(err)
 		}
 	}
+	snapshot := func(t *testing.T) []string {
+		t.Helper()
+		var found []string
+		if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			found = append(found, path)
+			return nil
+		}); err != nil {
+			t.Fatalf("walk: %v", err)
+		}
+		return found
+	}
+	before := snapshot(t)
 
 	p := NewPath(dir, game.AoE2)
 	err, metadatas := p.Metadatas()
@@ -210,6 +235,10 @@ func TestMetadatasWithSubDirs(t *testing.T) {
 	// .bak, .lan, and the metadata dir itself (TypeActive) = 3
 	if metadatas.Cardinality() != 3 {
 		t.Errorf("expected 3 metadatas, got %d", metadatas.Cardinality())
+	}
+	// The read is just a read: the disk must be untouched afterwards.
+	if after := snapshot(t); !slices.Equal(before, after) {
+		t.Errorf("Metadatas changed the disk:\nbefore: %v\nafter:  %v", before, after)
 	}
 }
 
@@ -338,5 +367,27 @@ func TestProfileWithBackupExtension(t *testing.T) {
 	// Active profile should be found with TypeActive
 	if profiles.Cardinality() != 1 {
 		t.Errorf("expected 1 profile, got %d", profiles.Cardinality())
+	}
+}
+
+// T1: an empty or relative base used to be joined as-is, so the resulting data
+// path depended on the process' working directory — which in the binaries is
+// the directory of the executables themselves. CONTRACT FIXED HERE: NewPath
+// returns nil when the base is empty or relative. The signature does not
+// change (no error return), so callers must handle the nil *Path; it is the
+// implementation's job to keep every caller nil-safe.
+func TestNewPathRejectsEmptyAndRelativeBase(t *testing.T) {
+	for _, base := range []string{"", ".", "relative", "relative/deeper"} {
+		if p := NewPath(base, game.AoE2); p != nil {
+			t.Errorf("NewPath(%q) = %v, want nil for a non-absolute base", base, p)
+		}
+	}
+	abs := t.TempDir()
+	p := NewPath(abs, game.AoE2)
+	if p == nil {
+		t.Fatal("NewPath with an absolute base returned nil")
+	}
+	if !filepath.IsAbs(p.String()) {
+		t.Errorf("NewPath(%q).String() = %q, want an absolute path", abs, p.String())
 	}
 }

@@ -67,6 +67,34 @@ func TestParsePathInvalid(t *testing.T) {
 	}
 }
 
+// T1: an empty path value used to resolve silently to the process' working
+// directory (filepath.Abs("") == cwd), which after ChdirToExe is the directory
+// of the binaries themselves. An empty (or whitespace-only) value is not a
+// path: it must be an error, never a silent Abs to the cwd.
+func TestParsePathEmptyValueIsError(t *testing.T) {
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"", "   "} {
+		file, path, err := ParsePath([]string{value}, nil)
+		if err == nil {
+			t.Errorf("ParsePath(%q) = (%v, %q), want an error", value, file, path)
+			continue
+		}
+		if path != "" && path == origWd {
+			t.Errorf("ParsePath(%q) resolved to the process working directory %q", value, path)
+		}
+	}
+}
+
+// T1: an empty value list has no path to parse either.
+func TestParsePathEmptySliceIsError(t *testing.T) {
+	if _, _, err := ParsePath(nil, nil); err == nil {
+		t.Fatal("ParsePath(nil) must return an error")
+	}
+}
+
 func TestParsePathNotFound(t *testing.T) {
 	_, _, err := ParsePath([]string{"C:\\nonexistent\\path\\12345\\file.txt"}, nil)
 	if err == nil {

@@ -2364,3 +2364,131 @@ func TestRunRootRevertCommandReplacesNotMerges(t *testing.T) {
 		}
 	}
 }
+
+// T1: an invalid data path must never resolve to the directory the binaries
+// live in. Client.Isolation.Path == "" used to be treated as an explicit path
+// (common.ParsePath("") == cwd == the exe dir after ChdirToExe), silently
+// isolating the user data inside the binaries' directory. From now on "" must
+// mean exactly the same as "auto": autodetection via configIsolationPathFn,
+// never an explicit ParsePath call.
+func TestRunRootEmptyIsolationPathBehavesLikeAuto(t *testing.T) {
+	runCase := func(t *testing.T, isolationPath string) (parsePathCalls int, isolationCalls int) {
+		t.Helper()
+		restore := applyOverrides(t, runRootOverrides{
+			gameId:        "age2",
+			isAdmin:       false,
+			gameSupported: true,
+		})
+		defer restore()
+		configIsolationPathFn = func(base.Executor) string {
+			isolationCalls++
+			return t.TempDir()
+		}
+		commonParsePathFn = func(slice []string, _ map[string]string) (os.FileInfo, string, error) {
+			parsePathCalls++
+			// Same behavior as the applyOverrides default: any parsed path is
+			// an existing directory, so only the call count can differ between
+			// the two variants.
+			return fakeFileInfo{isDir: true}, t.TempDir(), nil
+		}
+		origIsolate := configIsolateUserDataFn
+		isolateCalls := 0
+		configIsolateUserDataFn = func(b1, b2 bool, path string) int {
+			isolateCalls++
+			return origIsolate(b1, b2, path)
+		}
+		c := validLauncherConfig()
+		c.Client.Isolation.Path = isolationPath
+		initConfigFn = func(*pflag.FlagSet) *launcher.Configuration { return c }
+		fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+		_, exitCode := Run(context.Background(), fs)
+		if exitCode != common.ErrSuccess {
+			t.Fatalf("exit code = %d, want %d", exitCode, common.ErrSuccess)
+		}
+		if isolateCalls == 0 {
+			t.Fatal("the run never reached the user data isolation step")
+		}
+		return
+	}
+
+	for _, tc := range []struct {
+		name string
+		path string
+	}{
+		{"auto", launcher.ModeAuto},
+		{"empty", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parsePathCalls, isolationCalls := runCase(t, tc.path)
+			if isolationCalls != 1 {
+				t.Errorf("configIsolationPathFn calls = %d, want 1 (autodetection must run for %q)", isolationCalls, tc.path)
+			}
+			baselineParsePathCalls, _ := runCase(t, launcher.ModeAuto)
+			if parsePathCalls != baselineParsePathCalls {
+				t.Errorf("ParsePath calls = %d, want %d (as with \"auto\"): an empty Isolation.Path must not be parsed as an explicit path", parsePathCalls, baselineParsePathCalls)
+			}
+		})
+	}
+}
+
+// T1: when the autodetection itself cannot find an isolation path, the run
+// must fail with ErrInvalidIsolationPath instead of falling back to the
+// process' directory.
+func TestRunRootFailedAutoIsolationPathFailsRun(t *testing.T) {
+	restore := applyOverrides(t, runRootOverrides{
+		gameId:        "age2",
+		isAdmin:       false,
+		gameSupported: true,
+	})
+	defer restore()
+	configIsolationPathFn = func(base.Executor) string { return "" }
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	_, exitCode := Run(context.Background(), fs)
+	if exitCode != launcher.ErrInvalidIsolationPath {
+		t.Errorf("exit code = %d, want %d for a failed isolation autodetection", exitCode, launcher.ErrInvalidIsolationPath)
+	}
+}
+
+// T1: a data path that resolves to the directory of the process (which is the
+// directory of the binaries in production, because they ChdirToExe) must be
+// rejected with ErrInvalidIsolationPath before any user data isolation or
+// autodetection happens.
+func TestRunRootIsolationPathEqualToProcessDirRejected(t *testing.T) {
+	restore := applyOverrides(t, runRootOverrides{
+		gameId:        "age2",
+		isAdmin:       false,
+		gameSupported: true,
+	})
+	defer restore()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	configIsolationPathFn = func(base.Executor) string {
+		t.Error("configIsolationPathFn must not run when an explicit isolation path was rejected")
+		return ""
+	}
+	commonParsePathFn = func([]string, map[string]string) (os.FileInfo, string, error) {
+		// The "explicit" path parses fine to the process' directory: only the
+		// equality guard must reject it.
+		return fakeFileInfo{isDir: true}, cwd, nil
+	}
+	isolateUserDataCalled := false
+	origIsolate := configIsolateUserDataFn
+	configIsolateUserDataFn = func(bool, bool, string) int {
+		isolateUserDataCalled = true
+		return origIsolate(false, false, "")
+	}
+	c := validLauncherConfig()
+	// Non-empty and non-"auto" so the run takes the explicit path branch.
+	c.Client.Isolation.Path = "explicit/path/from/config"
+	initConfigFn = func(*pflag.FlagSet) *launcher.Configuration { return c }
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	_, exitCode := Run(context.Background(), fs)
+	if exitCode != launcher.ErrInvalidIsolationPath {
+		t.Errorf("exit code = %d, want %d for an isolation path equal to the process directory", exitCode, launcher.ErrInvalidIsolationPath)
+	}
+	if isolateUserDataCalled {
+		t.Error("configIsolateUserDataFn ran even though the isolation path was rejected")
+	}
+}

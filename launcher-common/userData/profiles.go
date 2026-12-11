@@ -19,14 +19,21 @@ func (u *Path) profileFolder() string {
 	return p
 }
 
+// Profiles reports the profile folders that exist under the data path.
+//
+// It is a read, and a nil *Path (see NewPath) is answered with ErrInvalidPath
+// instead of being dereferenced.
 func (u *Path) Profiles() (err error, profiles mapset.Set[Data]) {
+	profiles = mapset.NewThreadUnsafeSet[Data]()
+	if u == nil {
+		return ErrInvalidPath, profiles
+	}
 	var entries []os.DirEntry
-	baseDir := filepath.Join(u.String(), u.profileFolder())
+	baseDir := filepath.Join(u.path, u.profileFolder())
 	entries, err = os.ReadDir(baseDir)
 	if err != nil {
 		return
 	}
-	profiles = mapset.NewThreadUnsafeSet[Data]()
 	for _, entry := range entries {
 		if entry.IsDir() {
 			t, ext := typ(entry.Name())

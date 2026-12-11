@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strconv"
@@ -238,8 +239,14 @@ var (
 	commonEnhancedViperFn           = common.EnhancedViperStringToStringSlice
 	commonProcessProcessFn          = commonProcess.Process
 	commonProcessWaitForProcessFn   = commonProcess.WaitForProcessContext
-	gameRunningFn                   = func() bool { return ops.GameRunning(reportOrDiscard()) }
-	configKillAgentFn               = config.KillAgent
+	// isolationPathIsProcessDirFn is what refuses an isolation path that is a
+	// directory of this process (see the definition): the working directory,
+	// which the binaries set to their own directory, or the executable's.
+	isolationPathIsProcessDirFn = isolationPathIsProcessDir
+	osGetwdFn                   = os.Getwd
+	osExecutableFn              = os.Executable
+	gameRunningFn               = func() bool { return ops.GameRunning(reportOrDiscard()) }
+	configKillAgentFn           = config.KillAgent
 	// initialConfigRevertFn is the revert the initial teardown runs. It is a
 	// variable so a test can watch the call instead of performing it: the call
 	// itself stays unconditional and with the empty game, because what it undoes
@@ -613,10 +620,26 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 	isolation := isolateMetadata || isolateProfiles
 	var isolationPath string
 	if isolation {
-		if cfg.Client.Isolation.Path != "auto" {
+		// "" is the default of the option and means the same as "auto": there
+		// is no explicit folder. It used to take the explicit branch, and
+		// common.ParsePath("") resolves to the working directory, which the
+		// binaries set to the directory of their own executables (ChdirToExe):
+		// the isolated user data then landed next to the binaries. The
+		// configuration validator already reads "" as "auto" (see
+		// launcher/config_validate.go), so the run does too.
+		isolationPathConfigured := cfg.Client.Isolation.Path
+		if isolationPathConfigured != launcher.ModeAuto && isolationPathConfigured != "" {
 			var isolationDir os.FileInfo
-			if isolationDir, isolationPath, err = commonParsePathFn(commonEnhancedViperFn(cfg.Client.Isolation.Path), nil); err != nil || !isolationDir.IsDir() {
+			if isolationDir, isolationPath, err = commonParsePathFn(commonEnhancedViperFn(isolationPathConfigured), nil); err != nil || !isolationDir.IsDir() {
 				reportOrDiscard().Fail("Invalid isolation path")
+				atomicExitCode.Store(int32(launcher.ErrInvalidIsolationPath))
+				return
+			}
+			if isolationPathIsProcessDirFn(isolationPath) {
+				reportOrDiscard().Fail(
+					"Invalid isolation path: %s is a directory of the launcher's own executables, so the isolated user data would be mixed with them. Use another folder or set Client.Isolation.Path to \""+launcher.ModeAuto+"\".",
+					isolationPath,
+				)
 				atomicExitCode.Store(int32(launcher.ErrInvalidIsolationPath))
 				return
 			}
@@ -709,6 +732,18 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 	if isolation && isolationPath == "" {
 		if isolationPath = configIsolationPathFn(executer); isolationPath == "" {
 			reportOrDiscard().Fail("Failed to auto retrieve isolation path")
+			atomicExitCode.Store(int32(launcher.ErrInvalidIsolationPath))
+			return
+		}
+		// The derived path gets the same check as an explicit one: an
+		// autodetection that names the directory of the executables would put
+		// the isolated user data there, which is the case this whole guard
+		// exists for. Failing is better than falling back to it.
+		if isolationPathIsProcessDirFn(isolationPath) {
+			reportOrDiscard().Fail(
+				"Failed to auto retrieve isolation path: it resolved to %s, a directory of the launcher's own executables. Set Client.Isolation.Path to the folder the isolated user data belongs to.",
+				isolationPath,
+			)
 			atomicExitCode.Store(int32(launcher.ErrInvalidIsolationPath))
 			return
 		}
@@ -1237,4 +1272,50 @@ func validateServerGames(games []string, current string) ([]string, error) {
 		return nil, fmt.Errorf("Server.Games must include the current game %q", current)
 	}
 	return out, nil
+}
+
+// isolationPathIsProcessDir reports whether path is a directory this process
+// runs from: its working directory — which the binaries set to the directory of
+// their own executables (common.ChdirToExe) — or that of the executable itself.
+//
+// Putting the isolated user data there is what created a "Games\<game>" folder
+// next to the binaries, so a data path that resolves to either is refused
+// instead of used.
+//
+// The comparison is textual, over the absolute and cleaned paths, and
+// case-insensitive on Windows, where the file system is. Both sides come from
+// this process, so there is no third-party path to match through a symlink or a
+// short name; resolving them would only add a way to fail.
+func isolationPathIsProcessDir(path string) bool {
+	if path == "" {
+		return false
+	}
+	if cwd, cwdErr := osGetwdFn(); cwdErr == nil && sameDirectory(path, cwd) {
+		return true
+	}
+	exePath, exeErr := osExecutableFn()
+	if exeErr != nil {
+		return false
+	}
+	return sameDirectory(path, filepath.Dir(exePath))
+}
+
+// sameDirectory reports whether first and second name the same directory once
+// both are absolute and clean. A path that cannot be made absolute is not
+// compared, because guessing would either refuse a valid folder or accept the
+// one this check exists for.
+func sameDirectory(first string, second string) bool {
+	firstAbs, firstErr := filepath.Abs(first)
+	secondAbs, secondErr := filepath.Abs(second)
+	if firstErr != nil || secondErr != nil {
+		return false
+	}
+	firstAbs = filepath.Clean(firstAbs)
+	secondAbs = filepath.Clean(secondAbs)
+	if runtime.GOOS == "windows" {
+		// Windows file systems are case-insensitive, so the same directory can
+		// be spelled in two ways.
+		return strings.EqualFold(firstAbs, secondAbs)
+	}
+	return firstAbs == secondAbs
 }

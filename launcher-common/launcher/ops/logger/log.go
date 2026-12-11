@@ -325,7 +325,13 @@ func writeMetadataInfo(basePath string, gameId string) error {
 		commonLogger.Println("Unknown")
 		return nil
 	}
-	if err, metadatas := userData.NewPath(basePath, gameId).Metadatas(); err != nil {
+	path := userData.NewPath(basePath, gameId)
+	if path == nil {
+		// The log says why instead of reporting an empty folder list: a base that
+		// is not absolute names no data folder (see userData.NewPath).
+		return fmt.Errorf("unknown user data folder: %q is not an absolute base path", basePath)
+	}
+	if err, metadatas := path.Metadatas(); err != nil {
 		return err
 	} else {
 		writeDataInfo(metadatas)
@@ -338,7 +344,11 @@ func writeProfilesInfo(basePath string, gameId string) error {
 		commonLogger.Println("Unknown")
 		return nil
 	}
-	if err, metadatas := userData.NewPath(basePath, gameId).Profiles(); err != nil {
+	path := userData.NewPath(basePath, gameId)
+	if path == nil {
+		return fmt.Errorf("unknown user data folder: %q is not an absolute base path", basePath)
+	}
+	if err, metadatas := path.Profiles(); err != nil {
 		return err
 	} else {
 		writeDataInfo(metadatas)

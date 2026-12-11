@@ -129,7 +129,7 @@ func BindFlags(fs *pflag.FlagSet, v Values) error {
 	fs.StringP("clientExe", "l", autoValue, clientExeTip)
 	fs.StringP("clientExeArgs", "i", "", "The arguments to pass to the client launcher if it is custom. You may use environment variables and '{HostFilePath}'/'{CertFilePath}'/'{ApiCertFilePath}'/'{SigKeyFilePath}' replacement variables."+pathNamesInfo)
 	fs.String("clientPath", autoValue, fmt.Sprint(`The path of the client installation folder, which is what a custom client executable gets pointed at. "auto" derives it from the client executable when it is needed.`)+pathNamesInfo)
-	fs.String("isolationPath", "", fmt.Sprint(`The folder where the isolated profile and metadata of the game are kept. Empty (the default) resolves to the working directory, "auto" derives it from the client launcher. Only used when the profile or the metadata is isolated.`)+pathNamesInfo)
+	fs.String("isolationPath", "", fmt.Sprint(`The folder where the isolated profile and metadata of the game are kept. Empty (the default) means the same as "auto", which derives it from the client launcher; a folder is used as given and cannot be the directory of these executables. Only used when the profile or the metadata is isolated.`)+pathNamesInfo)
 
 	return nil
 }

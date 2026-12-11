@@ -135,7 +135,15 @@ func sortByModTime(filesInfo *[]os.FileInfo) {
 func CopyGameLogs(gameId string, basePath string, logRoot string) {
 	cmdlog.Step("Copying game logs...")
 	if g, ok := gameIdToGame[gameId]; ok {
-		finalPath := userData.NewPath(basePath, gameId).String()
+		userDataPath := userData.NewPath(basePath, gameId)
+		if userDataPath == nil {
+			// Nothing to copy from: a base that is not anchored names no data
+			// folder (see userData.NewPath), and guessing one would read the
+			// directory of the executables instead.
+			cmdlog.Warn("Skipping game logs: %q is not an absolute data path.", basePath)
+			return
+		}
+		finalPath := userDataPath.String()
 		paths := g.Paths(finalPath)
 		for _, path := range paths {
 			str := fmt.Sprintf("\tCopying %s... ", path)

@@ -1,8 +1,10 @@
 package userData
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/luskaner/ageServer/common/game"
@@ -87,5 +89,96 @@ func TestTransformPathWithSuffixStripping(t *testing.T) {
 	// mismatched src should fail
 	if ok, _ := TransformPath("base/path", TypeServer, TypeBackup); ok {
 		t.Error("should fail when src type mismatch")
+	}
+}
+
+// T1: Metadatas is a read. It used to MkdirAll the metadata folder (and its
+// whole parent chain) as a side effect of a read whenever the folder did not
+// exist yet, which is how a "Games\<game>" folder appeared inside the
+// directory of the binaries. CONTRACT FIXED HERE: reading must not create
+// anything; the returned set only reflects what already exists on disk.
+func TestMetadatasMissingMetadataFolderCreatesNothing(t *testing.T) {
+	snapshot := func(t *testing.T, root string) []string {
+		t.Helper()
+		var found []string
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			found = append(found, path)
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walk: %v", err)
+		}
+		return found
+	}
+
+	for _, tc := range []struct {
+		name       string
+		mkdirBase  bool
+		gameId     string
+		subFolders []string
+	}{
+		{"metadata folder missing, base exists", true, game.AoE2, []string{"Games", "Age of Empires 2 DE"}},
+		{"whole base missing", false, game.AoE2, []string{"Games", "Age of Empires 2 DE"}},
+		{"AoE4 network folder missing", true, game.AoE4, []string{"My Games", "Age of Empires IV"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.mkdirBase {
+				if err := os.MkdirAll(filepath.Join(dir, filepath.Join(tc.subFolders...)), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := snapshot(t, dir)
+
+			p := NewPath(dir, tc.gameId)
+			err, metadatas := p.Metadatas()
+			if err != nil {
+				t.Fatalf("Metadatas: %v", err)
+			}
+			if metadatas.Cardinality() != 0 {
+				t.Errorf("metadatas = %v, want an empty set when nothing exists", metadatas.ToSlice())
+			}
+
+			after := snapshot(t, dir)
+			if !slices.Equal(before, after) {
+				t.Errorf("Metadatas changed the disk:\nbefore: %v\nafter:  %v", before, after)
+			}
+		})
+	}
+}
+
+// T1: the same rule applies when the metadata folder exists: the set only
+// contains the variants that are actually there, and reading must not create
+// the missing variants.
+func TestMetadatasOnlyReturnsExistingVariants(t *testing.T) {
+	dir := t.TempDir()
+	basePath := filepath.Join(dir, "Games", "Age of Empires 2 DE")
+	metaDir := filepath.Join(basePath, "metadata")
+	if err := os.MkdirAll(metaDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	// Only the active variant exists; .lan and .bak must not be created.
+	before := metaDir
+	p := NewPath(dir, game.AoE2)
+	err, metadatas := p.Metadatas()
+	if err != nil {
+		t.Fatalf("Metadatas: %v", err)
+	}
+	if metadatas.Cardinality() != 1 {
+		t.Errorf("metadatas = %v, want only the existing active metadata", metadatas.ToSlice())
+	}
+	for _, d := range metadatas.ToSlice() {
+		if d.Path() != before || d.Type() != TypeActive {
+			t.Errorf("unexpected metadata %q (type %d)", d.Path(), d.Type())
+		}
+	}
+	if _, err := os.Stat(metaDir + serverSuffix); err == nil {
+		t.Errorf("%s must not be created by a read", metaDir+serverSuffix)
+	}
+	if _, err := os.Stat(metaDir + backupSuffix); err == nil {
+		t.Errorf("%s must not be created by a read", metaDir+backupSuffix)
 	}
 }

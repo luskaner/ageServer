@@ -1,6 +1,7 @@
 package gameLogs
 
 import (
+	"fmt"
 	"log"
 
 	"github.com/luskaner/ageServer/common/game"
@@ -20,7 +21,13 @@ var gameIdToGame = map[string]Game{
 }
 
 func CreateLogs(gameId string, path string) (err error) {
-	finalPath := userData.NewPath(path, gameId).String()
+	userDataPath := userData.NewPath(path, gameId)
+	if userDataPath == nil {
+		// NewPath refuses a base that is not absolute: joining it would resolve
+		// against the working directory of the mock game.
+		return fmt.Errorf("%q is not an absolute game data path", path)
+	}
+	finalPath := userDataPath.String()
 	log.Printf("Creating logs for game %s at path %s", gameId, finalPath)
 	return gameIdToGame[gameId].CreateLogs(finalPath)
 }
