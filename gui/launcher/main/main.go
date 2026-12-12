@@ -11,6 +11,7 @@ import (
 	commonLogger "github.com/luskaner/ageServer/common/logger"
 	"github.com/luskaner/ageServer/gui/common/appearance"
 	"github.com/luskaner/ageServer/gui/common/backdrop"
+	"github.com/luskaner/ageServer/gui/common/webviewprofile"
 	"github.com/luskaner/ageServer/launcher-common/launcher"
 	"github.com/spf13/pflag"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -83,7 +84,7 @@ func main() {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
-		Windows: application.WindowsOptions{},
+		Windows: webviewprofile.WindowsOptions(),
 	})
 
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{

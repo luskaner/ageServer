@@ -7,6 +7,7 @@ import (
 
 	"github.com/luskaner/ageServer/gui/common/appearance"
 	"github.com/luskaner/ageServer/gui/common/backdrop"
+	"github.com/luskaner/ageServer/gui/common/webviewprofile"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -40,7 +41,7 @@ func main() {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
-		Windows: application.WindowsOptions{},
+		Windows: webviewprofile.WindowsOptions(),
 	})
 
 	// Create a new window with the necessary options.
