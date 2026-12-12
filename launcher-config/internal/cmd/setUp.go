@@ -252,13 +252,18 @@ func gameCACertStep() setupStep {
 // hostsCustomStep maps the game's domains into the custom hosts file the run was
 // given. The file is rewritten in place, so a failed write may leave it half
 // applied: its pending entry is conserved for the revert.
+//
+// The step records the custom hosts file and NOTHING else: the mapping lives
+// inside that file, so the file is the whole change. A hosts entry describes a
+// change of the SYSTEM hosts file, which a run with --hostFilePath never asks for
+// (the elevated admin step is not even asked to map anything in that case), and
+// recording it left the revert with a record it could never undo: nothing removes
+// a system hosts mapping that was never written, so the launcher announced a
+// revert on every start.
 func hostsCustomStep() setupStep {
 	step := setupStep{code: internal.ErrHostsAdd}
 	if setupValues.HostFilePath != "" && len(setupValues.MapIp) > 0 {
-		// Two records: the mapping itself (undone through the admin) and the
-		// custom hosts file, which only exists because this run asked for it.
 		step.entries = []journal.Entry{
-			{Kind: journal.KindHosts},
 			{Kind: journal.KindHostFile, Params: map[string]string{journal.ParamPath: setupValues.HostFilePath}},
 		}
 	}
@@ -285,14 +290,14 @@ func hostsCustomStep() setupStep {
 		}
 		// common/hosts opens the custom file with O_RDWR|O_CREATE and truncates
 		// the real hosts while swapping, so a failure can leave the mapping half
-		// applied AND the file created or half written. Both records stay: the
+		// applied AND the file created or half written. The one record stays: the
 		// revert deletes a file that does not exist as an idempotent no-op, so
 		// conserving a record too many is safe while a lost one is not.
-		commonLogger.Println(commonUi.Warn("Keeping the host mappings and the custom hosts file records: the mapping may be half applied"))
+		commonLogger.Println(commonUi.Warn("Keeping the custom hosts file record: the mapping may be half applied"))
 		return setupStepResult{
 			err:      addHostsErr,
 			code:     internal.ErrHostsAdd,
-			conserve: []journal.Kind{journal.KindHosts, journal.KindHostFile},
+			conserve: []journal.Kind{journal.KindHostFile},
 		}
 	}
 	return step

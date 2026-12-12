@@ -352,6 +352,13 @@ func TestConfigRevert_UsesTheInjectedJournalSeams(t *testing.T) {
 // not silently drop the flag that undoes a change.
 func TestConfigRevert_EntriesAsConfigExeWritesThemKeepTheirValues(t *testing.T) {
 	tempRevertStore(t)
+	// The entries below (hosts + custom hostFile) make undoneKinds consult
+	// UndoableWithoutElevation, whose default reads the REAL system hosts file
+	// of the machine (SystemHostsHoldsGameDomains -> hosts.Path). The check is
+	// pointed at an empty temporary file (no domains of any game), the outcome
+	// the test already assumes: the hosts record is dropped as "nothing to
+	// undo", deterministically on any machine. Restored by t.Cleanup.
+	tempSystemHostsFile(t, "")
 	path := tempJournalPath(t)
 	// Literal copies of the step entries of setUp.go (which fill GameId and
 	// State themselves before appending).
@@ -391,12 +398,12 @@ func TestConfigRevert_EntriesAsConfigExeWritesThemKeepTheirValues(t *testing.T) 
 			t.Errorf("the flags derived from config.exe's entries should contain %q, got %v", want, calls[0])
 		}
 	}
-	// The custom hosts file keeps the mapping record: the mirrored admin step
-	// of the revert (a custom file was given) conserves it, while the file
-	// itself is deleted.
+	// The revert undoes every recorded change, including the inherited hosts
+	// entry (the elevated admin gate passes here): the custom hosts file run
+	// leaves nothing behind, so the journal is empty.
 	entries := journalUndoableEntries(t, path)
-	if len(entries) != 1 || entries[0].Kind != journal.KindHosts {
-		t.Errorf("only the hosts mapping record should survive the custom hosts file, got %v", entries)
+	if len(entries) != 0 {
+		t.Errorf("nothing should survive the revert of the custom hosts file run, got %v", entries)
 	}
 }
 
@@ -507,5 +514,60 @@ func TestConfigRevert_HeadlessLocalCertElevationIsPerGame(t *testing.T) {
 	}
 	if got := gotKinds["age2"]; len(got) != 1 || got[0] != journal.KindLocalCert {
 		t.Errorf("a custom certificate file keeps the localCert record of age2, got %v", gotKinds)
+	}
+}
+
+// A custom hosts file run must not leave the journal dirty: after the revert
+// of what such a run records there is nothing left to undo, so the launcher
+// stops announcing a revert on every start. The ghost hosts entry an older
+// journal carries goes away with it.
+func TestConfigRevert_CustomHostsFileSetupLeavesNothingBehind(t *testing.T) {
+	tempRevertStore(t)
+	// Same reach as in TestConfigRevert_EntriesAsConfigExeWritesThemKeepTheirValues:
+	// hosts + custom hostFile make undoneKinds consult UndoableWithoutElevation,
+	// which reads the machine's REAL hosts file by default. An empty temporary
+	// file (no domains) is the outcome the test assumes: the inherited hosts
+	// record is dropped. Restored by t.Cleanup.
+	tempSystemHostsFile(t, "")
+	path := tempJournalPath(t)
+	appendJournalEntries(t, path,
+		journal.Entry{Kind: journal.KindHosts, GameId: "age2", State: journal.StateApplied},
+		journal.Entry{Kind: journal.KindHostFile, GameId: "age2", Params: map[string]string{"path": "/tmp/hosts"}, State: journal.StateApplied},
+	)
+
+	run, _ := recordingRun(nil)
+	r := testReverter(t, deps{journalOpen: journalOpenAt(path)})
+	r.ConfigRevert("", "", false, nil, nil, run)
+
+	if entries := journalUndoableEntries(t, path); len(entries) != 0 {
+		t.Errorf("the journal must be empty after the revert of a custom hosts file run, got %v", entries)
+	}
+}
+
+// The conservation of a real mapping is not dropped either: an inherited hosts
+// entry a run cannot undo stays recorded, so nothing claims the machine is
+// clean while it is not.
+func TestConfigRevert_InheritedHostsEntryIsNotLostWhenTheRunCannotUndoIt(t *testing.T) {
+	tempRevertStore(t)
+	path := tempJournalPath(t)
+	appendJournalEntries(t, path,
+		journal.Entry{Kind: journal.KindHosts, GameId: "age2", State: journal.StateApplied},
+	)
+
+	// A revert whose run fails (here: the elevated removal never happened)
+	// must keep the entry for the next attempt.
+	run, callsFn := recordingRun(func([]string) *exec.Result {
+		return &exec.Result{Err: errors.New("elevation refused"), ExitCode: 1}
+	})
+	r := testReverter(t, deps{journalOpen: journalOpenAt(path)})
+	ok := r.ConfigRevert("", "", false, nil, nil, run)
+	if ok {
+		t.Error("a failed hosts removal must not report the revert as done")
+	}
+	if calls := len(callsFn()); calls != 1 {
+		t.Errorf("expected one revert run, got %d", calls)
+	}
+	if entries := journalUndoableEntries(t, path); len(entries) != 1 || entries[0].Kind != journal.KindHosts {
+		t.Errorf("the hosts entry must be conserved, got %v", entries)
 	}
 }

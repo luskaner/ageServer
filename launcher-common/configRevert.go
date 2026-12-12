@@ -252,7 +252,10 @@ func entryKinds(entries []journal.Entry) []journal.Kind {
 // The elevated removal of the host mappings and the local certificate is gated on
 // the same condition the revert itself uses: a custom hosts file or a custom
 // certificate file makes it keep those records instead of removing them, and it
-// reports success for the rest.
+// reports success for the rest. The one exception is a hosts record of a run that
+// was given its own custom hosts file whose mapping is provably not in the system
+// hosts file: such a record has nothing to undo, and keeping it would leave the
+// journal dirty forever (see UndoableWithoutElevation).
 //
 // The other one is a file kind whose path could not be derived from the entry: the
 // revert deletes files by path, so without one the step is not requested at all and
@@ -260,9 +263,26 @@ func entryKinds(entries []journal.Entry) []journal.Kind {
 // report as undone a file that is still on disk and that nothing would ever clean.
 func undoneKinds(options *ConfigRevertFlagOptions, entries []journal.Entry) []journal.Kind {
 	adminGatePasses := RevertRequiresAdminElevationValues(options.RevertValues)
+	requested := entryKinds(entries)
+	// The admin kinds the gate skipped that provably hold no change at all, which
+	// is the only case where a gated record may be dropped instead of kept. The
+	// check reads the system hosts file, so it only runs when a hosts record is
+	// really there.
+	var undoableAnyway []journal.Kind
+	if !adminGatePasses && slices.Contains(requested, journal.KindHosts) {
+		undoableAnyway, _ = UndoableWithoutElevation(options.RevertValues, []journal.Kind{journal.KindHosts, journal.KindLocalCert})
+		// The drop is explained here and not by the decision, and only for a
+		// record the journal really holds (which is what requested is): the
+		// flags of a run ask for kinds, not for records, and announcing the
+		// removal of one nobody wrote is the noise this explanation replaces.
+		announceHostsRecordNothingToUndo(options.RevertValues, undoableAnyway, requested)
+	}
 	var keptAdmin, keptPath []journal.Kind
-	kinds := slices.DeleteFunc(entryKinds(entries), func(kind journal.Kind) bool {
+	kinds := slices.DeleteFunc(requested, func(kind journal.Kind) bool {
 		if !adminGatePasses && (kind == journal.KindHosts || kind == journal.KindLocalCert) {
+			if slices.Contains(undoableAnyway, kind) {
+				return false
+			}
 			keptAdmin = append(keptAdmin, kind)
 			return true
 		}

@@ -80,6 +80,11 @@ func saveCmdDeps(t *testing.T) {
 	oldJournalMarkApplied := journalMarkAppliedFn
 	oldJournalRemove := journalRemoveFn
 	oldNewSignalChan := newSignalChanFn
+	// The revert's elevation-gate branch consults the system hosts file through
+	// this seam (launcherCommon.UndoableWithoutElevation reads it): leaving the
+	// production default would make a test read the REAL hosts file of the
+	// machine, so it is saved and restored like every other dependency.
+	oldSystemHostsUndoable := systemHostsUndoableWithoutElevationFn
 	t.Cleanup(func() {
 		isAdminFn = oldIsAdmin
 		connectAgentFn = oldConnect
@@ -113,6 +118,7 @@ func saveCmdDeps(t *testing.T) {
 		journalMarkAppliedFn = oldJournalMarkApplied
 		journalRemoveFn = oldJournalRemove
 		newSignalChanFn = oldNewSignalChan
+		systemHostsUndoableWithoutElevationFn = oldSystemHostsUndoable
 	})
 	journalOpenFn = func() (*journal.Journal, error) { return openTempJournal(t), nil }
 	// No test may reach the real config-admin-agent: the default here is "no
@@ -864,23 +870,24 @@ func TestRunSetUpHostsAddFailure(t *testing.T) {
 	if exitCode != internal.ErrHostsAdd {
 		t.Fatalf("exitCode = %d, want ErrHostsAdd %d", exitCode, internal.ErrHostsAdd)
 	}
-	// The hosts-custom step conserves BOTH pending entries (the mapping and the
-	// custom hosts file, which common/hosts may have created before failing),
-	// and nothing is compensated.
+	// The hosts step with a custom hosts file touches no system hosts file, so
+	// the only change it may have made is the custom one: the pending entry of
+	// the file it may have written is conserved, and no hosts entry exists.
 	entries, err := openTempJournal(t).Undoable("age2")
 	if err != nil {
 		t.Fatalf("journal: %v", err)
 	}
-	if len(entries) != 2 {
-		t.Fatalf("journal after the failed hosts step = %v, want the pending hosts and hostFile entries", entries)
+	if len(entries) != 1 {
+		t.Fatalf("journal after the failed hosts step = %v, want only the pending hostFile entry", entries)
 	}
-	for _, entry := range entries {
-		if entry.Kind != journal.KindHosts && entry.Kind != journal.KindHostFile {
-			t.Fatalf("journal after the failed hosts step = %v, want only hosts and hostFile entries", entries)
-		}
-		if entry.State != journal.StatePending {
-			t.Errorf("%s entry state = %s, want pending", entry.Kind, entry.State)
-		}
+	if entries[0].Kind != journal.KindHostFile {
+		t.Fatalf("journal after the failed hosts step = %v, want only the hostFile entry", entries)
+	}
+	if entries[0].State != journal.StatePending {
+		t.Errorf("%s entry state = %s, want pending", entries[0].Kind, entries[0].State)
+	}
+	if entries[0].Params[journal.ParamPath] != "/tmp/hosts" {
+		t.Errorf("hostFile entry params = %v, want path /tmp/hosts", entries[0].Params)
 	}
 }
 

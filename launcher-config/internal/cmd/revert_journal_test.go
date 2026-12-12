@@ -625,3 +625,66 @@ func TestRunRevertProfilesNothingToDoKeepsEntryAndDoesNotClaimRestored(t *testin
 	}
 	assertJournalKinds(t, "age2", journal.KindProfiles)
 }
+
+// A journal written before the custom hosts file recorded ONLY the file (or by
+// a setup that recorded the hosts kind for it) must not keep a ghost hosts
+// entry: the revert clears it instead of leaving the launcher announcing a
+// revert it can never finish on every start. The hostFile entry goes with it:
+// the file the mapping lived in is deleted too.
+func TestRunRevertCustomHostsFileClearsInheritedHostsEntry(t *testing.T) {
+	successfulRevertDeps(t)
+	// The gate branch this run takes (a custom hosts file means no elevation is
+	// needed) consults the system hosts file to decide whether the inherited
+	// hosts entry has anything to undo. The default of
+	// systemHostsUndoableWithoutElevationFn reads the REAL hosts file of the
+	// machine (launcherCommon.UndoableWithoutElevation -> SystemHostsHoldsGameDomains
+	// -> hosts.Path), so the test would only pass on a machine whose age2
+	// domains are commented out. The seam is pinned here: the outcome is
+	// deterministic on every machine, never a property of the machine it runs
+	// on. saveCmdDeps also restores this var, so the test restores it
+	// itself.
+	orig := systemHostsUndoableWithoutElevationFn
+	t.Cleanup(func() { systemHostsUndoableWithoutElevationFn = orig })
+	// "nothing to undo": the hosts record is dropped (same outcome the real
+	// check produced on the machine this test was written on).
+	systemHostsUndoableWithoutElevationFn = func(values *launcherCommonCmd.RevertValues, kinds []journal.Kind) (undoable []journal.Kind, kept []journal.Kind) {
+		return []journal.Kind{journal.KindHosts}, nil
+	}
+	seedJournal(t, "age2", journal.KindHosts, journal.KindHostFile)
+	_, exitCode := runRevert([]string{"--game", "age2", "--ip", "--hostFilePath", filepath.Join(t.TempDir(), "hosts.txt")})
+	if exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want 0", exitCode)
+	}
+	entries, err := openTempJournal(t).Undoable("")
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("journal after the revert holds %v, want it empty (the hosts ghost entry must not survive)", entries)
+	}
+}
+
+// The conservative sibling of the test above: the same revert on a machine
+// where the game's domains ARE still mapped in the system hosts file. The
+// pinned seam answers "the domains ARE there" (nothing is undoable), so the
+// hosts record must NOT be dropped: a lost entry is a change nobody ever
+// undoes. With both tests the outcome holds on any machine, whatever its real
+// hosts file contains.
+func TestRunRevertCustomHostsFileKeepsTheInheritedHostsEntryWhenTheDomainsAreMapped(t *testing.T) {
+	successfulRevertDeps(t)
+	// Same reason as in TestRunRevertCustomHostsFileClearsInheritedHostsEntry:
+	// the seam is pinned so the machine's real hosts file is never read.
+	orig := systemHostsUndoableWithoutElevationFn
+	t.Cleanup(func() { systemHostsUndoableWithoutElevationFn = orig })
+	// "the domains are mapped": the hosts record is kept (the conservative
+	// answer of launcherCommon.UndoableWithoutElevation for a real mapping).
+	systemHostsUndoableWithoutElevationFn = func(values *launcherCommonCmd.RevertValues, kinds []journal.Kind) (undoable []journal.Kind, kept []journal.Kind) {
+		return nil, []journal.Kind{journal.KindHosts}
+	}
+	seedJournal(t, "age2", journal.KindHosts, journal.KindHostFile)
+	_, exitCode := runRevert([]string{"--game", "age2", "--ip", "--hostFilePath", filepath.Join(t.TempDir(), "hosts.txt")})
+	if exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want 0: keeping a provably mapped record is not a failure", exitCode)
+	}
+	assertJournalKinds(t, "age2", journal.KindHosts)
+}

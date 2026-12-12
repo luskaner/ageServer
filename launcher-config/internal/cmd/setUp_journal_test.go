@@ -255,42 +255,28 @@ func TestRunSetUpHostsFailureKeepsPendingEntry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("journal: %v", err)
 	}
-	// The step conserves BOTH records: common/hosts may create or truncate the
-	// custom hosts file before failing, so the mapping and the file may be half
-	// applied. Conserving too much is safe (a revert deletes a missing file as
-	// an idempotent no-op); losing a record is not.
-	if len(entries) != 2 {
-		t.Fatalf("journal after the failed hosts step = %v, want the pending hosts and hostFile entries", entries)
-	}
-	if entries[0].Kind != journal.KindHosts && entries[1].Kind != journal.KindHosts {
-		t.Fatalf("journal after the failed hosts step = %v, want a hosts entry", entries)
-	}
-	if entries[0].Kind != journal.KindHostFile && entries[1].Kind != journal.KindHostFile {
-		t.Fatalf("journal after the failed hosts step = %v, want a hostFile entry", entries)
+	// Only the custom hosts file record is conserved (the hosts kind is never
+	// recorded for a custom-file mapping): the mapping itself lives in the
+	// file, which the revert deletes as a whole.
+	if len(entries) != 1 || entries[0].Kind != journal.KindHostFile {
+		t.Fatalf("journal after the failed hosts step = %v, want the conserved hostFile entry", entries)
 	}
 	for _, entry := range entries {
 		if entry.State != journal.StatePending {
 			t.Errorf("%s entry state = %s, want pending", entry.Kind, entry.State)
 		}
 	}
-	hostFile := entries[0]
-	if hostFile.Kind != journal.KindHostFile {
-		hostFile = entries[1]
-	}
-	if hostFile.Params["path"] != "hosts.txt" {
-		t.Errorf("hostFile entry params = %v, want the requested path", hostFile.Params)
-	}
 }
 
-// When the SECOND Append of the hosts-custom step fails (the mapping record is
-// in, the custom hosts file record is not), the step does not run at all. The
-// already recorded hosts entry stays as a pending ghost, which the revert
-// undoes as an idempotent no-op.
-func TestRunSetUpSecondAppendFailureSkipsHostsStep(t *testing.T) {
+// When the Append of the hosts-custom step fails (the step records ONE entry
+// now: the custom hosts file), the step does not run at all. Nothing is
+// registered in the journal: no ghost entry is left behind for the revert to
+// clean up.
+func TestRunSetUpHostFileAppendFailureSkipsHostsStep(t *testing.T) {
 	successfulSetupDeps(t)
 	forbidCompensation(t)
 	addHostsFn = func(net.IP, string, string, string, bool, func() *exec.Result) (bool, error) {
-		t.Error("the hosts-custom step must not run when its journal records cannot all be written")
+		t.Error("the hosts-custom step must not run when its journal record cannot be written")
 		return true, nil
 	}
 	journalAppendFn = func(j *journal.Journal, entry journal.Entry) error {
@@ -303,13 +289,7 @@ func TestRunSetUpSecondAppendFailureSkipsHostsStep(t *testing.T) {
 	if exitCode != internal.ErrHostsAdd {
 		t.Fatalf("exitCode = %d, want ErrHostsAdd %d", exitCode, internal.ErrHostsAdd)
 	}
-	entries, err := openTempJournal(t).Undoable("age2")
-	if err != nil {
-		t.Fatalf("journal: %v", err)
-	}
-	if len(entries) != 1 || entries[0].Kind != journal.KindHosts || entries[0].State != journal.StatePending {
-		t.Fatalf("journal after the failed append = %v, want only the pending hosts ghost entry", entries)
-	}
+	assertNoJournalEntries(t)
 }
 
 // failAppendRestoreCACert fails both its Append and its Restore and counts the
@@ -566,14 +546,13 @@ func TestRunSetUpJournalParamsAndGameId(t *testing.T) {
 	if err != nil {
 		t.Fatalf("journal: %v", err)
 	}
-	// The admin step succeeded and adds no new kind: it mapped to hosts, whose
-	// entry already exists (the run used a custom hosts file with the same
-	// values), so exactly these eight entries are expected.
+	// The run used a custom hosts file, so the mapping is recorded through the
+	// hostFile entry alone (the hosts kind would claim a system hosts change
+	// this run never made), so exactly these seven entries are expected.
 	want := map[journal.Kind]map[string]string{
 		journal.KindMetadata:    {"dataPath": dir},
 		journal.KindProfiles:    {"dataPath": dir},
 		journal.KindGameCACert:  {"gamePath": gamePath},
-		journal.KindHosts:       {},
 		journal.KindHostFile:    {"path": hostsPath},
 		journal.KindCertFile:    {"path": certPath},
 		journal.KindApiCertFile: {"path": apiCertPath},
@@ -977,5 +956,58 @@ func TestRunSetUpValidDataPathRunsStep(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].Kind != journal.KindMetadata || entries[0].State != journal.StateApplied {
 		t.Fatalf("journal = %v, want the metadata entry applied", entries)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Tarea A: the custom hosts file records NO hosts entry
+// ---------------------------------------------------------------------------
+
+// A mapping written into the CUSTOM hosts file (--hostFilePath) must not record
+// the KindHosts entry: that entry describes a change applied to the SYSTEM
+// hosts file, which this run never touched. Recording it makes the revert
+// conserve it forever (nothing ever removes it) and leaves the launcher
+// announcing a revert on every start.
+func TestRunSetUpCustomHostsFileRecordsNoHostsEntry(t *testing.T) {
+	successfulSetupDeps(t)
+	hostFilePath := filepath.Join(t.TempDir(), "hosts.txt")
+	if _, exitCode := runSetUp([]string{"--game", "age2", "--ip", "127.0.0.2", "--hostFilePath", hostFilePath}); exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want 0", exitCode)
+	}
+	entries, err := openTempJournal(t).Undoable("age2")
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("journal holds %d entries, want exactly the hostFile entry: %v", len(entries), entries)
+	}
+	entry := entries[0]
+	if entry.Kind != journal.KindHostFile {
+		t.Fatalf("the run recorded %s, want only the hostFile entry", entry.Kind)
+	}
+	if entry.Params[journal.ParamPath] != hostFilePath {
+		t.Errorf("hostFile entry params = %v, want path %s", entry.Params, hostFilePath)
+	}
+}
+
+// Control case: a run WITHOUT --hostFilePath maps the SYSTEM hosts file and its
+// entry must keep being recorded (and reverted) as before.
+func TestRunSetUpSystemHostsRecordsHostsEntry(t *testing.T) {
+	successfulSetupDeps(t)
+	if _, exitCode := runSetUp([]string{"--game", "age2", "--ip", "127.0.0.2"}); exitCode != common.ErrSuccess {
+		t.Fatalf("exitCode = %d, want 0", exitCode)
+	}
+	entries, err := openTempJournal(t).Undoable("age2")
+	if err != nil {
+		t.Fatalf("journal: %v", err)
+	}
+	found := false
+	for _, entry := range entries {
+		if entry.Kind == journal.KindHosts {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("journal = %v, want a hosts entry recorded by the admin step", entries)
 	}
 }

@@ -357,16 +357,22 @@ func revertGameCACertStep(active bool) revertStep {
 // Its only report is a raw exit code and the elevated run may have applied any
 // subset of what was asked for, so a failure conserves every requested entry and
 // reports ErrAdminRevert. When the elevation gate skips the run (a custom hosts or
-// certificate file was given) nothing is undone and nothing is removed either: the
-// records stay for a revert that does need elevation, which is the conservative
-// direction (a lost entry is a change nobody ever undoes).
+// certificate file was given) the records it skipped stay for a revert that does
+// need elevation, which is the conservative direction (a lost entry is a change
+// nobody ever undoes) -- except for a hosts record whose mapping is provably not
+// in the system hosts file: such a record has nothing to undo, and keeping it is
+// what left the launcher announcing a revert it could never finish on every start
+// (see launcherCommon.UndoableWithoutElevation).
 func revertAdminStep(hostsRequested bool, localCertRequested bool, agentPresent *bool) revertStep {
 	requested := requestedAdminKinds(hostsRequested, localCertRequested)
 	step := revertStep{requested: requested}
 	step.run = func() revertStepResult {
 		if !launcherCommon.RevertRequiresAdminElevationValues(revertValues) {
-			commonLogger.Println(commonUi.Warn("Keeping the %v records: removing them from the system needs elevation and a custom hosts or certificate file was given", requested))
-			return revertStepResult{code: common.ErrSuccess}
+			undoable, kept := systemHostsUndoableWithoutElevationFn(revertValues, requested)
+			if len(kept) > 0 {
+				commonLogger.Println(commonUi.Warn("Keeping the %v records: removing them from the system needs elevation and a custom hosts or certificate file was given", kept))
+			}
+			return revertStepResult{code: common.ErrSuccess, kinds: undoable}
 		}
 		agentConnected := connectAgentFn() == nil
 		if agentConnected {

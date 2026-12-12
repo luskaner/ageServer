@@ -13,6 +13,7 @@ import (
 	"github.com/luskaner/ageServer/common/game"
 	"github.com/luskaner/ageServer/common/hosts"
 	launcherCommon "github.com/luskaner/ageServer/launcher-common"
+	launcherCommonCmd "github.com/luskaner/ageServer/launcher-common/cmd/config"
 	"github.com/luskaner/ageServer/launcher-common/journal"
 	commonUserData "github.com/luskaner/ageServer/launcher-common/userData"
 	"github.com/luskaner/ageServer/launcher-config/internal"
@@ -111,6 +112,15 @@ var newSignalChanFn = func() chan os.Signal {
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
 	return sigs
+}
+
+// systemHostsUndoableWithoutElevationFn is the check the revert makes about a
+// hosts record the elevation gate skipped: whether the mapping it describes is
+// still in the system hosts file. It is the seam of the one piece of evidence a
+// revert has about that record (launcherCommon.UndoableWithoutElevation reads the
+// system hosts file), so a test can describe the machine's hosts as it needs.
+var systemHostsUndoableWithoutElevationFn = func(values *launcherCommonCmd.RevertValues, kinds []journal.Kind) (undoable []journal.Kind, kept []journal.Kind) {
+	return launcherCommon.UndoableWithoutElevation(values, kinds)
 }
 
 // Mirror of launcher-config-admin/internal/errors.go.
