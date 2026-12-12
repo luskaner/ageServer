@@ -21,6 +21,7 @@ import (
 	launcherCommon "github.com/luskaner/ageServer/launcher-common"
 	"github.com/luskaner/ageServer/launcher-common/cmd/agent"
 	"github.com/luskaner/ageServer/launcher-common/cmdlog"
+	"github.com/luskaner/ageServer/launcher-common/journal"
 	"github.com/luskaner/ageServer/launcher-common/serverKill"
 )
 
@@ -53,6 +54,13 @@ var (
 	gameLogsCopyFn                  = gameLogs.CopyGameLogs
 	rebroadcastFn                   = rebroadcastBattleServer
 	commonProcessProcessesByNamesFn = commonProcess.ProcessesByNames
+	// configJournalUndoableFn reads the journal the setup writes: it is the only
+	// account of what this machine still has applied, and it is what the closing
+	// line of a run that never saw the game consults before saying anything
+	// about it. It is indirected for the same reason as the rest of the block:
+	// so a test can describe a journal (empty, holding entries, unreadable)
+	// without writing one into the user's profile.
+	configJournalUndoableFn = journalUndoable
 	// The buffer only decides where the wrapped work is logged, never whether it
 	// runs. commonLogger.Root.Buffer is nil-safe and still calls fn(nil) on a nil
 	// logger, so delegating straight to it means a run that was started without a
@@ -240,6 +248,48 @@ func Cleanup(values *agent.Values, exitCode *ExitCode) {
 	})
 }
 
+// journalUndoable is how the run asks the journal what is still applied: the
+// entries of this game that a revert would have to undo (pending and applied
+// alike, which is what Undoable returns).
+//
+// A journal that cannot be read is not "nothing applied": it is a state nobody
+// knows, and the caller says so instead of guessing. A missing journal is not an
+// error either (a machine that never had a setup has no file), it simply holds
+// no entry.
+func journalUndoable(values *agent.Values) (int, error) {
+	j, err := journal.OpenAt(journal.DefaultPath())
+	if err != nil {
+		return 0, err
+	}
+	entries, err := j.Undoable(values.GameId)
+	if err != nil {
+		return 0, err
+	}
+	return len(entries), nil
+}
+
+// configurationLeft says what the machine is left with after a run that never
+// saw the game, and how to undo it.
+//
+// It is read from the journal, never asserted: the age2/2026-12-12T02-46-57 run
+// hit the timeout with an empty journal and the log still said the configuration
+// "is left applied", which sent the reader looking for a hosts entry and a
+// certificate that did not exist. The three answers below are the only three
+// there are — something to undo, nothing to undo, and a journal nobody can read
+// — and each one names the exact command the reader can run.
+func configurationLeft(values *agent.Values) string {
+	undo := executables.NativeFileName(false, executables.LauncherConfig) + " revert"
+	pending, err := configJournalUndoableFn(values)
+	switch {
+	case err != nil:
+		return fmt.Sprintf("Whether any change is still applied is unknown, because the configuration journal could not be read: %v. `%s` undoes whatever is left, and the next launcher run reverts it too.", err, undo)
+	case pending > 0:
+		return fmt.Sprintf("The configuration is left applied (the game may still be starting and needs it): the next launcher run reverts it, and `%s` reverts it now.", undo)
+	default:
+		return "Nothing is left applied: the configuration journal holds no entry for this game, so there is nothing to undo."
+	}
+}
+
 // Watch is the session: find the game, stay out of its way until it closes, and
 // then put the machine back.
 //
@@ -289,13 +339,20 @@ func Watch(ctx context.Context, values *agent.Values, exitCode *ExitCode, cleanu
 			return
 		}
 		teardown = false
-		cmdlog.Fail("Failed to find the game.")
+		// One conclusion, in two lines that say different things: what failed,
+		// and what the machine is left with. They used to be the same sentence
+		// twice — "Failed to find the game." and then the same failure again as
+		// a note — the first one prefixed as a failure and the second one
+		// asserting that the configuration was left applied without looking at
+		// anything. A reader of that pair cannot tell a decision (the
+		// configuration stays, because a game that is still starting needs it)
+		// from a step that broke.
+		cmdlog.Fail("Failed to find the game: no process named %v appeared within %s.", values.ProcessNames, oneMinuteWaitTimeout)
 		// The one thing this run can no longer fix is the reader's doubt about
 		// the state of the machine, so it says what it left behind and how to
 		// undo it. Without this line the log ends at the failure and the user has
 		// to guess whether the hosts file and the certificate are still there.
-		cmdlog.Info("No process named %v appeared within %s, so the configuration is left applied: the game may still be starting and needs it. The next launcher run reverts it, and `%s revert` reverts it now.",
-			values.ProcessNames, oneMinuteWaitTimeout, executables.NativeFileName(false, executables.LauncherConfig))
+		cmdlog.Info("%s", configurationLeft(values))
 		exitCode.SetIfSuccess(internal.ErrGameTimeoutStart)
 		return
 	}
