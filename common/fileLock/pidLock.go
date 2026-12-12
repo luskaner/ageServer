@@ -3,6 +3,7 @@ package fileLock
 import (
 	"encoding/binary"
 	"errors"
+	"io/fs"
 	"os"
 
 	"github.com/luskaner/ageServer/common/process"
@@ -22,6 +23,7 @@ var (
 	// Injectables for tests.
 	osExecutableFn   = os.Executable
 	processProcessFn = process.Process
+	pidPathsFn       = process.PidPaths
 	fileTruncateFn   = func(f *os.File, size int64) error { return f.Truncate(size) }
 	fileWriteFn      = func(f *os.File, data []byte) (int, error) { return f.Write(data) }
 )
@@ -32,18 +34,49 @@ func openFile() (err error, f *os.File) {
 	if err != nil {
 		return
 	}
-	var pidPath string
 	var proc *os.Process
-	pidPath, proc, err = processProcessFn(exe)
-	if err != nil {
+	if _, proc, err = processProcessFn(exe); err != nil {
 		return
 	}
 	if proc != nil {
 		err = ErrAlreadyRunning
 		return
 	}
-	f, err = os.OpenFile(pidPath, os.O_CREATE|os.O_WRONLY, 0644)
+	f, err = openPidFile(pidPathsFn(exe))
 	return
+}
+
+// openPidFile opens the first pid file candidate this process can write.
+//
+// The candidates are the ones process.Process scans (the temp folder and the
+// executable's own folder), but only the first used to be opened. A left-over
+// file the process cannot write — an orphan from a run at another integrity
+// level, a read-only file, another user's file in a shared temp folder — then
+// stopped the program with "access denied" while nothing was running and a pid
+// file it could hold was sitting next to the executable. Such a candidate is
+// skipped and the next one is tried; when none can be opened the first error is
+// returned, because that is why no lock was possible.
+//
+// Every other failure (a missing directory, a full disk) would hit every
+// candidate as well, so it is reported instead of retried.
+func openPidFile(paths []string) (*os.File, error) {
+	var firstErr error
+	for _, path := range paths {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0644)
+		if err == nil {
+			return f, nil
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+		if !errors.Is(err, fs.ErrPermission) {
+			return nil, err
+		}
+	}
+	if firstErr == nil {
+		firstErr = errors.New("no pid file candidate")
+	}
+	return nil, firstErr
 }
 
 func writePid(f *os.File) error {

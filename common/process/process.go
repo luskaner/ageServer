@@ -26,7 +26,8 @@ var procSignalFn = func(p *os.Process, sig os.Signal) error { return p.Signal(si
 var procKillFn = func(p *os.Process) error { return p.Kill() }
 var filepathAbsFn = filepath.Abs
 
-// getPidPaths returns the candidate pid file locations for an executable.
+// PidPaths returns the candidate pid file locations for an executable, in the
+// order a lock tries them: the temp folder first, then the executable's own.
 //
 // The temp candidate is keyed on the base name, so it does not care how the
 // caller spells the path. The exe-dir candidate used to be filepath.Dir of
@@ -39,9 +40,10 @@ var filepathAbsFn = filepath.Abs
 // two different pid files and each conclude the other process was not running.
 //
 // Resolving to an absolute path first anchors the candidate to the target's
-// real directory whatever the current working directory is, which is what
-// PidLock writes to.
-func getPidPaths(exePath string) (paths []string) {
+// real directory whatever the current working directory is. PidLock takes the
+// first candidate it can write (see common/fileLock.openPidFile), because a
+// candidate whose file it cannot write is not a lock it can hold.
+func PidPaths(exePath string) (paths []string) {
 	name := common.Name + "-" + filepath.Base(exePath) + ".pid"
 	tmp := osTempDirFn()
 	if tmp != "" {
@@ -68,7 +70,7 @@ func getPidPaths(exePath string) (paths []string) {
 var ErrStartTimeMismatch = errors.New("process start time mismatch")
 
 func Process(exe string) (pidPath string, proc *os.Process, err error) {
-	pidPaths := getPidPaths(exe)
+	pidPaths := PidPaths(exe)
 	// inconclusive is the first candidate whose payload could not be turned into
 	// a verdict: its start time could not be obtained, so neither "the process is
 	// gone" nor "it is running" can be concluded from it. The other candidates

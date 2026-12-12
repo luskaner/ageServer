@@ -25,7 +25,7 @@ func TestProcessEmptyPidFileIsNotRemovedNorReportedDead(t *testing.T) {
 	origTemp := osTempDirFn
 	defer func() { osTempDirFn = origTemp }()
 	osTempDirFn = func() string { return "" }
-	pidPath := getPidPaths(exe)[0]
+	pidPath := PidPaths(exe)[0]
 	if err := os.WriteFile(pidPath, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestProcessUnreadablePidFileIsNotRemoved(t *testing.T) {
 	origTemp := osTempDirFn
 	defer func() { osTempDirFn = origTemp }()
 	osTempDirFn = func() string { return "" }
-	pidPath := getPidPaths(exe)[0]
+	pidPath := PidPaths(exe)[0]
 	if err := os.WriteFile(pidPath, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestProcessTransientStartTimeErrorKeepsPidFileAndIsNotDead(t *testing.T) {
 	origTemp := osTempDirFn
 	defer func() { osTempDirFn = origTemp }()
 	osTempDirFn = func() string { return "" }
-	pidPath := getPidPaths(exe)[0]
+	pidPath := PidPaths(exe)[0]
 	data := make([]byte, PidFileSize)
 	binary.LittleEndian.PutUint64(data[0:8], uint64(4242))
 	binary.LittleEndian.PutUint64(data[8:16], uint64(999))
@@ -181,7 +181,7 @@ func TestProcessStartTimeMismatchRemovesTheOrphan(t *testing.T) {
 	origTemp := osTempDirFn
 	defer func() { osTempDirFn = origTemp }()
 	osTempDirFn = func() string { return "" }
-	pidPath := getPidPaths(exe)[0]
+	pidPath := PidPaths(exe)[0]
 	data := make([]byte, PidFileSize)
 	binary.LittleEndian.PutUint64(data[0:8], uint64(os.Getpid()))
 	binary.LittleEndian.PutUint64(data[8:16], uint64(1))

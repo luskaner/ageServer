@@ -15,9 +15,9 @@ import (
 // "nothing is running" case.
 func TestProcessStalePidFileReturnsCleanState(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "ghost-process.exe")
-	pidPaths := getPidPaths(exe)
+	pidPaths := PidPaths(exe)
 	if len(pidPaths) == 0 {
-		t.Fatal("getPidPaths returned no candidates")
+		t.Fatal("PidPaths returned no candidates")
 	}
 	stale := pidPaths[0]
 	t.Cleanup(func() {
@@ -50,7 +50,7 @@ func TestProcessStalePidFileReturnsCleanState(t *testing.T) {
 
 func TestProcessNoPidFileAtAll(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "never-ran.exe")
-	for _, p := range getPidPaths(exe) {
+	for _, p := range PidPaths(exe) {
 		_ = os.Remove(p)
 	}
 	pidPath, proc, err := Process(exe)
@@ -64,7 +64,7 @@ func TestProcessNoPidFileAtAll(t *testing.T) {
 
 func TestGetPidPathsIncludesTempAndExeDir(t *testing.T) {
 	exe := filepath.Join("some", "dir", "tool.exe")
-	paths := getPidPaths(exe)
+	paths := PidPaths(exe)
 	wantTemp := filepath.Join(os.TempDir(), common.Name+"-tool.exe.pid")
 	found := false
 	for _, p := range paths {
@@ -78,7 +78,7 @@ func TestGetPidPathsIncludesTempAndExeDir(t *testing.T) {
 	last := paths[len(paths)-1]
 	// The candidate is anchored to the target's real directory, so a relative
 	// exe path is resolved against the cwd first rather than kept as a
-	// cwd-relative fragment. See getPidPaths.
+	// cwd-relative fragment. See PidPaths.
 	wantDir := filepath.Dir(exe)
 	if abs, err := filepath.Abs(exe); err == nil {
 		wantDir = filepath.Dir(abs)
@@ -129,7 +129,7 @@ func TestGetPidPathsSpellingIndependent(t *testing.T) {
 
 	// config.exe chdir'd into bin/ and passes the bare name.
 	cwd = binDir
-	fromBin := getPidPaths(`config-admin-agent.exe`)
+	fromBin := PidPaths(`config-admin-agent.exe`)
 	if len(fromBin) != 1 {
 		t.Fatalf("expected only the exe-dir candidate, got %v", fromBin)
 	}
@@ -139,7 +139,7 @@ func TestGetPidPathsSpellingIndependent(t *testing.T) {
 
 	// The launcher chdir'd into bin's parent and passes bin\<name>.
 	cwd = root
-	fromParent := getPidPaths(filepath.Join("bin", "config-admin-agent.exe"))
+	fromParent := PidPaths(filepath.Join("bin", "config-admin-agent.exe"))
 	if len(fromParent) != 1 {
 		t.Fatalf("expected only the exe-dir candidate, got %v", fromParent)
 	}
@@ -163,7 +163,7 @@ func TestGetPidPathsAbsFailureFallsBack(t *testing.T) {
 	osStatFn = func(string) (os.FileInfo, error) { return nil, os.ErrNotExist }
 	filepathAbsFn = func(string) (string, error) { return "", errors.New("no cwd") }
 
-	paths := getPidPaths(filepath.Join("bin", "tool.exe"))
+	paths := PidPaths(filepath.Join("bin", "tool.exe"))
 	if len(paths) != 1 {
 		t.Fatalf("expected 1 candidate, got %v", paths)
 	}

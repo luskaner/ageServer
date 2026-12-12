@@ -12,7 +12,7 @@ import (
 )
 
 func TestGetPidPaths(t *testing.T) {
-	paths := getPidPaths("/fake/dir/server.exe")
+	paths := PidPaths("/fake/dir/server.exe")
 	if len(paths) == 0 {
 		t.Fatal("getPidPaths should return at least one path")
 	}
@@ -29,7 +29,7 @@ func TestGetPidPathsInjectable(t *testing.T) {
 	defer func() { osTempDirFn = tmpOrig }()
 	osTempDirFn = func() string { return tmpDir }
 
-	paths := getPidPaths(filepath.Join(tmpDir, "game.exe"))
+	paths := PidPaths(filepath.Join(tmpDir, "game.exe"))
 	if len(paths) < 1 {
 		t.Fatal("expected at least 1 path")
 	}
@@ -43,7 +43,7 @@ func TestGetPidPathsTempDirEmpty(t *testing.T) {
 	defer func() { osTempDirFn = tmpOrig }()
 	osTempDirFn = func() string { return "" }
 
-	paths := getPidPaths("/fake/server.exe")
+	paths := PidPaths("/fake/server.exe")
 	if len(paths) != 1 {
 		t.Errorf("expected 1 path when tmpDir empty, got %d: %v", len(paths), paths)
 	}
@@ -61,7 +61,7 @@ func TestGetPidPathsTempDirStatError(t *testing.T) {
 		return nil, os.ErrNotExist
 	}
 
-	paths := getPidPaths("/fake/server.exe")
+	paths := PidPaths("/fake/server.exe")
 	if len(paths) != 1 {
 		t.Errorf("expected 1 path when stat fails, got %d", len(paths))
 	}
@@ -98,9 +98,9 @@ func TestGetPidPathsAllGames(t *testing.T) {
 		"/fake/AoMRT_s.exe",
 	}
 	for _, exe := range exes {
-		paths := getPidPaths(exe)
+		paths := PidPaths(exe)
 		if len(paths) == 0 {
-			t.Errorf("getPidPaths(%q) returned empty", exe)
+			t.Errorf("PidPaths(%q) returned empty", exe)
 		}
 	}
 }
@@ -280,7 +280,7 @@ func TestProcessCorruptedPidFile(t *testing.T) {
 	dir := t.TempDir()
 	fakeExe := filepath.Join(dir, "game.exe")
 	// Create a corrupted pid file (wrong size) at the expected location
-	pidPath := getPidPaths(fakeExe)[0]
+	pidPath := PidPaths(fakeExe)[0]
 	if err := os.WriteFile(pidPath, []byte("corrupted"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestProcessCorruptedPidFile(t *testing.T) {
 func TestProcessOrphanPidFileRemoved(t *testing.T) {
 	dir := t.TempDir()
 	fakeExe := filepath.Join(dir, "game.exe")
-	pidPath := getPidPaths(fakeExe)[0]
+	pidPath := PidPaths(fakeExe)[0]
 	data := make([]byte, PidFileSize)
 	binary.LittleEndian.PutUint64(data[0:8], uint64(4_000_000_000)) // dead PID
 	binary.LittleEndian.PutUint64(data[8:16], 0)
@@ -553,7 +553,7 @@ func TestKillIntegration(t *testing.T) {
 	dir := t.TempDir()
 	// Use a fake exe path that getPidPaths will resolve to our temp file
 	fakeExe := filepath.Join(dir, "integration.exe")
-	pidPath := getPidPaths(fakeExe)[0]
+	pidPath := PidPaths(fakeExe)[0]
 	// Ensure the dir for pidPath exists (it is os.TempDir() or exe dir)
 	if err := os.MkdirAll(filepath.Dir(pidPath), 0755); err != nil {
 		t.Fatal(err)

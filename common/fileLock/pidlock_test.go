@@ -3,6 +3,7 @@ package fileLock
 import (
 	"encoding/binary"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -345,6 +346,123 @@ func TestPidLockLockWritePidError(t *testing.T) {
 	// After write failure, clean should have been called, file should be closed
 	if f.Name() != "" {
 		_ = os.Remove(f.Name())
+	}
+}
+
+// injectPidPaths points the pid lock at the given candidates without asking the
+// machine: the drop-in for the paths process.PidPaths would return.
+func injectPidPaths(t *testing.T, paths ...string) {
+	t.Helper()
+	origPaths, origExe, origProcess := pidPathsFn, osExecutableFn, processProcessFn
+	t.Cleanup(func() { pidPathsFn, osExecutableFn, processProcessFn = origPaths, origExe, origProcess })
+	pidPathsFn = func(string) []string { return paths }
+	osExecutableFn = func() (string, error) { return paths[0] + ".exe", nil }
+	processProcessFn = func(string) (string, *os.Process, error) { return "", nil, nil }
+}
+
+// unwritablePidFile creates a pid file this process cannot open for writing. It
+// skips the test when the platform lets the write through anyway (a root or
+// elevated runner ignores the read-only bit), because then the case under test
+// cannot be built.
+func unwritablePidFile(t *testing.T, path string) {
+	t.Helper()
+	if err := os.WriteFile(path, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0444); err != nil {
+		t.Skipf("cannot make %s read-only: %v", path, err)
+	}
+	// Registered after t.TempDir's cleanup, so it runs before it and the
+	// read-only file does not fail the removal of the folder.
+	t.Cleanup(func() { _ = os.Chmod(path, 0644) })
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0644)
+	if err == nil {
+		_ = f.Close()
+		t.Skip("the pid file is still writable after chmod; this runner ignores the read-only bit")
+	}
+}
+
+// Regression: a left-over pid file the process cannot write (an orphan from a
+// run at another integrity level, a read-only file) stopped the launcher with
+// "access denied" although nothing was running, while a pid file it could hold
+// was sitting next to the executable.
+func TestOpenFileSkipsUnwritableCandidate(t *testing.T) {
+	blocked := filepath.Join(t.TempDir(), "blocked.pid")
+	unwritablePidFile(t, blocked)
+	want := filepath.Join(t.TempDir(), "free.pid")
+	injectPidPaths(t, blocked, want)
+
+	err, f := openFile()
+	if err != nil {
+		t.Fatalf("openFile: %v", err)
+	}
+	defer func() { _ = f.Close() }()
+	if f.Name() != want {
+		t.Fatalf("opened %q, want %q", f.Name(), want)
+	}
+}
+
+// A candidate that fails for another reason (a missing folder) is reported as
+// it is: the next candidate would fail the same way, so it is not retried.
+func TestOpenFileReportsOtherCandidateErrors(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing", "pid.pid")
+	injectPidPaths(t, missing, filepath.Join(t.TempDir(), "free.pid"))
+
+	err, f := openFile()
+	if err == nil {
+		_ = f.Close()
+		t.Fatal("openFile succeeded on a missing folder")
+	}
+	if f != nil {
+		t.Fatal("openFile returned a file with its error")
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("error = %v, want a not-exist error", err)
+	}
+}
+
+func TestOpenFileReportsTheFirstCandidateWhenNoneIsWritable(t *testing.T) {
+	first := filepath.Join(t.TempDir(), "first.pid")
+	second := filepath.Join(t.TempDir(), "second.pid")
+	unwritablePidFile(t, first)
+	unwritablePidFile(t, second)
+	injectPidPaths(t, first, second)
+
+	err, f := openFile()
+	if err == nil {
+		_ = f.Close()
+		t.Fatal("openFile succeeded without a writable candidate")
+	}
+	if f != nil {
+		t.Fatal("openFile returned a file with its error")
+	}
+	var pathErr *fs.PathError
+	if !errors.As(err, &pathErr) || pathErr.Path != first {
+		t.Fatalf("error = %v, want the failure of %q", err, first)
+	}
+}
+
+// The whole cycle on the fallback candidate: the lock is written where it can
+// be taken and removed from there, so it does not leave a pid file behind.
+func TestPidLockLockUsesWritableCandidate(t *testing.T) {
+	blocked := filepath.Join(t.TempDir(), "blocked.pid")
+	unwritablePidFile(t, blocked)
+	want := filepath.Join(t.TempDir(), "free.pid")
+	injectPidPaths(t, blocked, want)
+
+	pl := &PidLock{}
+	if err := pl.Lock(); err != nil {
+		t.Fatalf("Lock: %v", err)
+	}
+	data, err := os.ReadFile(want)
+	if err != nil || len(data) != process.PidFileSize {
+		t.Fatalf("pid file = %d bytes, err = %v; want %d bytes", len(data), err, process.PidFileSize)
+	}
+	if err := pl.Unlock(); err != nil {
+		t.Fatalf("Unlock: %v", err)
+	}
+	if _, err := os.Stat(want); !os.IsNotExist(err) {
+		t.Fatal("the pid file must be removed from where the lock was taken")
 	}
 }
 
