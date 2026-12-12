@@ -61,7 +61,27 @@ func Execute() (err error, exitCode int) {
 // outlives the launcher and prints to a console nobody is watching, so what is
 // left of a run is its notification and its log.
 func runRoot(_ *pflag.FlagSet) (err error, exitCode int) {
-	commonLogger.Initialize(os.Stdout)
+	// The plain sink is deliberately NOT the console. The launcher starts the
+	// agent with both standard streams pointing at the run's agent.txt, and
+	// cmdlog already renders every message to that console, so a common logger
+	// pointed at os.Stdout wrote each message a second time — with a timestamp
+	// and a |MAIN| prefix — into the very same file the rendering went to: one
+	// message, two lines. The renderer owns the process output; the plain text is
+	// the file log's copy (the buffer, exactly as in every other program here),
+	// and a run without a session log still says everything it has to say through
+	// the rendered line the launcher captures.
+	commonLogger.Initialize(nil)
+	// The plain copy above is buffered, so it needs a flush on the way out and
+	// exactly one: a buffer nobody drains is the session file that never existed,
+	// and a second flush would be a copy of a copy. A defer is what makes it once
+	// and on every path — a run that failed, one the deadline of the game cut
+	// short, one stopped from the tray and one that never got past the pid lock
+	// all leave through this line, and the first three are the ones whose log
+	// somebody has to read afterwards. It runs last on purpose: what recordOutcome
+	// and announce add to the buffer on their way out belongs in the file too. A
+	// run without a log root has no file behind the buffer, and the call is a no-op
+	// there.
+	defer commonLogger.CloseFileLog()
 	lock := createLockFn()
 	if err = lock.Lock(); err != nil {
 		cmdlog.Fail("Failed to lock pid file. Kill process agent if it is running in your task manager.")
