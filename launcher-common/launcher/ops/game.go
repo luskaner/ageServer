@@ -5,6 +5,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/luskaner/ageServer/common"
 	"github.com/luskaner/ageServer/common/executables"
@@ -167,6 +168,16 @@ func (c *Config) LaunchAgentAndGame(executer base.Executor, customExecutor custo
 		return
 	}
 
+	// Said before the client is started, not after: when the client is the
+	// emulator's ColdClientLoader, the game it starts is the one its ini names,
+	// and a run that launches one game while the ini names another has nothing
+	// else to go on once the loader has exited.
+	warnIfColdClientLoaderTargetsAnotherGame(customExecutor, c.gameId, c.report())
+	// The client is either the game or a launcher that starts it and exits, and
+	// the two cannot be read the same way once the process is started (see the
+	// branch below).
+	loader := isColdClientLoader(customExecutor.Executable)
+
 	if result = executer.Do(args, func(options commonExecutor.Options) {
 		commonLogger.Println("start game", options.String())
 	}); !result.Success() && result.Err != nil {
@@ -179,14 +190,147 @@ func (c *Config) LaunchAgentAndGame(executer base.Executor, customExecutor custo
 			})
 		}
 	}
+	// The ColdClientLoader is not the game: it starts the executable its ini
+	// names and exits, so the end of the process this run started says nothing
+	// about the game by itself, and neither does an error-free Result (a loader
+	// that started the game and one that gave up at once come back the same
+	// way). The only thing that tells those apart is whether the game's process
+	// is there, and that is asked for the loader alone: any other client is the
+	// game itself, launched fire-and-forget, and a probe or a wait there would
+	// turn today's "Game started." into a step that sits and guesses.
+	if loader && result.Err == nil {
+		// A loader that ended with code 0 and left no game behind cannot be told
+		// apart from a launch that worked: Result.ExitCode == 0 IS
+		// Result.Success(), the shape a working launch comes back with, and the
+		// run has never failed it. Only what the step can prove is reported
+		// below.
+		endedCleanly := result.Success() && result.Pid == 0
+		if !endedCleanly && !c.coldClientLoaderStartedTheGame(result) {
+			exitCode = launcher.ErrGameLauncherStart
+			c.reportLaunchEnded(executer, result)
+			c.KillAgent()
+			return
+		}
+		c.report().Ok("Game started.")
+		return
+	}
 	if !result.Success() {
 		exitCode = launcher.ErrGameLauncherStart
 		if result.Err != nil {
 			c.report().Fail("Game failed to start. Error message: %s", result.Err.Error())
+		} else {
+			c.reportLaunchEnded(executer, result)
 		}
 		c.KillAgent()
 	} else {
 		c.report().Ok("Game started.")
 	}
 	return
+}
+
+// coldClientLoaderGameWait bounds how long a launch through the ColdClientLoader
+// is given for the game to appear.
+//
+// It is not a wait for the loader (the loader ends as soon as it has started the
+// game): it is the room a game needs between being started and being a process
+// the launcher can see. Nothing the run says depends on it: a launch whose loader
+// is still running when it runs out is not judged at all, so the bound only
+// decides how long the step looks, never what it claims.
+const coldClientLoaderGameWait = 5 * time.Second
+
+// coldClientLoaderGamePoll is how often that window looks again.
+const coldClientLoaderGamePoll = 250 * time.Millisecond
+
+// coldClientLoaderStartedTheGame reports whether the game behind a
+// ColdClientLoader launch is running, which is the only thing that can tell a
+// launch that worked from the one of age2/2026-12-12T02-46-57.
+//
+// The loader is not the game: it reads its ini, starts the executable named
+// there, and exits. So its end is the normal case even when the launch worked
+// (the release loader exits as soon as it has injected, and the exit code the
+// run had nothing to read was 3 while the ini named AoE3). What decides is the
+// game's process, and there are two ways to ask:
+//
+//   - Result.Pid == 0 is the executor saying the loader already ended (the shape
+//     a Wait:true/ExitCode:true launch comes back with). The loader exits once it
+//     has started the game, so one look at the process seam answers it and a
+//     window there would only delay the news.
+//   - Result.Pid != 0 is the fire-and-forget chain this launcher uses today: the
+//     loader was started this instant and the game cannot be up yet, so the
+//     window is what gives it the time to appear. It looks at the process table,
+//     not at the seam, because the game keeps no pid file the seam could read
+//     (gameProcessInTable).
+//
+// The launch cannot be turned into a Wait:true/ExitCode:true one from here
+// either: the Options a client is started with are assembled inside custom.Exec
+// (common/game/executor/custom), which starts it with Pid:true and Wait:false and
+// hands its optionsFn a copy, so changing them is a change of common/** and not
+// of this package. Result.Pid is therefore the only "the process has ended"
+// signal this package has, and the fire-and-forget case needs the window.
+//
+// Neither waits on anything unbounded: the window is a deadline on a loop that
+// ends either with an answer or with the loader still alive, and a loader still
+// alive after the window is a launch this step cannot call failed (it has not
+// failed: it is on its way). The run then keeps the answer it gave before, which
+// is the process it launched being there.
+func (c *Config) coldClientLoaderStartedTheGame(result *commonExecutor.Result) bool {
+	if result.Pid == 0 {
+		return gameProcessBySeam(c.gameId)
+	}
+	deadline := time.Now().Add(coldClientLoaderGameWait)
+	for time.Now().Before(deadline) {
+		if gameProcessBySeam(c.gameId) || gameProcessInTable(c.gameId) {
+			return true
+		}
+		time.Sleep(coldClientLoaderGamePoll)
+	}
+	// Still in the process table after the window: the loader has not failed, it
+	// is still on its way. A step that cannot tell cannot say it failed.
+	return anyProcessExists([]string{coldClientLoaderExe})
+}
+
+// reportLaunchEnded reports a launch whose process already ended, saying which
+// code it ended with and what is behind it.
+//
+// It is not the same as a launch that could not start: there was no error at all,
+// the process ran and returned a code of its own. What was launched is the
+// client's launcher, not the game, so that code is the whole of what the step
+// knows, and "Game started." was a claim it could not make. The
+// age2/2026-12-12T02-46-57 run is that case: steamclient_loader_x64.exe exited
+// immediately (its ColdClientLoader.ini pointed at another game), the run said
+// "Game started.", and nothing happened while nothing said why.
+func (c *Config) reportLaunchEnded(executer base.Executor, result *commonExecutor.Result) {
+	if result.ExitCode != common.ErrSuccess {
+		c.report().Fail("Game failed to start: the launcher process exited with exit code %d before the game appeared.", result.ExitCode)
+	} else {
+		c.report().Fail("Game failed to start: the launcher process ended before the game appeared.")
+	}
+	c.report().Fail("Likely causes: %s.", strings.Join(likelyCauses(executer), "; "))
+}
+
+// likelyCauses names the reasons a launcher ends at once with no game behind it,
+// in the order they are worth checking on the platform the run is on.
+//
+// It is the only help the step can give without touching the machine: the run
+// launched a process that is gone, and what is left is the list of things that
+// make that happen.
+func likelyCauses(executer base.Executor) []string {
+	steamProcess, _, xboxProcess := executer.GameProcesses()
+	var causes []string
+	if steamProcess {
+		causes = append(causes,
+			"Steam is not running",
+			"the game is not installed in the library Steam was told to open",
+		)
+	}
+	if xboxProcess {
+		causes = append(causes,
+			"the Xbox app is not running or the account is not signed in",
+		)
+	}
+	if len(causes) == 0 {
+		causes = append(causes, "the game executable is not where the configuration says it is")
+	}
+	causes = append(causes, "the client's launcher is configured for another executable")
+	return causes
 }
