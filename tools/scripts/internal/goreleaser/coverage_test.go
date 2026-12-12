@@ -71,6 +71,54 @@ func TestGenerateCurrentExcludesWindows7Builds(t *testing.T) {
 	}
 }
 
+// GoReleaser refuses a project with two builds that share an ID. The server
+// and launcher archives both ship their configurator under the name `config`,
+// and the ID is built from that destination, so the generator has to keep the
+// IDs unique across archives.
+func TestGeneratedBuildIDsAreUnique(t *testing.T) {
+	dir := t.TempDir()
+	original, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(original) })
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Generate(); err != nil {
+		t.Fatalf("Generate failed: %v", err)
+	}
+	data, err := os.ReadFile(".goreleaser.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var project struct {
+		Builds []struct {
+			ID   string `yaml:"id"`
+			Main string `yaml:"main"`
+		} `yaml:"builds"`
+	}
+	if err := yaml.Unmarshal(data, &project); err != nil {
+		t.Fatalf("parse generated configuration: %v", err)
+	}
+
+	seen := make(map[string]string, len(project.Builds))
+	mains := make(map[string]bool)
+	for _, build := range project.Builds {
+		if previous, exists := seen[build.ID]; exists {
+			t.Errorf("build ID %q is used by %q and %q", build.ID, previous, build.Main)
+		}
+		seen[build.ID] = build.Main
+		mains[build.Main] = true
+	}
+	for _, main := range []string{"./gui/server/config", "./gui/launcher/config"} {
+		if !mains[main] {
+			t.Errorf("generated configuration has no build for %s", main)
+		}
+	}
+}
+
 func TestGenerateCurrentLegacyWindowsBuilds(t *testing.T) {
 	dir := t.TempDir()
 	orig, err := os.Getwd()

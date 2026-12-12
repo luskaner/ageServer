@@ -11,6 +11,20 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// uniqueBuildID returns an unused build ID, adding a numeric suffix when the
+// prefixed candidate is already taken by another archive.
+func uniqueBuildID(candidate string, used map[string]bool) string {
+	if !used[candidate] {
+		return candidate
+	}
+	for i := 2; ; i++ {
+		withSuffix := fmt.Sprintf("%s-%d", candidate, i)
+		if !used[withSuffix] {
+			return withSuffix
+		}
+	}
+}
+
 func universalBinaries(binaries []config.Build) []config.UniversalBinary {
 	var result []config.UniversalBinary
 	for _, binary := range binaries {
@@ -47,6 +61,7 @@ func generateConfig(currentWindowsOS OperatingSystem, archives ...*Archive) erro
 	project := config.Project{
 		Version: 2,
 	}
+	usedBuildIDs := make(map[string]bool)
 	for _, a := range archives {
 		// A regular release ships a single universal macOS archive per
 		// package, so the per-architecture macOS builds are merged into one
@@ -64,6 +79,18 @@ func generateConfig(currentWindowsOS OperatingSystem, archives ...*Archive) erro
 				return !strings.Contains(build.ID, "_"+osName+"_") ||
 					!slices.Contains(build.Goarch, architecture.Goarch())
 			})
+		}
+		// GoReleaser requires every build ID in the project to be unique, but
+		// the ID is built from the binary's destination path. The server and
+		// launcher archives both ship their configurator as `config` on
+		// Windows, so the second archive to claim the path gets the archive
+		// name as a prefix. The archive still carries the right binary: its
+		// IDs are computed from the renamed builds below.
+		for i := range archiveBuilds {
+			if usedBuildIDs[archiveBuilds[i].ID] {
+				archiveBuilds[i].ID = uniqueBuildID(a.Name()+"-"+archiveBuilds[i].ID, usedBuildIDs)
+			}
+			usedBuildIDs[archiveBuilds[i].ID] = true
 		}
 		project.Builds = append(project.Builds, archiveBuilds...)
 		project.Archives = append(project.Archives, a.Archives(archiveBuilds)...)
