@@ -68,7 +68,11 @@ func Initialize(writer io.Writer) {
 		writer = &Buf
 	}
 	if writer != os.Stdout || !common.Interactive() {
-		flags = log.Lmicroseconds | log.Ltime | log.LUTC | log.Lmsgprefix
+		// No log.LUTC on purpose. The stamp of a line is read next to the journal,
+		// the file system and the game's own logs, which all run on the local wall
+		// clock; with LUTC every line ran the machine's UTC offset behind them
+		// (02:47 in the log of a session the journal dated 03:47+01:00).
+		flags = log.Lmicroseconds | log.Ltime | log.Lmsgprefix
 	}
 	logger = log.New(writer, "", flags)
 }
@@ -126,8 +130,12 @@ func LogRootDate(root string) string {
 	return filepath.Join(logRootPrefix(root), date())
 }
 
+// date names a log folder after the local wall clock, which is the clock the
+// journal, the file system and the game's logs use: a folder stamped an offset
+// away from the run it belongs to is one nobody finds by date. Fixed width and
+// free of separators the file systems dislike, so the name sorts as it reads.
 func date() string {
-	t := time.Now().UTC()
+	t := time.Now()
 	return fmt.Sprintf("%d-%02d-%02dT%02d-%02d-%02d", t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second())
 }
 
