@@ -65,7 +65,8 @@ has built it.
 
 ## Release
 
-`task build-all` builds both Wails frontends and then GoReleaser. The launcher and
+`task build -- --all` builds both Wails frontends and then GoReleaser for every
+platform. The launcher and
 full archives carry this window as `launcher.exe` (`launcher` on Linux and macOS),
 at the root of the archive, with the helpers in `bin/` and the configuration,
 scripts and docs the archive ships next to it (`resources/`, `start_*.bat`,

@@ -5,14 +5,6 @@ version: '3'
 dotenv: [ '.env', '{{.ENV}}/.env', '{{.HOME}}/.env' ]
 
 tasks:
-  build-goreleaser-cfg:
-    internal: true
-    cmds:
-      - go tool generateGoreleaserConfig "{{ .GOROOT_LEGACY }}" current
-  build-goreleaser-cfg-all:
-    internal: true
-    cmds:
-      - go tool generateGoreleaserConfig "{{ .GOROOT_LEGACY }}"
   build-gui-config:
     summary: Builds the Wails GUI configuration application
     dir: gui/server/config
@@ -39,32 +31,38 @@ tasks:
     cmds:
       - task build
   build:
+    summary: 'Builds binaries for this PC; arguments are archive names (server, battle-server-manager, launcher, full), --all for every platform and --optimized for the best instruction set this CPU supports'
+    vars:
+      ARGS: '{{.CLI_ARGS}}'
     deps:
-      - build-goreleaser-cfg
       - build-gui-config
       - build-gui-launcher
     cmds:
-      - goreleaser build --clean --snapshot --single-target
-  build-all:
-    deps:
-      - build-goreleaser-cfg-all
-      - build-gui-config
-      - build-gui-launcher
-    cmds:
-      - goreleaser build --clean --snapshot
+      - go tool generateGoreleaserConfig "{{ .GOROOT_LEGACY }}" {{ .ARGS }}
+      - |
+        case "{{ .ARGS }}" in
+          *-all*) goreleaser build --clean --snapshot ;;
+          *) goreleaser build --clean --snapshot --single-target ;;
+        esac
   release:
+    summary: 'Releases for this PC; arguments are archive names (server, battle-server-manager, launcher, full), --all for every platform and --optimized for the best instruction set this CPU supports'
+    vars:
+      ARGS: '{{.CLI_ARGS}}'
     deps:
-      - build-goreleaser-cfg-all
       - build-gui-config
       - build-gui-launcher
     cmds:
+      - go tool generateGoreleaserConfig "{{ .GOROOT_LEGACY }}" {{ .ARGS }}
       - goreleaser release --clean --snapshot --fail-fast
   release-no-sign:
+    summary: 'Releases locally without signing; arguments are archive names (server, battle-server-manager, launcher, full), --all for every platform and --optimized for the best instruction set this CPU supports'
+    vars:
+      ARGS: '{{.CLI_ARGS}}'
     deps:
-      - build-goreleaser-cfg-all
       - build-gui-config
       - build-gui-launcher
     cmds:
+      - go tool generateGoreleaserConfig "{{ .GOROOT_LEGACY }}" {{ .ARGS }}
       - goreleaser release --clean --snapshot --fail-fast --skip=sign
 includes:
   debug: ./Taskfile.debug.yml

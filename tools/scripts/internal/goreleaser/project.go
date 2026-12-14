@@ -40,23 +40,38 @@ func universalBinaries(binaries []config.Build) []config.UniversalBinary {
 }
 
 func GenerateConfig(archives ...*Archive) error {
-	return generateConfig(nil, archives...)
+	return generateConfig(nil, nil, "", archives...)
 }
 
 func GenerateCurrentConfig(currentWindowsOS OperatingSystem, archives ...*Archive) error {
-	return generateConfig(currentWindowsOS, archives...)
+	return generateConfig(currentWindowsOS, currentWindowsArch(), "", archives...)
 }
 
-func generateConfig(currentWindowsOS OperatingSystem, archives ...*Archive) error {
-	// Only single-target configs (GenerateCurrentConfig) are restricted to the
-	// host OS/arch. The full config (GenerateConfig) must contain every
-	// supported target regardless of the machine that generates it.
-	var operatingSystem OperatingSystem
-	var architecture Architecture
-	if currentWindowsOS != nil {
-		operatingSystem = currentWindowsOS
-		architecture = currentWindowsArch()
+// applyInstructionSet makes the build target one specific instruction set of
+// its architecture, e.g. GOAMD64=v3. Builds for another architecture keep the
+// toolchain default.
+func applyInstructionSet(build *config.Build, architecture Architecture, instructionSet string) {
+	if instructionSet == "" || len(build.Goarch) != 1 || build.Goarch[0] != architecture.Goarch() {
+		return
 	}
+	switch architecture {
+	case ArchAmd64:
+		build.Goamd64 = []string{instructionSet}
+	case ArchArm64:
+		build.Goarm64 = []string{instructionSet}
+	}
+}
+
+// generateConfig builds the project configuration. Only single-target configs
+// (a non-nil currentWindowsOS) are restricted to the host OS and architecture;
+// the full config must contain every supported target regardless of the machine
+// that generates it. A non-empty instructionSet is set on every build of that
+// architecture, which only happens for single-target optimized configs.
+func generateConfig(currentWindowsOS OperatingSystem, architecture Architecture, instructionSet string, archives ...*Archive) error {
+	if instructionSet != "" && currentWindowsOS == nil {
+		return fmt.Errorf("an instruction set needs a single-target configuration")
+	}
+	operatingSystem := currentWindowsOS
 
 	project := config.Project{
 		Version: 2,
@@ -79,6 +94,9 @@ func generateConfig(currentWindowsOS OperatingSystem, archives ...*Archive) erro
 				return !strings.Contains(build.ID, "_"+osName+"_") ||
 					!slices.Contains(build.Goarch, architecture.Goarch())
 			})
+			for i := range archiveBuilds {
+				applyInstructionSet(&archiveBuilds[i], architecture, instructionSet)
+			}
 		}
 		// GoReleaser requires every build ID in the project to be unique, but
 		// the ID is built from the binary's destination path. The server and
@@ -129,6 +147,7 @@ func generateConfig(currentWindowsOS OperatingSystem, archives ...*Archive) erro
 			if tool := target.Tool(); tool != "" {
 				build.Tool = tool
 			}
+			applyInstructionSet(&build, architecture, instructionSet)
 			project.Builds = append(project.Builds, build)
 		}
 	}
@@ -164,6 +183,15 @@ func generateConfig(currentWindowsOS OperatingSystem, archives ...*Archive) erro
 					Destination: target,
 				})
 			}
+		}
+	}
+	// An optimized archive only runs on CPUs with the chosen instruction set,
+	// so its file name says which one the same way a per-instruction-set
+	// archive generated from the targets does.
+	if instructionSet != "" {
+		for i := range project.Archives {
+			project.Archives[i].ID += "-" + instructionSet
+			project.Archives[i].NameTemplate += "-" + instructionSet
 		}
 	}
 	project.UniversalBinaries = universalBinaries(project.Builds)

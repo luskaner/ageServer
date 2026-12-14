@@ -2,7 +2,10 @@ package goreleaser
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -24,19 +27,65 @@ func overrideWindowsName(name string, os OperatingSystem, arch Architecture) str
 	return os.Name()
 }
 
-func Generate() error {
-	return generate(nil)
+// archiveNames lists the archives the command line can select, in the order the
+// generated configuration declares them.
+var archiveNames = []string{"server", "battle-server-manager", "launcher", "full"}
+
+// Generate writes the configuration for every archive, or only for the archives
+// named in names when it is not empty.
+func Generate(names ...string) error {
+	return generate(nil, "", names)
 }
 
-func GenerateCurrent() error {
+func GenerateCurrent(names ...string) error {
 	windowsOS, err := currentWindowsOS()
 	if err != nil {
 		return err
 	}
-	return generate(windowsOS)
+	return generate(windowsOS, "", names)
 }
 
-func generate(currentWindowsOS OperatingSystem) error {
+// GenerateOptimized writes the configuration for this PC only: the archives are
+// restricted to the host OS and architecture, and their builds target the best
+// instruction set the host CPU supports.
+func GenerateOptimized(names ...string) error {
+	windowsOS, err := currentWindowsOS()
+	if err != nil {
+		return err
+	}
+	instructionSet, ok := detectHostInstructionSet()
+	if !ok {
+		return fmt.Errorf("optimized builds are not available on %s: this tool cannot read the CPU features there", runtime.GOARCH)
+	}
+	fmt.Fprintf(os.Stderr, "optimized builds for %s: %s\n", runtime.GOARCH, instructionSet)
+	return generate(windowsOS, instructionSet, names)
+}
+
+// selectArchives keeps the archives named in names. Without names it returns
+// every archive; an unknown name is an error so a typo cannot produce a release
+// that silently lacks one of the archives.
+func selectArchives(names []string, archives ...*Archive) ([]*Archive, error) {
+	if len(names) == 0 {
+		return archives, nil
+	}
+	selected := make(map[string]bool, len(names))
+	for _, name := range names {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if !slices.Contains(archiveNames, name) {
+			return nil, fmt.Errorf("unknown archive %q (available: %s)", name, strings.Join(archiveNames, ", "))
+		}
+		selected[name] = true
+	}
+	filtered := make([]*Archive, 0, len(selected))
+	for _, archive := range archives {
+		if selected[archive.Name()] {
+			filtered = append(filtered, archive)
+		}
+	}
+	return filtered, nil
+}
+
+func generate(currentWindowsOS OperatingSystem, instructionSet string, names []string) error {
 	// Server Archive
 	serverArchive := NewArchive("server", Targets3264, nil)
 	serverArchive.AddDocFiles("docs", nil, nil, "LICENSE", "server/README.md", "server/BattleServers.md")
@@ -143,8 +192,12 @@ func generate(currentWindowsOS OperatingSystem) error {
 	fullArchive := NewMergedArchive("full", overrideWindowsName, fullServerArchive, fullLauncherArchive, fullBattleServerManager)
 	fullArchive.RemoveFiles("LICENSE")
 	fullArchive.AddDocFiles("docs", nil, nil, "LICENSE", "README.md")
-	if currentWindowsOS != nil {
-		return GenerateCurrentConfig(currentWindowsOS, serverArchive, battleServerManagerArchive, launcherArchive, fullArchive)
+	archives, err := selectArchives(names, serverArchive, battleServerManagerArchive, launcherArchive, fullArchive)
+	if err != nil {
+		return err
 	}
-	return GenerateConfig(serverArchive, battleServerManagerArchive, launcherArchive, fullArchive)
+	if currentWindowsOS != nil {
+		return generateConfig(currentWindowsOS, currentWindowsArch(), instructionSet, archives...)
+	}
+	return GenerateConfig(archives...)
 }
