@@ -35,7 +35,7 @@ Two dimensions determine the file to use:
 
 **Bridge vs Host:**
 - **Bridge**: ports are explicitly published (`443/tcp`, `31978/udp`, `27012/tcp`, `27112/tcp`, `27212/tcp`). Works on Linux, macOS, and Windows.
-- **Host**: the container shares the host's network stack directly. Linux only. Required for AoM: RT and AoE IV: AE.
+- **Host**: the container shares the host's network stack directly. Linux only. Required for AoM: RT, AoE IV: AE, and DoW: DE.
 
 **Announcement:**
 - Files **without** `no.announce` publish port `31978/udp` and enable the LAN announcement broadcast.
@@ -43,7 +43,7 @@ Two dimensions determine the file to use:
 
 **BSM (`full.*`):**
 - Adds the `battle-server-manager` service alongside the server.
-- Required for AoE II: DE on macOS (native), AoM: RT, and AoE IV: AE.
+- Required for AoE II: DE on macOS (native), AoM: RT, AoE IV: AE, and DoW: DE.
 - `age1` variants hardcode `GAME_ID=age1`. `all` variants require you to set `GAME_ID` yourself.
 
 ---
@@ -54,7 +54,7 @@ Two dimensions determine the file to use:
 
 | Variable       | Required                         | Default   | Description                                                                                           |
 |----------------|----------------------------------|-----------|-------------------------------------------------------------------------------------------------------|
-| `GAME_ID`      | **Yes** (except `age1` variants) | —         | Game to run. One of: `age1`, `age2`, `age3`, `age4`, `athens`.                                        |
+| `GAME_ID`      | **Yes** (except `age1` variants) | —         | Game to run. One of: `age1`, `age2`, `age3`, `age4`, `athens`, `dow`.                                 |
 | `GENCERT_ARGS` | No                               | _(empty)_ | Extra args for the `genCert` binary. `--ignoreIfExisting` is always passed.                           |
 | `SERVER_ARGS`  | No                               | _(empty)_ | Extra args for the `server` binary. `-e <GAME>`, `--log`, `--flatLog`, `--logRoot` are always passed. |
 
@@ -88,6 +88,13 @@ Two dimensions determine the file to use:
 | `logs`              | `/app/logs`                                        | Log output for all services.                                                                                |
 | `config_bs`         | `/tmp/ageServer/battle-servers`                 | Battle server runtime data. Shared between `server` (read-only) and `battle-server-manager`.                |
 | `config_bs_manager` | `/app/battle-server-manager/resources` (read-only) | Battle-server-manager configuration.                                                                        |
+
+**Upgrading existing volumes to `GAME_ID=dow`:**
+- Regenerate the `certs` volume so `cert.pem` covers `dow-api.reliclink.com` (note: `--replace` also regenerates the CA, self-signed pair, and signing key, overwriting custom certificates and requiring clients to trust the new certificate):
+  ```sh
+  docker compose -f tools/server-docker/Compose/<file>.yml run --rm gen-cert --replace
+  ```
+- Recreate the `config_server` volume (or copy `server/resources/config/dow/login.json` and the `[Games.dow]` section of `config.toml` into it), since pre-existing persisted config volumes do not include `dow/login.json`.
 
 ---
 

@@ -31,6 +31,16 @@ func TestNewPathJoinsPerGame(t *testing.T) {
 			t.Errorf("%s: gameId mismatch", tc.gameId)
 		}
 	}
+
+	// DoW DE stores data under AppData\Roaming\Relic Entertainment\Dawn of War, never under Games.
+	dowPath := NewPath("base", game.DoW)
+	wantDoW := filepath.Join("base", "AppData", "Roaming", "Relic Entertainment", "Dawn of War")
+	if dowPath.String() != wantDoW {
+		t.Errorf("dow: path = %q, want %q", dowPath.String(), wantDoW)
+	}
+	if dowPath.GameId() != game.DoW {
+		t.Errorf("dow: gameId = %q, want %q", dowPath.GameId(), game.DoW)
+	}
 }
 
 func TestTypFromExtension(t *testing.T) {

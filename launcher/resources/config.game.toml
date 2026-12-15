@@ -13,12 +13,12 @@ RevertCommand = []
 # The path to the game launcher, the type (as seen next) or, if 'auto', then this priority applies:
 # Windows:
 # 1. Steam ('steam').
-# 2. Microsoft Store - Xbox ('msstore'). Not available for AoM: RT.
+# 2. Microsoft Store - Xbox ('msstore'). Not available for AoM: RT or DoW: DE.
 # Unix-like:
 # 1. Steam ('steam'). Only on Linux for all games and Mac for AoE II.
 # 2. Steam with CrossOver ('steam_crossover').
 # 3. Steam with Wine ('steam_wine').
-# When using an official launcher, Client.Isolation.Metadata and Client.Isolation.Profiles must be 'required' or 'true'.
+# When using an official launcher, Client.Isolation.Metadata and Client.Isolation.Profiles must be 'required' or 'true' (ignored for DoW: DE, whose profiles and metadata are not isolated).
 # Note: It is not recommended to use an executable that requires admin rights (but it is supported).
 # Note 2: You may use environment variables.
 Executable = 'auto'
@@ -37,7 +37,7 @@ ExecutableArgs = []
 # The path to the game installation path, if 'auto' and 'Executable' resolves to 'steam', 'steam_crossover', 'steam_wine' or 'msstore' it will be detected automatically.
 # If 'Executable' is a custom launcher, this is required to be set. Otherwise, this will be ignored.
 # Used to find the game certificate store, file "cacert.pem".
-# Required that the game path can be found in all games except AoE I: DE and AoE IV: AE.
+# Required that the game path can be found in all games except AoE I: DE, AoE IV: AE, and DoW: DE.
 # Note: You may use environment variables.
 Path = 'auto'
 
@@ -47,9 +47,10 @@ Path = 'auto'
 Path = 'auto'
 # If 'required' it will resolve to 'true' if using the official launcher, 'false' otherwise.
 # If it resolves to 'true', the launcher will isolate the metadata cache of the game, otherwise, it will be shared
-# On AoE I this is always false as it does not store metadata.
+# On AoE I and DoW: DE this is always false.
 Metadata = 'required'
 # If 'required' it will resolve to 'true' if using the official launcher, 'false' otherwise.
 # If it resolves to 'true', the launcher will isolate user profiles for the game, otherwise, it will be shared
+# On DoW: DE this is always false (profiles are not isolated).
 # May cause issues with Steam Cloud or Xbox Cloud (depending on the game version) unless you disable cloud sync.
 Profiles = 'required'

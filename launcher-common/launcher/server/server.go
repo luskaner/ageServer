@@ -15,6 +15,7 @@ import (
 	cmdServer "github.com/luskaner/ageServer/common/cmd/server"
 	"github.com/luskaner/ageServer/common/executables"
 	commonExecutor "github.com/luskaner/ageServer/common/executor/exec"
+	"github.com/luskaner/ageServer/common/game"
 	commonProcess "github.com/luskaner/ageServer/common/process"
 	"github.com/luskaner/ageServer/common/server"
 	"github.com/luskaner/ageServer/launcher-common/launcher"
@@ -72,11 +73,13 @@ func StartServer(r launcher.Reporter, gameTitle string, stop string, executable 
 	return
 }
 
-func GenerateServerCertificates(r launcher.Reporter, serverExecutablePath string, canTrustCertificate bool) (exitCode int) {
+func GenerateServerCertificates(r launcher.Reporter, serverExecutablePath string, gameId string, canTrustCertificate bool) (exitCode int) {
 	certificateFolder := common.CertificatePairFolder(serverExecutablePath)
-	if exists, cert, _, caCert, selfSignedCert, _ := common.CertificatePairs(certificateFolder); !exists || CertificateSoonExpired(cert) || CertificateSoonExpired(caCert) || CertificateSoonExpired(selfSignedCert) {
+	exists, cert, _, caCert, selfSignedCert, _ := common.CertificatePairs(certificateFolder)
+	missingDoWDomains := gameId == game.DoW && CertificateMissingDomains(cert, common.GameHosts(game.DoW, false))
+	if !exists || CertificateSoonExpired(cert) || missingDoWDomains || CertificateSoonExpired(caCert) || CertificateSoonExpired(selfSignedCert) {
 		if !canTrustCertificate {
-			r.Fail("serverStart is true and canTrustCertificate is false. Certificate pair is missing or soon expired. Generate your own certificates manually.")
+			r.Fail("serverStart is true and canTrustCertificate is false. Certificate pair is missing, soon expired, or missing required domains. Generate your own certificates manually.")
 			exitCode = launcher.ErrServerCertMissingExpired
 			return
 		}

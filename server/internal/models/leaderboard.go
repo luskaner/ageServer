@@ -86,12 +86,12 @@ func newAvatarStatDefinitions(leaderboards i.A) *MainAvatarStatDefinitions {
 }
 
 // ladderDefinitionsIndex is the slot of the ladder catalog, which varies by
-// title: age2 keeps it at index 2 and age3/age4/athens at index 3.
+// title: age2 keeps it at index 2 and age3/age4/athens/dow at index 3.
 func ladderDefinitionsIndex(gameId string) int {
 	switch gameId {
 	case game.AoE2:
 		return 2
-	case game.AoE3, game.AoE4, game.AoM:
+	case game.AoE3, game.AoE4, game.AoM, game.DoW:
 		return 3
 	default:
 		return -1
@@ -151,7 +151,7 @@ func DefaultLeaderboardFor(gameId string) int32 {
 		return 1
 	case game.AoE2:
 		return SoloRMRanked
-	case game.AoE3, game.AoE4, game.AoM:
+	case game.AoE3, game.AoE4, game.AoM, game.DoW:
 		return 1
 	default:
 		return SoloRMRanked

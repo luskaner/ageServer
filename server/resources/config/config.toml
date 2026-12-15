@@ -43,7 +43,7 @@ IP = 'auto'
 
 [Games]
 # Games that the server will accept.
-# "age1" (AoE: DE), "age2" (AoE II: DE), "age3" (AoE III: DE), "age4" (AoE IV: AE) and "athens" (AoM: RT).
+# "age1" (AoE: DE), "age2" (AoE II: DE), "age3" (AoE III: DE), "age4" (AoE IV: AE), "athens" (AoM: RT) and "dow" (WH40K: DoW DE).
 Enabled = []
 
 # Games.<game>.Hosts is the hosts/IPs the server will bind to for that game. Only IPv4 is supported.
@@ -63,6 +63,9 @@ Hosts = ['0.0.0.0']
 Hosts = ['0.0.0.0']
 
 [Games.athens]
+Hosts = ['0.0.0.0']
+
+[Games.dow]
 Hosts = ['0.0.0.0']
 
 # CONFIGURING BATTLE SERVERS
@@ -116,7 +119,7 @@ Expiry = '12h'
 # is detected by the battle-server-manager. Accepted values:
 #   "true" (default): always start if missing
 #   "false": never auto-start
-#   "required": start if missing for age4/athens, otherwise false
+#   "required": start if missing for age4/athens/dow, otherwise false
 # [Games.age1.EmbeddedBattleServer]
 # StartIfMissing = "true"
 # Region = 'my-embedded-server'
@@ -129,7 +132,7 @@ Expiry = '12h'
 #
 # The simulation period is not configurable here: each game always runs with
 # its own default (25 ms for AoE: DE, 50 for AoE III: DE and AoM: RT, 125 for
-# AoE II: DE and AoE IV: AE).
+# AoE II: DE, AoE IV: AE and WH40K: DoW DE).
 
 # CONFIGURING REPLAYS
 # Replays uploaded by the game are stored in

@@ -30,7 +30,8 @@ Note: For the full list see [minimum requirements for Go](https://go.dev/wiki/Mi
 ### Main
 
 * `aoe-api.reliclink.com`: legacy domain for AoE I: DE, AoE II: DE, AoE III: DE and AoE IV: AE.
-* `*.worldsedgelink.com`: current domain for all games.
+* `dow-api.reliclink.com`: domain for Warhammer 40,000: Dawn of War - Definitive Edition (`dow`; custom lobbies supported, no Quick Match matchmaking pools).
+* `*.worldsedgelink.com`: current domain for all Age/AoM games.
 * `aoe-api.worldsedgelink.com` and `andromeda-live-releaseNN-api.worldsedgelink.com` are served from the same listener
   as the rest, which is what makes the public `/community/` API reachable on its official host.
 
@@ -64,16 +65,18 @@ the ```launcher``` if you are hosting and running the launcher on same PC.
 #### Self-signed certificate
 
 The self signed certificate pair (``selfsigned_cert.pem`` and ``selfsigned_key.pem``) is generated specifically for
-non-AoM and non-AoE IV games.
+non-AoM, non-AoE IV, and non-DoW DE games.
 
 #### Default
 
-The default certificate pair (``cert.pem`` and ``key.pem``) serves as the default and for AoM and AoE IV. It is signed
+The default certificate pair (``cert.pem`` and ``key.pem``) serves as the default and for AoM, AoE IV, and DoW DE. It is signed
 by
 `cacert.pem` certificate authority.
 
 You can use your own certificate by (re)placing the `cert.pem` and `key.pem` files in the `resources/certificates`
-directory.
+directory. If upgrading a standalone server with an existing `cert.pem` to serve `dow`, re-run `bin/genCert --replace`
+so the certificate includes `dow-api.reliclink.com` (note: `--replace` regenerates the CA, self-signed pair, and
+signing key as well, overwriting custom certificates and requiring clients to trust the new certificate).
 
 ### Main
 
@@ -231,7 +234,7 @@ server list like any external battle server.
 is configured (via `[[Games.<game>.BattleServers]]`) and none is detected by the battle-server-manager. Accepted values:
 - `"true"` (default): always start if missing
 - `"false"`: never auto-start
-- `"required"`: start if missing for age4/athens, otherwise false
+- `"required"`: start if missing for age4/athens/dow, otherwise false
 
 No explicit configuration is needed - it will use sensible defaults. To disable, set `StartIfMissing = "false"` in
 `[Games.<game>.EmbeddedBattleServer]` or configure an external battle server.
@@ -330,9 +333,10 @@ outer shape of the endpoint with `result.code = 0` so a client can parse them:
   official service answers 404, so they are registered for robustness only.
 
 **`title` and hosts.** Each title has its own official host and the `title` query
-parameter must match it: `aoe-api.worldsedgelink.com` serves `age1`–`age4`, while
-AoM is served from `andromeda-live-releaseNN-api.worldsedgelink.com` (and the
-`athens-live-api` alias) with `title=athens`. Both hosts are served by this
+parameter must match it: `aoe-api.worldsedgelink.com` serves `age1`–`age4`, AoM is
+served from `andromeda-live-releaseNN-api.worldsedgelink.com` (and the
+`athens-live-api` alias) with `title=athens`, and DoW: DE is served from
+`dow-api.reliclink.com` with `title=dow1-de` (or `title=dow`). All hosts are served by this
 server from the same listener. A title this listener does not serve answers
 `HTTP 200` with `result.code = 2` instead of the official 404, so the failure is
 diagnosable and a documented path never disappears. The `title` is resolved once

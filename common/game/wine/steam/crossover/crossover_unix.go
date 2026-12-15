@@ -37,6 +37,8 @@ func baseDefaultBottleName(gameId string) (name string) {
 		name = "Age of Empires IV Anniversary Edition"
 	case game.AoM:
 		name = "Age of Mythology Retold"
+	case game.DoW:
+		name = "Warhammer 40,000 Dawn of War Definitive Edition"
 	}
 	return
 }

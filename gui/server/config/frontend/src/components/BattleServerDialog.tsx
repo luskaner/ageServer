@@ -28,6 +28,7 @@ const BATTLE_SERVER_DEFAULTS: Record<
     age3: { BsPort: 30006, WebSocketPort: 30007, OutOfBandPort: 30008 },
     age4: { BsPort: 30009, WebSocketPort: 30010, OutOfBandPort: 30011 },
     athens: { BsPort: 30012, WebSocketPort: 30013, OutOfBandPort: 30014 },
+    dow: { BsPort: 30015, WebSocketPort: 30016, OutOfBandPort: 30017 },
 };
 
 function defaultBattleServer(gameId: string): BattleServerConfig {

@@ -10,7 +10,7 @@ const Executable = "BattleServer.exe"
 
 func ResolvePath(gameId string) (ok bool, path string) {
 	// AoM has a BattleServer but it's a useless leftover
-	if gameId == game.AoM || gameId == game.AoE4 {
+	if gameId == game.AoM || gameId == game.AoE4 || gameId == game.DoW {
 		return
 	}
 	path = Executable
@@ -32,7 +32,7 @@ func ResolvePathPriority(gameId string) []string {
 		// For AoE3: try AoE2, then AoE3, then AoE1
 		return []string{game.AoE2, game.AoE3, game.AoE1}
 	default:
-		// For other games (AoE2, AoE4, AoM): just use their own
+		// For other games (AoE2, AoE4, AoM, DoW): just use their own
 		return []string{gameId}
 	}
 }

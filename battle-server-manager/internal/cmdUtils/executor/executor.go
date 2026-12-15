@@ -26,7 +26,7 @@ func ExecuteBattleServer(gameId string, path string, region string, name string,
 		simulationPeriod = 25
 	case game.AoE3, game.AoM:
 		simulationPeriod = 50
-	case game.AoE2, game.AoE4:
+	case game.AoE2, game.AoE4, game.DoW:
 		simulationPeriod = 125
 	default:
 		simulationPeriod = 125

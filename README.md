@@ -22,6 +22,7 @@ is in maintenance or is eventually shutdown.
 * **Age of Empires IV: Anniversary Edition**.
 * **Age of Mythology: Retold** ([currently](https://github.com/luskaner/ageServer/issues/245) only the *Steam*
   version).
+* **Warhammer 40,000: Dawn of War - Definitive Edition** (*Steam* version; custom lobbies only — no Xbox crossplay or Quick Match matchmaking pools).
 
 ## ⚙️Features
 

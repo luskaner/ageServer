@@ -67,7 +67,7 @@ func InitializeBattleServers(gameId string, configBattleServers []i.BattleServer
 		switch gameId {
 		case game.AoE2:
 			logger.Warn("No Battle Server for AoE 2: DE. macOS native clients will not be able to play/observe games.")
-		case game.AoE4, game.AoM:
+		case game.AoE4, game.AoM, game.DoW:
 			return fmt.Errorf("no battle server")
 		}
 	}

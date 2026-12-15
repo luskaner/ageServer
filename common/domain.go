@@ -11,8 +11,10 @@ const dotTld = "." + Tld
 const linkMainDomainSuffix = "link"
 const ApiSubdomainSuffix = "-api"
 const SubDomain = "aoe" + ApiSubdomainSuffix
+const dowSubDomain = "dow" + ApiSubdomainSuffix
 const RelicMainDomain = "relic" + linkMainDomainSuffix
 const relicDomain = SubDomain + "." + RelicMainDomain + dotTld
+const dowRelicDomain = dowSubDomain + "." + RelicMainDomain + dotTld
 const WorldsEdgeMainDomain = "worldsedge" + linkMainDomainSuffix
 const worldsEdge = "." + WorldsEdgeMainDomain
 const apiWorldsEdge = ApiSubdomainSuffix + worldsEdge + dotTld
@@ -56,13 +58,13 @@ func SetUseInternet(enabled bool) {
 }
 
 func CertDomains() []string {
-	domains := []string{"*" + playFabSuffix}
+	domains := []string{"*" + playFabSuffix, dowRelicDomain}
 	domains = append(domains, SelfSignedCertDomains...)
 	return domains
 }
 
 func SelfSignedCertGame(game string) bool {
-	return game != commonGame.AoE4 && game != commonGame.AoM
+	return game != commonGame.AoE4 && game != commonGame.AoM && game != commonGame.DoW
 }
 
 func GameHosts(gameId string, withMacOsExclusive bool) (domains []string) {
@@ -76,6 +78,8 @@ func GameHosts(gameId string, withMacOsExclusive bool) (domains []string) {
 		domains = append(domains, relicDomain, SubDomain+worldsEdge+dotTld)
 	case commonGame.AoM:
 		domains = []string{"athens-live" + apiWorldsEdge}
+	case commonGame.DoW:
+		domains = []string{dowRelicDomain}
 	}
 	if gameId == commonGame.AoE2 && withMacOsExclusive {
 		domains = append(domains, aoe2MacWorldsEdgeDomain)
@@ -87,6 +91,9 @@ func GameHosts(gameId string, withMacOsExclusive bool) (domains []string) {
 
 func AllHosts(gameId string, withMacOsExclusive bool) (domains []string) {
 	domains = GameHosts(gameId, withMacOsExclusive)
+	if gameId == commonGame.DoW {
+		return
+	}
 	switch gameId {
 	case commonGame.AoM:
 		domains = append(domains, "c15f9"+playFabSuffix)

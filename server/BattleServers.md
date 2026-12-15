@@ -5,7 +5,7 @@
 Depending on the game and version, the `BattleServer.exe` is included in the game installation:
 
 There is an exception: AoM: RT includes a buggy implementation and requires a more modern version. The best is to use
-the newer version found in AoE II: DE. The same applies for AoE IV: AE as it does not include the Battle Server
+the newer version found in AoE II: DE. The same applies for AoE IV: AE and DoW: DE as they do not include the Battle Server
 executable.
 
 Note: AoE II: DE natively on macOS does not include it.
@@ -67,10 +67,14 @@ generated and that you are located in the battle server directory using the `Pow
 
 `& ".\BattleServer.exe" -simulationPeriod 50 -relayBroadcastPort 0 -region local -bsPort 30012 webSocketPort 30013 -outOfBandPort 30014 -sslKey C:\AgeServer\resources\certificates\key.pem -sslCert C:\AgeServer\resources\certificates\cert.pem`
 
+#### DoW: DE
+
+`& ".\BattleServer.exe" -simulationPeriod 125 -relayBroadcastPort 0 -region local -bsPort 30015 -webSocketPort 30016 -outOfBandPort 30017 -sslKey C:\AgeServer\resources\certificates\key.pem -sslCert C:\AgeServer\resources\certificates\cert.pem`
+
 ## Configuring the Server
 
 For each battle server instance you run you will need to edit `<server>/resources/config.toml` and inside `[Games]`
-section, add `[[Games.<game>.BattleServers]]` where game is one of `age1`, `age2`, `age3`, `age4` or `athens`.
+section, add `[[Games.<game>.BattleServers]]` where game is one of `age1`, `age2`, `age3`, `age4`, `athens` or `dow`.
 inside that subsection the following properties are required (with the arguments matching):
 
 | Battle Server argument | Server configuration key |
@@ -270,14 +274,14 @@ When `BsPort`, `WebSocketPort`, or `OutOfBandPort` is set to `0`, the server aut
 `SimulationPeriod` defaults by game when set to `0`:
 - `age1`: 25 ms
 - `age3` / `athens`: 50 ms
-- `age2` / `age4`: 125 ms
+- `age2` / `age4` / `dow`: 125 ms
 
 `LogLevel` accepts: `none`, `error`, `warning`, `notice`, `info`, `debug`.
 
 **StartIfMissing** (default: `"true"`): Controls when the embedded battle server auto-starts if no external battle server is configured (`[[Games.<game>.BattleServers]]`) and none is detected by battle-server-manager. Accepted values:
 - `"true"` (default): always start if missing
 - `"false"`: never auto-start
-- `"required"`: start if missing for age4/athens, otherwise false
+- `"required"`: start if missing for age4/athens/dow, otherwise false
 
 ### Example
 
@@ -296,7 +300,7 @@ LogLevel = 'info'
 
 ### Notes
 
-- The embedded battle server uses the same certificate logic as the external battle server: `cert.pem`/`key.pem` for `age4`/`athens`, `selfsigned_cert.pem`/`selfsigned_key.pem` for other games.
+- The embedded battle server uses the same certificate logic as the external battle server: `cert.pem`/`key.pem` for `age4`/`athens`/`dow`, `selfsigned_cert.pem`/`selfsigned_key.pem` for other games.
 - Relay broadcast is disabled. Lobby is disabled. Public port equals `BsPort`.
 - The embedded server appears in the game's battle server list alongside any external battle servers.
 
@@ -312,6 +316,6 @@ This means you don't need to explicitly configure `[Games.<game>.EmbeddedBattleS
 **Values**:
 - `"true"` (default): always start if missing
 - `"false"`: never auto-start
-- `"required"`: start if missing for age4/athens, otherwise false
+- `"required"`: start if missing for age4/athens/dow, otherwise false
 
 To disable this auto-start behavior, explicitly set `StartIfMissing = "false"` in `[Games.<game>.EmbeddedBattleServer]`, or configure an external battle server via `[[Games.<game>.BattleServers]]` or the battle-server-manager.

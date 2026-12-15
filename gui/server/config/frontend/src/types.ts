@@ -38,6 +38,7 @@ export interface GamesConfig {
   age3?: GameHostsConfig;
   age4?: GameHostsConfig;
   athens?: GameHostsConfig;
+  dow?: GameHostsConfig;
   [key: string]: any;
 }
 
@@ -95,6 +96,7 @@ export const AVAILABLE_GAMES = [
   { id: 'age3', name: 'Age of Empires III: DE', code: 'AoE III: DE' },
   { id: 'age4', name: 'Age of Empires IV: AE', code: 'AoE IV: AE' },
   { id: 'athens', name: 'Age of Mythology: Retold', code: 'AoM: RT' },
+  { id: 'dow', name: 'Dawn of War: DE', code: 'DoW: DE' },
 ];
 
 const GAME_NAMES = new Map(AVAILABLE_GAMES.map((game) => [game.id, game.name]));

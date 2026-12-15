@@ -321,3 +321,27 @@ func TestRunRootSigningKeyPairUncheckedWhenNotSigning(t *testing.T) {
 		t.Fatal("Sign should stay off when the config leaves it off")
 	}
 }
+
+func TestShouldAutoStartEmbeddedBattleServer(t *testing.T) {
+	cases := []struct {
+		mode      string
+		gameId    string
+		wantStart bool
+		wantValid bool
+	}{
+		{"required", "dow", true, true},
+		{"required", "age4", true, true},
+		{"required", "athens", true, true},
+		{"required", "age2", false, true},
+		{"true", "dow", true, true},
+		{"false", "dow", false, true},
+		{"invalid", "dow", true, false},
+	}
+	for _, tc := range cases {
+		gotStart, gotValid := shouldAutoStartEmbeddedBattleServer(tc.mode, tc.gameId)
+		if gotStart != tc.wantStart || gotValid != tc.wantValid {
+			t.Errorf("shouldAutoStartEmbeddedBattleServer(%q, %q) = (%v, %v), want (%v, %v)",
+				tc.mode, tc.gameId, gotStart, gotValid, tc.wantStart, tc.wantValid)
+		}
+	}
+}

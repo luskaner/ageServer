@@ -49,6 +49,25 @@ var (
 	authenticationValues = mapset.NewThreadUnsafeSet[string]("required", "cached", "adaptive", "disabled")
 )
 
+func shouldAutoStartEmbeddedBattleServer(startIfMissing, gameId string) (shouldAutoStart bool, valid bool) {
+	switch startIfMissing {
+	case "true":
+		return true, true
+	case "false":
+		return false, true
+	case "required":
+		// Required games: age4, athens (AoM), and dow (DoW DE)
+		switch gameId {
+		case game.AoE4, game.AoM, game.DoW:
+			return true, true
+		default:
+			return false, true
+		}
+	default:
+		return true, false
+	}
+}
+
 func Execute() (err error, exitCode int) {
 	var singleFs *cmd.SingleFlagSet
 	values, singleFs = server.SingleFlagSet(Version, configPaths, runRoot)
@@ -261,7 +280,7 @@ func runRoot(fs *pflag.FlagSet) (err error, exitCode int) {
 		ebs := cfg.GetGameEmbeddedBattleServer(gameId)
 
 		// StartIfMissing controls auto-start behavior when no external battle server exists.
-		// Values: "true" (default), "false", "required" (true for age4/athens, false for others).
+		// Values: "true" (default), "false", "required" (true for age4/athens/dow, false for others).
 		// First check CLI flag (applies to all games), then config file.
 		startIfMissing := strings.ToLower(strings.TrimSpace(values.StartBsIfMissing))
 		hasExplicitStartIfMissing := strings.TrimSpace(values.StartBsIfMissing) != ""
@@ -277,23 +296,9 @@ func runRoot(fs *pflag.FlagSet) (err error, exitCode int) {
 		}
 
 		// Evaluate StartIfMissing value
-		shouldAutoStart := false
-		switch startIfMissing {
-		case "true":
-			shouldAutoStart = true
-		case "false":
-			shouldAutoStart = false
-		case "required":
-			// Required games: age4 and athens (AoM)
-			switch gameId {
-			case game.AoE4, game.AoM:
-				shouldAutoStart = true
-			default:
-				shouldAutoStart = false
-			}
-		default:
+		shouldAutoStart, validMode := shouldAutoStartEmbeddedBattleServer(startIfMissing, gameId)
+		if !validMode {
 			logger.Warn("Unknown StartIfMissing value %q for %s, defaulting to true", ebs.StartIfMissing, gameId)
-			shouldAutoStart = true
 		}
 
 		shouldStart := shouldAutoStart && !hasExternalBattleServer

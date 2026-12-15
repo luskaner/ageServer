@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/luskaner/ageServer/common/game"
 	i "github.com/luskaner/ageServer/server/internal"
 	"github.com/luskaner/ageServer/server/internal/models"
 	"github.com/luskaner/ageServer/server/internal/routes/community/shared"
@@ -48,13 +49,21 @@ func CommunityGameMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		listenerGame := models.G(r)
-		if title != listenerGame.Title() {
+		if !matchesListenerTitle(listenerGame.Title(), title) {
 			rejectUnknownTitle(w)
 			return
 		}
 		ctx := context.WithValue(r.Context(), models.GameContextKey, listenerGame)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+func matchesListenerTitle(listenerTitle, queryTitle string) bool {
+	if queryTitle == listenerTitle {
+		return true
+	}
+	// DoW DE uses "dow" internally and "dow1-de" as its RelicLink title parameter.
+	return listenerTitle == game.DoW && queryTitle == "dow1-de"
 }
 
 // rejectUnknownTitle answers a title this listener cannot serve. The status is

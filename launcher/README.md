@@ -34,11 +34,11 @@ require admin rights elevation.**
 
 ## Client (via [`bin\config`](../launcher-config/README.md))
 
-- Isolated metadata directory (except AoE I).
-- Isolated profiles directory.
+- Isolated metadata directory (except AoE I and DoW DE).
+- Isolated profiles directory (except DoW DE).
 - Smart modify the hosts file.
 - Smart install of a self-signed certificate.
-- Add certificate to the game's trusted store (except AoE I and AoE IV).
+- Add certificate to the game's trusted store (except AoE I, AoE IV, and DoW DE).
 
 All possible client modifications are reverted upon the launcher's exit.
 

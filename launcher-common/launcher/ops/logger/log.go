@@ -104,17 +104,19 @@ func WriteFileLog(gameId string, name string) {
 				commonLogger.Println(err)
 			}
 		}
-		if gameId != game.AoE1 {
+		if gameId != game.AoE1 && gameId != game.DoW {
 			if err := writeLog(gameId, "Metadata folders", func(_ string) error {
 				return writeMetadataInfo(basePath, gameId)
 			}); err != nil {
 				log.Println(err)
 			}
 		}
-		if err := writeLog(gameId, "Profile folders", func(_ string) error {
-			return writeProfilesInfo(basePath, gameId)
-		}); err != nil {
-			log.Println(err)
+		if gameId != game.DoW {
+			if err := writeLog(gameId, "Profile folders", func(_ string) error {
+				return writeProfilesInfo(basePath, gameId)
+			}); err != nil {
+				log.Println(err)
+			}
 		}
 		if err := writeLog(gameId, "Relevant host entries", func(_ string) error {
 			return writeHostInfo(allHosts)

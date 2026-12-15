@@ -757,6 +757,24 @@ func TestValidateConfigurationBattleServers(t *testing.T) {
 		t.Fatal("an enabled game with neither battle servers nor a starting embedded one was not advised")
 	}
 
+	// DoW DE follows the same battle-server requirement as AoE IV and AoM: RT.
+	dowConfig := serverDefaults()
+	dowConfig.Games.Enabled = []string{"dow"}
+	dowConfig.Games.Dow.Hosts = []string{"127.0.0.1"}
+	if dowErrors := errorValidationIssues(validateConfiguration(&dowConfig)); len(dowErrors) != 0 {
+		t.Fatalf("dow covered by embedded battle server was reported: %#v", dowErrors)
+	}
+	dowConfig.Games.Dow.EmbeddedBattleServer.StartIfMissing = "false"
+	dowAdvised := false
+	for _, issue := range validateConfiguration(&dowConfig) {
+		if issue.Field == "Games.dow.BattleServers" && issue.Severity == severityWarning {
+			dowAdvised = true
+		}
+	}
+	if !dowAdvised {
+		t.Fatal("enabled dow without battle servers or starting embedded server was not advised")
+	}
+
 	config.Games.Age4.EmbeddedBattleServer.StartIfMissing = "true"
 	config.Games.Age4.BattleServers = []BattleServerConfig{
 		{Region: "local", IPv4: "auto", BsPort: 30009, WebSocketPort: 30010, OutOfBandPort: 30011},
@@ -1224,7 +1242,7 @@ MulticastGroup = '239.31.97.8'
 	if announcement < 0 {
 		t.Fatalf("the announcement table was lost:\n%s", updated)
 	}
-	for _, game := range []string{"[Games.age1]", "[Games.age3]", "[Games.age4]", "[Games.athens]"} {
+	for _, game := range []string{"[Games.age1]", "[Games.age3]", "[Games.age4]", "[Games.athens]", "[Games.dow]"} {
 		at := strings.Index(text, game)
 		if at < 0 {
 			t.Fatalf("%s was not added:\n%s", game, updated)

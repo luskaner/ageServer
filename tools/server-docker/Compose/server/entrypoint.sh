@@ -1,7 +1,7 @@
 #!/bin/sh
 
 if [ -z "${GAME_ID}" ]; then
-    echo "GAME_ID is required (one of: age1, age2, age3, age4, athens)." >&2
+    echo "GAME_ID is required (one of: age1, age2, age3, age4, athens, dow)." >&2
     exit 1
 fi
 

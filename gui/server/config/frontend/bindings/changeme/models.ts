@@ -107,6 +107,7 @@ export interface GamesConfiguration {
     "age3": GameConfig;
     "age4": GameConfig;
     "athens": GameConfig;
+    "dow": GameConfig;
 }
 
 export interface InternetConfiguration {

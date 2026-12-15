@@ -64,8 +64,8 @@ func ResolvePath(gameId string, executablePath string) (resolvedPath string, err
 func doResolveAutoPath(gameId string) (resolvedPath string, err error) {
 	// TODO: Review if AoE: DE and AoE III: DE can also use AoE II: DE
 	// The Battle Server for AoM is buggy and the only one working is the AoE II one.
-	// AoE IV does not have one.
-	if gameId == game.AoE4 || gameId == game.AoM {
+	// AoE IV and DoW DE do not ship a standalone Battle Server.
+	if gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		gameId = game.AoE2
 	}
 

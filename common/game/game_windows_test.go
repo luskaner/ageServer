@@ -11,7 +11,7 @@ import (
 )
 
 func TestSupportedGames(t *testing.T) {
-	expected := []string{AoE1, AoE2, AoE3, AoE4, AoM}
+	expected := []string{AoE1, AoE2, AoE3, AoE4, AoM, DoW}
 	if SupportedGames.Cardinality() != len(expected) {
 		t.Errorf("SupportedGames.Cardinality() = %d, want %d", SupportedGames.Cardinality(), len(expected))
 	}
@@ -45,6 +45,9 @@ func TestGameConstants(t *testing.T) {
 	if AoM != "athens" {
 		t.Errorf("AoM = %q, want %q", AoM, "athens")
 	}
+	if DoW != "dow" {
+		t.Errorf("DoW = %q, want %q", DoW, "dow")
+	}
 }
 
 func TestUserProfilePathAoE4(t *testing.T) {
@@ -68,7 +71,7 @@ func TestUserProfilePathAoE4KnownFolderError(t *testing.T) {
 
 func TestUserProfilePathOtherGames(t *testing.T) {
 	want := os.Getenv("USERPROFILE")
-	for _, g := range []string{AoE1, AoE2, AoE3, AoM} {
+	for _, g := range []string{AoE1, AoE2, AoE3, AoM, DoW} {
 		if got := UserProfilePath(g); got != want {
 			t.Errorf("UserProfilePath(%q) = %q, want USERPROFILE %q", g, got, want)
 		}

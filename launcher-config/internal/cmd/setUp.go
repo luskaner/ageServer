@@ -138,6 +138,10 @@ func runSetUp(args []string) (err error, exitCode int) {
 		setupValues.AddCACertData = nil
 	} else if setupValues.GameId == game.AoE4 {
 		setupValues.AddCACertData = nil
+	} else if setupValues.GameId == game.DoW {
+		setupValues.Metadata = false
+		setupValues.Profiles = false
+		setupValues.AddCACertData = nil
 	}
 	if setupValues.Metadata || setupValues.Profiles {
 		if !supportedGamesContainsFn(setupValues.GameId) {

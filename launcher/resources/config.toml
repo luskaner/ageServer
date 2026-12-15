@@ -5,7 +5,7 @@
 # Note: Will require admin privileges.
 CanAddHost = true
 # Whether to broadcast the game BattleServer to all interfaces in LAN (not just the most priority one).
-# Either 'auto' or 'false'. This is only necessary in Windows when not running AoM nor AoE IV, on the rest of systems it is always 'false'.
+# Either 'auto' or 'false'. This is only necessary in Windows when not running AoM, AoE IV nor DoW DE, on the rest of systems it is always 'false'.
 CanBroadcastBattleServer = 'auto'
 # Whether to log all the info the terminal plus more info to a file. Enable it for errors.
 Log = false
@@ -28,7 +28,7 @@ CanUseInternet = true
 # If using '{CertFilePath}' in 'Client.ExecutableArgs', this will be ignored.
 CanTrustInPc = 'auto'
 # Whether to trust the certificate of the server in the game's certificate store.
-# Required for all games except AoE I: DE and AoE IV: AE.
+# Required for all games except AoE I: DE, AoE IV: AE, and DoW: DE.
 # false: do not trust the certificate. You will have to trust it manually if the game needs it.
 # true: trust the certificate in the game's certificate store.
 # Requires 'Client.Path' to be resolved properly.
@@ -74,7 +74,7 @@ AnnounceMulticastGroups = ['239.31.97.8']
 # This section only applies if starting the server.
 [Server.BattleServerManager]
 # When to use the manager to start a new Battle Server running the manager; accepted values:
-# 'required': Only for when it is required for it to work ('steam' on macOS and AoM: RT and AoE IV: AE for all platforms).
+# 'required': Only for when it is required for it to work ('steam' on macOS and AoM: RT, AoE IV: AE, and DoW: DE for all platforms).
 # 'true'.
 # 'false'.
 # Note: by default the manager will only start a new instance if one is not already running for the given game.

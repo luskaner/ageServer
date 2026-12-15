@@ -251,8 +251,8 @@ var (
 		return ops.DiscoverServersAndSelectBestIpAddr(reportOrDiscard(), promptInput(), gameTitle, singleAutoSelect, multicastGroups, targetPorts)
 	}
 	serverGetExecutablePathFn = server.GetExecutablePath
-	serverGenerateCertsFn     = func(serverExecutablePath string, canTrustCertificate bool) int {
-		return server.GenerateServerCertificates(reportOrDiscard(), serverExecutablePath, canTrustCertificate)
+	serverGenerateCertsFn     = func(serverExecutablePath string, gameId string, canTrustCertificate bool) int {
+		return server.GenerateServerCertificates(reportOrDiscard(), serverExecutablePath, gameId, canTrustCertificate)
 	}
 	configRunBattleServerManagerFn  = config.RunBattleServerManager
 	configStartServerFn             = config.StartServer
@@ -406,7 +406,7 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 		return
 	}
 	canBroadcastBattleServer := "false"
-	if runtime.GOOS == "windows" && (gameId != game.AoM && gameId != game.AoE4) {
+	if runtime.GOOS == "windows" && (gameId != game.AoM && gameId != game.AoE4 && gameId != game.DoW) {
 		canBroadcastBattleServer = cfg.Config.CanBroadcastBattleServer
 		if ec := launcher.ValidateCanBroadcastBattleServer(reportOrDiscard(), canBroadcastBattleServer); ec != common.ErrSuccess {
 			atomicExitCode.Store(int32(ec))
@@ -511,10 +511,13 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 		clientExecutableOfficial = true
 	}
 	var isolateMetadata bool
-	if gameId != game.AoE1 {
+	if gameId != game.AoE1 && gameId != game.DoW {
 		isolateMetadata = resolveIsolateValueFn(isolateMetadataStr, clientExecutableOfficial)
 	}
-	isolateProfiles := resolveIsolateValueFn(isolateProfilesStr, clientExecutableOfficial)
+	var isolateProfiles bool
+	if gameId != game.DoW {
+		isolateProfiles = resolveIsolateValueFn(isolateProfilesStr, clientExecutableOfficial)
+	}
 	isolation := isolateMetadata || isolateProfiles
 	var isolationPath string
 	if isolation {
@@ -558,7 +561,7 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 			atomicExitCode.Store(int32(launcher.ErrInvalidClientPath))
 			return
 		}
-	} else if !isolateProfiles || (gameId != game.AoE1 && !isolateMetadata) {
+	} else if gameId != game.DoW && (!isolateProfiles || (gameId != game.AoE1 && !isolateMetadata)) {
 		reportOrDiscard().Fail("Isolating profiles and metadata is a must when using an official launcher.")
 		atomicExitCode.Store(int32(launcher.ErrRequiredIsolation))
 		return
@@ -574,7 +577,7 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 
 	serverHost := cfg.Server.Host
 
-	if clientExecutable == "msstore" && gameId == game.AoM {
+	if clientExecutable == "msstore" && (gameId == game.AoM || gameId == game.DoW) {
 		reportOrDiscard().Fail("The Microsoft Store (Xbox) version is not supported on this game.")
 		atomicExitCode.Store(int32(launcher.ErrGameUnsupportedLauncherCombo))
 		return
@@ -900,7 +903,7 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 		if serverExecutable != serverExecutablePath {
 			reportOrDiscard().Ok("Found server executable path: %s", serverExecutablePath)
 		}
-		if ec := serverGenerateCertsFn(serverExecutablePath, canTrustCertificate != "false"); ec != common.ErrSuccess {
+		if ec := serverGenerateCertsFn(serverExecutablePath, gameId, canTrustCertificate != "false"); ec != common.ErrSuccess {
 			atomicExitCode.Store(int32(ec))
 			return
 		}
@@ -970,7 +973,13 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 		}
 		logger.WriteFileLog(gameId, "post add game cert")
 	}
-	atomicExitCode.Store(int32(configLaunchAgentAndGameFn(executer, customExecutor, cfg.Client.Args, canTrustCertificate, canBroadcastBattleServer, isolationPath)))
+	agentBaseDataPath := isolationPath
+	if gameId == game.DoW && agentBaseDataPath == "" && commonLogger.FileLogger != nil && commonLogger.FileLogger.Folder() != "" {
+		// Best-effort base data path for launcher-agent game log collection on DoW DE,
+		// which skips profile/metadata isolation; never fails the launch if unavailable.
+		agentBaseDataPath = configIsolationPathFn(executer)
+	}
+	atomicExitCode.Store(int32(configLaunchAgentAndGameFn(executer, customExecutor, cfg.Client.Args, canTrustCertificate, canBroadcastBattleServer, agentBaseDataPath)))
 	return
 }
 

@@ -66,7 +66,7 @@ func updatePlatformID(w *http.ResponseWriter, r *http.Request, idKey string) {
 	}
 	sessions := g.Sessions()
 	message := i.A{req.MatchID, metadata, idValueUint}
-	if gameTitle := g.Title(); i.SinceTheBalticPowers(gameTitle, sess.GetClientLibVersion()) || gameTitle == game.AoE2 || gameTitle == game.AoE4 || gameTitle == game.AoM {
+	if gameTitle := g.Title(); i.SinceTheBalticPowers(gameTitle, sess.GetClientLibVersion()) || gameTitle == game.AoE2 || gameTitle == game.AoE4 || gameTitle == game.AoM || gameTitle == game.DoW {
 		message = append(message, 0, "", "")
 	}
 	for peerId := range peersId {

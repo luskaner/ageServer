@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -25,8 +26,10 @@ import (
 	"github.com/luskaner/ageServer/common/executables"
 	commonExecutor "github.com/luskaner/ageServer/common/executor/exec"
 	"github.com/luskaner/ageServer/common/fileLock"
+	commonGame "github.com/luskaner/ageServer/common/game"
 	"github.com/luskaner/ageServer/common/game/executor/base"
 	"github.com/luskaner/ageServer/common/game/executor/custom"
+	commonLogger "github.com/luskaner/ageServer/common/logger"
 	commonServer "github.com/luskaner/ageServer/common/server"
 	"github.com/luskaner/ageServer/common/uuid"
 	launcherCommon "github.com/luskaner/ageServer/launcher-common"
@@ -602,7 +605,7 @@ type runRootOverrides struct {
 	netipParseAddrFnVal               func(string) (netip.Addr, error)
 	serverFilterServerIPsFnVal        func(uuid.UUID, string, string, mapset.Set[netip.Addr]) (uuid.UUID, []server.MesuredIpAddress, *commonServer.AnnounceMessageDataSupportedLatest)
 	serverGetExecutablePathFnVal      func(string) string
-	serverGenerateCertsFnVal          func(string, bool) int
+	serverGenerateCertsFnVal          func(string, string, bool) int
 	configRunBattleServerManagerFnVal func(string, *pflag.FlagSet, *bsManager.StartValues, bool) int
 	bsManagerStartFlagSetFnVal        func([]string) (*bsManager.StartValues, *pflag.FlagSet)
 	configStartServerFnVal            func(string, *pflag.FlagSet, *cmdServer.Values, bool) (int, string)
@@ -792,7 +795,7 @@ func applyOverrides(t *testing.T, o runRootOverrides) func() {
 	if o.serverGenerateCertsFnVal != nil {
 		serverGenerateCertsFn = o.serverGenerateCertsFnVal
 	} else {
-		serverGenerateCertsFn = func(s string, b bool) int { return common.ErrSuccess }
+		serverGenerateCertsFn = func(s string, g string, b bool) int { return common.ErrSuccess }
 	}
 	if o.configRunBattleServerManagerFnVal != nil {
 		configRunBattleServerManagerFn = o.configRunBattleServerManagerFnVal
@@ -1963,4 +1966,123 @@ func TestRunRunsTheRealSetupCommand(t *testing.T) {
 	if !said {
 		t.Errorf("the setup command's own failure was never reported, faults: %q", rec.faults)
 	}
+}
+
+func TestRunDoWLaunchAndMsstoreRejection(t *testing.T) {
+	t.Run("official_launcher_skips_isolation_and_passes_agent_base_path_when_logging", func(t *testing.T) {
+		origFileLogger := commonLogger.FileLogger
+		commonLogger.Initialize(io.Discard)
+		tmpLogDir := t.TempDir()
+		fl, f, err := commonLogger.NewFileLogger("launcher", tmpLogDir, commonGame.DoW, true)
+		if err != nil {
+			t.Fatalf("NewFileLogger: %v", err)
+		}
+		commonLogger.FileLogger = fl
+		t.Cleanup(func() {
+			_ = f.Close()
+			commonLogger.FileLogger = origFileLogger
+		})
+
+		wantBasePath := t.TempDir()
+		var gotIsolateMeta, gotIsolateProfiles bool
+		var gotIsolatePath, gotAgentBasePath string
+
+		restore := applyOverrides(t, runRootOverrides{
+			gameId:        commonGame.DoW,
+			isAdmin:       false,
+			gameSupported: true,
+			cfg:           validLauncherConfig,
+			isolationPath: wantBasePath,
+			configIsolateUserDataFnVal: func(meta, profiles bool, path string) int {
+				gotIsolateMeta, gotIsolateProfiles, gotIsolatePath = meta, profiles, path
+				return common.ErrSuccess
+			},
+			configLaunchAgentAndGameFnVal: func(_ base.Executor, _ custom.Exec, _ []string, _, _, basePath string) int {
+				gotAgentBasePath = basePath
+				return common.ErrSuccess
+			},
+		})
+		defer restore()
+
+		_, exitCode := Run(context.Background(), pflag.NewFlagSet("test", pflag.ContinueOnError))
+		if exitCode != common.ErrSuccess {
+			t.Fatalf("Run(dow) exitCode = %d, want %d", exitCode, common.ErrSuccess)
+		}
+		if gotIsolateMeta || gotIsolateProfiles || gotIsolatePath != "" {
+			t.Errorf("configIsolateUserDataFn got (%v, %v, %q), want (false, false, \"\")",
+				gotIsolateMeta, gotIsolateProfiles, gotIsolatePath)
+		}
+		if gotAgentBasePath != wantBasePath {
+			t.Errorf("configLaunchAgentAndGameFn basePath = %q, want %q", gotAgentBasePath, wantBasePath)
+		}
+	})
+
+	t.Run("msstore_rejected", func(t *testing.T) {
+		restore := applyOverrides(t, runRootOverrides{
+			gameId:        commonGame.DoW,
+			isAdmin:       false,
+			gameSupported: true,
+			cfg: func() *launcher.Configuration {
+				c := validLauncherConfig()
+				c.Client.Executable.Path = "msstore"
+				return c
+			},
+		})
+		defer restore()
+
+		_, exitCode := Run(context.Background(), pflag.NewFlagSet("test", pflag.ContinueOnError))
+		wantCode := launcher.ErrInvalidClientPath
+		if runtime.GOOS == "windows" {
+			wantCode = launcher.ErrGameUnsupportedLauncherCombo
+		}
+		if exitCode != wantCode {
+			t.Fatalf("Run(dow, msstore) on %s exitCode = %d, want %d", runtime.GOOS, exitCode, wantCode)
+		}
+	})
+
+	t.Run("non_dow_without_isolation_does_not_use_agent_base_path_fallback", func(t *testing.T) {
+		origFileLogger := commonLogger.FileLogger
+		commonLogger.Initialize(io.Discard)
+		tmpLogDir := t.TempDir()
+		fl, f, err := commonLogger.NewFileLogger("launcher", tmpLogDir, commonGame.AoE2, true)
+		if err != nil {
+			t.Fatalf("NewFileLogger: %v", err)
+		}
+		commonLogger.FileLogger = fl
+		t.Cleanup(func() {
+			_ = f.Close()
+			commonLogger.FileLogger = origFileLogger
+		})
+
+		var gotAgentBasePath string
+		restore := applyOverrides(t, runRootOverrides{
+			gameId:        commonGame.AoE2,
+			isAdmin:       false,
+			gameSupported: true,
+			cfg: func() *launcher.Configuration {
+				c := validLauncherConfig()
+				c.Client.Executable.Path = "custom-client"
+				c.Client.Isolation.Metadata = "false"
+				c.Client.Isolation.Profiles = "false"
+				return c
+			},
+			isolationPath: t.TempDir(),
+			commonParsePathFnVal: func([]string, map[string]string) (os.FileInfo, string, error) {
+				return fakeFileInfo{isDir: false}, "custom-client", nil
+			},
+			configLaunchAgentAndGameFnVal: func(_ base.Executor, _ custom.Exec, _ []string, _, _, basePath string) int {
+				gotAgentBasePath = basePath
+				return common.ErrSuccess
+			},
+		})
+		defer restore()
+
+		_, exitCode := Run(context.Background(), pflag.NewFlagSet("test", pflag.ContinueOnError))
+		if exitCode != common.ErrSuccess {
+			t.Fatalf("Run(age2, no isolation) exitCode = %d, want %d", exitCode, common.ErrSuccess)
+		}
+		if gotAgentBasePath != "" {
+			t.Errorf("non-DoW basePath = %q, want empty when isolation is disabled", gotAgentBasePath)
+		}
+	})
 }

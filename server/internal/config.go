@@ -25,7 +25,7 @@ type EmbeddedBattleServer struct {
 	// Accepted values:
 	//   "true" (default): always start if missing
 	//   "false": never auto-start
-	//   "required": start if missing for age4/athens, otherwise false
+	//   "required": start if missing for age4/athens/dow, otherwise false
 	StartIfMissing string
 	Region         string
 	Name           string
@@ -50,6 +50,7 @@ type Games struct {
 	Age3    Game
 	Age4    Game
 	Athens  Game
+	Dow     Game
 }
 
 type Internet struct {
@@ -126,6 +127,8 @@ func (cfg *Configuration) GetGameHosts(gameId string) []string {
 		return cfg.Games.Age4.Hosts
 	case "athens":
 		return cfg.Games.Athens.Hosts
+	case "dow":
+		return cfg.Games.Dow.Hosts
 	default:
 		return nil
 	}
@@ -143,6 +146,8 @@ func (cfg *Configuration) GetGameBattleServers(gameId string) []BattleServer {
 		return cfg.Games.Age4.BattleServers
 	case "athens":
 		return cfg.Games.Athens.BattleServers
+	case "dow":
+		return cfg.Games.Dow.BattleServers
 	default:
 		return nil
 	}
@@ -160,6 +165,8 @@ func (cfg *Configuration) GetGameEmbeddedBattleServer(gameId string) EmbeddedBat
 		return cfg.Games.Age4.EmbeddedBattleServer
 	case "athens":
 		return cfg.Games.Athens.EmbeddedBattleServer
+	case "dow":
+		return cfg.Games.Dow.EmbeddedBattleServer
 	default:
 		return EmbeddedBattleServer{}
 	}

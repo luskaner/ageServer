@@ -20,7 +20,7 @@ func keyCert(parentFolder, gameId string) (resolvedCertFile string, resolvedKeyF
 		err = fmt.Errorf("no SSL certificate and keys found")
 		return
 	}
-	if gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		resolvedCertFile = cert
 		resolvedKeyFile = key
 	} else {

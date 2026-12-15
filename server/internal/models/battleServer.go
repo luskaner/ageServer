@@ -13,6 +13,8 @@ import (
 
 	"github.com/luskaner/ageServer/common"
 	"github.com/luskaner/ageServer/common/battleServer"
+	"github.com/luskaner/ageServer/common/battleconfig"
+	"github.com/luskaner/ageServer/common/game"
 	"github.com/luskaner/ageServer/common/uuid"
 	"github.com/luskaner/ageServer/server/internal"
 	"github.com/luskaner/ageServer/server/internal/logger"
@@ -224,6 +226,14 @@ func (battleServer *MainBattleServer) Region() string {
 	return battleServer.Base.Region
 }
 
+func isDoWRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	g, ok := r.Context().Value(GameContextKey).(Game)
+	return ok && g != nil && g.Title() == game.DoW
+}
+
 func (battleServer *MainBattleServer) EncodeLogin(r *http.Request) internal.A {
 	encoded := internal.A{
 		battleServer.Base.Region,
@@ -231,6 +241,10 @@ func (battleServer *MainBattleServer) EncodeLogin(r *http.Request) internal.A {
 	battleServer.AppendName(&encoded)
 	encoded = append(encoded, battleServer.ResolveIPv4(r))
 	encoded = append(encoded, battleServer.EncodePorts()...)
+	if isDoWRequest(r) {
+		// DoW DE (clientLibVersion 196) appends connectURL, pingURL, regionPingURL, and simPeriodMs.
+		encoded = append(encoded, "", "", "", int(battleconfig.GetDefaultSimulationPeriod(game.DoW)))
+	}
 	return encoded
 }
 
@@ -248,12 +262,19 @@ func (battleServer *MainBattleServer) EncodeAdvertisement(r *http.Request) inter
 		battleServer.ResolveIPv4(r),
 	}
 	encoded = append(encoded, battleServer.EncodePorts()...)
+	if isDoWRequest(r) {
+		// DoW DE (clientLibVersion 196) expects connectURL, pingURL, and regionPingURL after ports.
+		encoded = append(encoded, "", "", "")
+	}
 	return encoded
 }
 
 func (battleServer *MainBattleServer) ResolveIPv4(r *http.Request) (ipV4 string) {
 	if battleServer.IPv4 != "auto" {
 		return battleServer.IPv4
+	}
+	if r == nil {
+		return ""
 	}
 	// Whatever else happens, the address the peer used to reach us is an address
 	// it can reach us back on, so it is the answer of last resort. Returning an

@@ -279,7 +279,7 @@ func TestAllRoutes_UnauthenticatedShouldBe401(t *testing.T) {
 }
 
 func TestAllRoutes_AuthenticatedAndAnonymous(t *testing.T) {
-	gameIds := []string{game.AoE1, game.AoE2, game.AoE3, game.AoE4, game.AoM}
+	gameIds := []string{game.AoE1, game.AoE2, game.AoE3, game.AoE4, game.AoM, game.DoW}
 	// anonymous paths that must NOT require session (mirror sessionMiddleware.go)
 	anonymous := map[string]bool{
 		"/game/msstore/getStoreTokens":      true,
@@ -372,14 +372,20 @@ func buildExpectedRoutes(gameId string) []routeCase {
 	add := func(method, path string) { routes = append(routes, rc{method, path, "", nil}) }
 
 	// item
-	add("GET", "/game/item/getItemDefinitionsJson")
+	if gameId != game.DoW {
+		add("GET", "/game/item/getItemDefinitionsJson")
+	}
 	add("GET", "/game/item/getItemLoadouts")
 	add("POST", "/game/item/signItems")
 	if gameId != game.AoE1 {
-		add("GET", "/game/item/getItemBundleItemsJson")
+		if gameId != game.DoW {
+			add("GET", "/game/item/getItemBundleItemsJson")
+		}
 		add("GET", "/game/item/getInventoryByProfileIDs")
 		add("POST", "/game/item/detachItems")
-		add("GET", "/game/item/getLevelRewardsTableJson")
+		if gameId != game.DoW {
+			add("GET", "/game/item/getLevelRewardsTableJson")
+		}
 		add("POST", "/game/item/moveItem")
 		add("POST", "/game/item/updateItemAttributes")
 		add("POST", "/game/item/createItemLoadout")
@@ -407,13 +413,15 @@ func buildExpectedRoutes(gameId string) []routeCase {
 	if gameId == game.AoE3 {
 		add("POST", "/game/Challenge/getChallengeProgress")
 	}
-	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		add("GET", "/game/Challenge/getChallengeProgress")
 	}
 	if gameId == game.AoE4 {
 		add("GET", "/game/Challenge/getChallengeProgressByProfileID")
 	}
-	add("GET", "/game/Challenge/getChallenges")
+	if gameId != game.DoW {
+		add("GET", "/game/Challenge/getChallenges")
+	}
 
 	add("GET", "/game/news/getNews")
 
@@ -431,7 +439,7 @@ func buildExpectedRoutes(gameId string) []routeCase {
 	add("POST", "/game/account/FindProfilesByPlatformID")
 	add("GET", "/game/account/FindProfiles")
 	add("GET", "/game/account/getProfileName")
-	if gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		add("GET", "/game/account/getProfileProperty")
 		add("POST", "/game/account/addProfileProperty")
 		add("POST", "/game/account/clearProfileProperty")
@@ -440,10 +448,10 @@ func buildExpectedRoutes(gameId string) []routeCase {
 	if gameId == game.AoE3 {
 		add("POST", "/game/Leaderboard/getRecentMatchHistory")
 	}
-	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		add("GET", "/game/Leaderboard/getRecentMatchHistory")
 	}
-	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		add("GET", "/game/Leaderboard/getPersonalStat")
 	}
 	add("GET", "/game/Leaderboard/getLeaderBoard")
@@ -469,7 +477,7 @@ func buildExpectedRoutes(gameId string) []routeCase {
 		add("POST", "/game/automatch2/stoppolling")
 		add("POST", "/game/automatch2/updateStatus")
 	}
-	if gameId == game.AoE2 || gameId == game.AoE1 || gameId == game.AoE3 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE1 || gameId == game.AoE3 || gameId == game.AoM || gameId == game.DoW {
 		add("POST", "/game/automatch2/polling")
 		add("GET", "/game/automatch2/polling")
 		add("POST", "/game/automatch2/stoppolling")
@@ -479,17 +487,19 @@ func buildExpectedRoutes(gameId string) []routeCase {
 	}
 
 	add("GET", "/game/Achievement/getAchievements")
-	add("GET", "/game/Achievement/getAvailableAchievements")
+	if gameId != game.DoW {
+		add("GET", "/game/Achievement/getAvailableAchievements")
+	}
 
 	add("POST", "/game/achievement/applyOfflineUpdates")
 	add("POST", "/game/achievement/grantAchievement")
 	add("POST", "/game/achievement/syncStats")
 
-	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		add("POST", "/game/advertisement/updatePlatformSessionID")
 	}
 	add("POST", "/game/advertisement/join")
-	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		add("POST", "/game/advertisement/updateTags")
 	}
 	add("POST", "/game/advertisement/update")
@@ -498,7 +508,7 @@ func buildExpectedRoutes(gameId string) []routeCase {
 	if gameId == game.AoE1 || gameId == game.AoE3 {
 		add("POST", "/game/advertisement/getLanAdvertisements")
 	}
-	if gameId == game.AoE2 {
+	if gameId == game.AoE2 || gameId == game.DoW {
 		add("GET", "/game/advertisement/getLanAdvertisements")
 	}
 	if gameId == game.AoE1 || gameId == game.AoE3 {
@@ -507,21 +517,21 @@ func buildExpectedRoutes(gameId string) []routeCase {
 	if gameId == game.AoE3 {
 		add("POST", "/game/advertisement/findObservableAdvertisements")
 	}
-	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		add("GET", "/game/advertisement/findObservableAdvertisements")
 	}
 	add("GET", "/game/advertisement/getAdvertisements")
 	if gameId == game.AoE1 || gameId == game.AoE3 {
 		add("POST", "/game/advertisement/findAdvertisements")
 	}
-	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		add("GET", "/game/advertisement/findAdvertisements")
 	}
-	if gameId == game.AoE4 {
+	if gameId == game.AoE4 || gameId == game.DoW {
 		add("GET", "/game/advertisement/getAdvertisementByPlatformSessionID")
 	}
 	add("POST", "/game/advertisement/updateState")
-	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		add("POST", "/game/advertisement/startObserving")
 		add("POST", "/game/advertisement/stopObserving")
 	}
@@ -529,32 +539,34 @@ func buildExpectedRoutes(gameId string) []routeCase {
 	if gameId == game.AoE1 || gameId == game.AoE3 {
 		add("POST", "/game/chat/getChatChannels")
 	}
-	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		add("GET", "/game/chat/getChatChannels")
 	}
 	add("GET", "/game/chat/getOfflineMessages")
-	if gameId == game.AoE3 {
+	if gameId == game.AoE3 || gameId == game.DoW {
 		add("POST", "/game/chat/joinChannel")
 		add("POST", "/game/chat/leaveChannel")
 		add("POST", "/game/chat/sendText")
 		add("POST", "/game/chat/sendWhisper")
 	}
-	if gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		add("POST", "/game/chat/sendWhispers")
 	}
-	if gameId == game.AoM {
+	if gameId == game.AoM || gameId == game.DoW {
 		add("POST", "/game/chat/deleteOfflineMessage")
 	}
 
 	if gameId == game.AoE1 || gameId == game.AoE3 {
 		add("POST", "/game/relationship/getRelationships")
 	}
-	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		add("GET", "/game/relationship/getRelationships")
 	}
-	add("GET", "/game/relationship/getPresenceData")
+	if gameId != game.DoW {
+		add("GET", "/game/relationship/getPresenceData")
+	}
 	add("POST", "/game/relationship/setPresence")
-	if gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		add("POST", "/game/relationship/setPresenceProperty")
 		add("POST", "/game/relationship/addfriend")
 	}
@@ -570,7 +582,7 @@ func buildExpectedRoutes(gameId string) []routeCase {
 	if gameId == game.AoE4 || gameId == game.AoM {
 		add("POST", "/game/party/createOrReportSinglePlayer")
 	}
-	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		add("POST", "/game/playerreport/reportUser")
 	}
 
@@ -592,7 +604,7 @@ func buildExpectedRoutes(gameId string) []routeCase {
 
 	add("GET", "/wss/")
 
-	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		add("GET", "/cloudfiles/")
 	}
 	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM {

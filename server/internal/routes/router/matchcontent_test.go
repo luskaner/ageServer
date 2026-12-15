@@ -137,7 +137,7 @@ func downloadMatchFile(t *testing.T, h http.Handler, g models.Game, path string)
 }
 
 func TestMatchContentUploadDownload_httptest(t *testing.T) {
-	for _, gid := range []string{game.AoE1, game.AoE2, game.AoE3, game.AoE4, game.AoM} {
+	for _, gid := range []string{game.AoE1, game.AoE2, game.AoE3, game.AoE4, game.AoM, game.DoW} {
 		t.Run(gid, func(t *testing.T) {
 			g := newMatchContentGame(t, gid, nil)
 			h := gameHandler(gid)

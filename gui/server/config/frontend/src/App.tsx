@@ -52,6 +52,7 @@ function toEditorConfig(config: Configuration): AppConfig {
             age3: game(config.Games.age3.Hosts, config.Games.age3.BattleServers, config.Games.age3.EmbeddedBattleServer),
             age4: game(config.Games.age4.Hosts, config.Games.age4.BattleServers, config.Games.age4.EmbeddedBattleServer),
             athens: game(config.Games.athens.Hosts, config.Games.athens.BattleServers, config.Games.athens.EmbeddedBattleServer),
+            dow: game(config.Games.dow.Hosts, config.Games.dow.BattleServers, config.Games.dow.EmbeddedBattleServer),
         },
         Announcement: config.Announcement,
         CustomFiles: {

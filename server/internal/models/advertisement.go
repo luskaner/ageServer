@@ -85,6 +85,7 @@ type Advertisement interface {
 
 type MainAdvertisement struct {
 	id                int32
+	gameId            string
 	ip                string
 	automatchPollId   int32
 	relayRegion       string
@@ -312,7 +313,7 @@ func (adv *MainAdvertisement) GetPeers() *i.SafeOrderedMap[int32, Peer] {
 }
 
 func (advs *MainAdvertisements) newAdvertisement(advFrom *shared.AdvertisementHostRequest, generateXboxSessionId bool, gameId string) *MainAdvertisement {
-	adv := &MainAdvertisement{}
+	adv := &MainAdvertisement{gameId: gameId}
 	i.WithRng(func(rand *i.RandReader) {
 		adv.ip = fmt.Sprintf("/10.0.11.%d", rand.IntN(254)+1)
 	})
@@ -577,7 +578,13 @@ func (adv *MainAdvertisement) EncodePeers() []i.A {
 	encodedPeers := make([]i.A, peersLen)
 	j := 0
 	for p := range peers {
-		encodedPeers[j] = p.Encode()
+		ep := p.Encode()
+		if adv.gameId == game.DoW {
+			// DoW DE (title=dow1-de, clientLibVersion=196) appends a trailing rating
+			// field to each peer entry (8 elements instead of 7).
+			ep = append(ep, 0) // rating
+		}
+		encodedPeers[j] = ep
 		j++
 	}
 	return encodedPeers
@@ -606,7 +613,7 @@ func (adv *MainAdvertisement) UnsafeEncode(gameId string, clientLibVersion uint1
 		adv.id,                // advertisement ID
 		adv.platformSessionId, // platform session ID
 	}
-	if gameId == game.AoE2 || i.SinceTheBalticPowers(gameId, clientLibVersion) || gameId == game.AoM || gameId == game.AoE4 {
+	if gameId == game.AoE2 || i.SinceTheBalticPowers(gameId, clientLibVersion) || gameId == game.AoM || gameId == game.AoE4 || gameId == game.DoW {
 		// goodolggameslobbyid (GoG lobby ID), always 0
 		if gameId == game.AoE4 {
 			response = append(response, 0)
@@ -626,7 +633,7 @@ func (adv *MainAdvertisement) UnsafeEncode(gameId string, clientLibVersion uint1
 		adv.state,              // match state
 		adv.description,        // filtered description
 	)
-	if gameId == game.AoE2 || i.SinceTheBalticPowers(gameId, clientLibVersion) || gameId == game.AoM || gameId == game.AoE4 {
+	if gameId == game.AoE2 || i.SinceTheBalticPowers(gameId, clientLibVersion) || gameId == game.AoM || gameId == game.AoE4 || gameId == game.DoW {
 		response = append(response, adv.description) // filtered description (repeated)
 	}
 	response = append(
@@ -644,9 +651,16 @@ func (adv *MainAdvertisement) UnsafeEncode(gameId string, clientLibVersion uint1
 		i.NewBoolMappedNumberFromBool(adv.observers.enabled), // observers enabled (bool as 0/1)
 		adv.observers.delay, // observer delay
 		i.NewBoolMappedNumberFromBool(adv.observers.password != ""), // observers password set (bool as 0/1)
-		i.NewBoolMappedNumberFromBool(adv.lan),                      // lan (bool as 0/1)
-		startTime,                                                   // match start time (nil if not started)
-		adv.relayRegion,                                             // match region
+	)
+	if gameId == game.DoW {
+		// DoW DE inserts observerPasswordType (0) between isObserverPassworded and service.
+		response = append(response, 0) // observerPasswordType
+	}
+	response = append(
+		response,
+		i.NewBoolMappedNumberFromBool(adv.lan), // lan (bool as 0/1)
+		startTime,                              // match start time (nil if not started)
+		adv.relayRegion,                        // match region
 	)
 	if adv.lan {
 		response = append(response, nil) // battle server name (nil for LAN)

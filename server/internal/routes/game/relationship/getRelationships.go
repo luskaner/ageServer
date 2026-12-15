@@ -27,7 +27,7 @@ func Relationships(gameTitle string, clientLibVersion uint16, users models.Users
 	}, clientLibVersion)
 	friends := profileInfo
 	lastConnection := profileInfo
-	if gameTitle == game.AoE3 || gameTitle == game.AoE4 || gameTitle == game.AoM {
+	if gameTitle == game.AoE3 || gameTitle == game.AoE4 || gameTitle == game.AoM || gameTitle == game.DoW {
 		lastConnection = []i.A{}
 	} else {
 		friends = []i.A{}
@@ -37,7 +37,7 @@ func Relationships(gameTitle string, clientLibVersion uint16, users models.Users
 
 func GetRelationships(w http.ResponseWriter, r *http.Request) {
 	// As we don't have knowledge of Steam/Xbox friends, nor it is supposed to be many players on the server
-	// just return all online users as if they were friends (AoE3/AoE4/AoM) or last connections (AoE2)
+	// just return all online users as if they were friends (AoE3/AoE4/AoM/DoW) or last connections (AoE2)
 	sess := models.SessionOrPanic(r)
 	g := models.G(r)
 	users := g.Users()

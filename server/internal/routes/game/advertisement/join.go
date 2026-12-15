@@ -16,20 +16,23 @@ type JoinRequest struct {
 	Password string `schema:"password"`
 }
 
-func joinReturnError(battleServers models.BattleServers, r *http.Request, w http.ResponseWriter) {
+func joinReturnError(gameTitle string, battleServers models.BattleServers, r *http.Request, w http.ResponseWriter) {
 	battleServer := battleServers.NewBattleServer("")
-	response := encodeJoinResponse(2, "", battleServer, r, i.A{})
+	response := encodeJoinResponse(gameTitle, 2, "", battleServer, r, i.A{})
 	i.JSON(&w, response)
 }
 
-func encodeJoinResponse(errorCode int, ip string, battleServer models.BattleServer, r *http.Request, peerEncoded i.A) i.A {
+func encodeJoinResponse(gameTitle string, errorCode int, ip string, battleServer models.BattleServer, r *http.Request, peerEncoded i.A) i.A {
 	response := i.A{
-		errorCode,                   // resultCode
-		ip,                          // host IP
-		battleServer.ResolveIPv4(r), // resolved IP
+		errorCode, // resultCode
+		ip,        // host IP
 	}
-	response = append(response, battleServer.EncodePorts()...) // ports
-	response = append(response, i.A{peerEncoded})              // peer
+	response = append(response, battleServer.EncodeAdvertisement(r)...)
+	if gameTitle == game.DoW && len(peerEncoded) > 0 {
+		// DoW DE (clientLibVersion 196) includes a trailing rating field on match members.
+		peerEncoded = append(peerEncoded, 0) // rating
+	}
+	response = append(response, i.A{peerEncoded}) // peer
 	return response
 }
 
@@ -38,14 +41,14 @@ func Join(w http.ResponseWriter, r *http.Request) {
 	battleServers := g.BattleServers()
 	var q JoinRequest
 	if err := i.Bind(r, &q); err != nil {
-		joinReturnError(battleServers, r, w)
+		joinReturnError(g.Title(), battleServers, r, w)
 		return
 	}
 	sess := models.SessionOrPanic(r)
 
 	u, ok := g.Users().GetUserById(sess.GetUserId())
 	if !ok {
-		joinReturnError(battleServers, r, w)
+		joinReturnError(g.Title(), battleServers, r, w)
 		return
 	}
 	advertisements := g.Advertisements()
@@ -61,7 +64,7 @@ func Join(w http.ResponseWriter, r *http.Request) {
 	}
 	matchingAdv, foundAdv := advertisements.GetAdvertisement(q.Id)
 	if !foundAdv {
-		joinReturnError(battleServers, r, w)
+		joinReturnError(g.Title(), battleServers, r, w)
 		return
 	}
 	var automatch bool
@@ -79,7 +82,7 @@ func Join(w http.ResponseWriter, r *http.Request) {
 		)
 	}
 	if !automatch && q.Party != -1 && q.Party != matchingAdv.GetParty() {
-		joinReturnError(battleServers, r, w)
+		joinReturnError(g.Title(), battleServers, r, w)
 		return
 	}
 	if automatch {
@@ -145,7 +148,7 @@ func Join(w http.ResponseWriter, r *http.Request) {
 				rejectReason,
 			)
 		}
-		joinReturnError(battleServers, r, w)
+		joinReturnError(g.Title(), battleServers, r, w)
 		return
 	}
 	if automatch {
@@ -181,6 +184,7 @@ func Join(w http.ResponseWriter, r *http.Request) {
 			battleServer = battleServers.NewLANBattleServer("")
 		}
 		response = encodeJoinResponse(
+			g.Title(),
 			0,
 			matchingAdv.GetIp(),
 			battleServer,
@@ -191,6 +195,6 @@ func Join(w http.ResponseWriter, r *http.Request) {
 	if ok {
 		i.JSON(&w, response)
 	} else {
-		joinReturnError(battleServers, r, w)
+		joinReturnError(g.Title(), battleServers, r, w)
 	}
 }

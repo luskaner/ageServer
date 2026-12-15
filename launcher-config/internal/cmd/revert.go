@@ -154,6 +154,10 @@ func runRevert(args []string) (err error, exitCode int) {
 		revertValues.RestoreCAStoreCert = false
 	} else if revertValues.GameId == game.AoE4 {
 		revertValues.RestoreCAStoreCert = false
+	} else if revertValues.GameId == game.DoW {
+		revertValues.Metadata = false
+		revertValues.Profiles = false
+		revertValues.RestoreCAStoreCert = false
 	}
 	if revertValues.Metadata || revertValues.Profiles {
 		if !supportedGamesContainsFn(revertValues.GameId) {

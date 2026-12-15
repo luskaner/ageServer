@@ -75,7 +75,7 @@ func decodeBody(t *testing.T, recorder *httptest.ResponseRecorder) map[string]an
 // the plan: every registered route answers 200 with valid JSON and
 // result.code == 0, and none of them requires a session.
 func TestCommunityRoutes_AllAnswer200WithoutSession(t *testing.T) {
-	for _, gameId := range []string{game.AoE1, game.AoE2, game.AoE3, game.AoE4, game.AoM} {
+	for _, gameId := range []string{game.AoE1, game.AoE2, game.AoE3, game.AoE4, game.AoM, game.DoW} {
 		t.Run(gameId, func(t *testing.T) {
 			g := newTestGame(t, gameId)
 			h := (&Community{}).InitializeRoutes(gameId, nil)
@@ -106,6 +106,30 @@ func TestCommunityRoutes_RejectForeignTitle(t *testing.T) {
 	}
 	if code, _ := result["code"].(float64); int(code) != 2 {
 		t.Fatalf("result.code = %v, want 2", result["code"])
+	}
+}
+
+func TestCommunityRoutes_AcceptDoWRelicTitle(t *testing.T) {
+	dowGame := newTestGame(t, game.DoW)
+	h := (&Community{}).InitializeRoutes(game.DoW, nil)
+	body := decodeBody(t, doCommunityRequest(t, h, "/community/news/getNews?title=dow1-de", dowGame))
+	result, ok := body["result"].(map[string]any)
+	if !ok {
+		t.Fatalf("result is not an object: %v", body)
+	}
+	if code, _ := result["code"].(float64); int(code) != 0 {
+		t.Fatalf("dow1-de on dow listener: result.code = %v, want 0", result["code"])
+	}
+
+	// Non-DoW listener must still reject title=dow1-de.
+	aoe2Game := newTestGame(t, game.AoE2)
+	body = decodeBody(t, doCommunityRequest(t, h, "/community/news/getNews?title=dow1-de", aoe2Game))
+	result, ok = body["result"].(map[string]any)
+	if !ok {
+		t.Fatalf("result is not an object: %v", body)
+	}
+	if code, _ := result["code"].(float64); int(code) != 2 {
+		t.Fatalf("dow1-de on age2 listener: result.code = %v, want 2", result["code"])
 	}
 }
 

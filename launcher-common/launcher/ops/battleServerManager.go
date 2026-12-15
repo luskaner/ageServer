@@ -93,5 +93,5 @@ func (c *Config) RunBattleServerManager(executable string, flags *pflag.FlagSet,
 }
 
 func (c *Config) gameRequiresBattleServer() bool {
-	return c.gameId == game.AoM || c.gameId == game.AoE4
+	return c.gameId == game.AoM || c.gameId == game.AoE4 || c.gameId == game.DoW
 }

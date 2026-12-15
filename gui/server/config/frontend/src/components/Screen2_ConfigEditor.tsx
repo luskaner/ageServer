@@ -89,6 +89,7 @@ function toServiceConfiguration(config: AppConfig): Configuration {
             age3: game('age3'),
             age4: game('age4'),
             athens: game('athens'),
+            dow: game('dow'),
         },
         Announcement: config.Announcement,
         CustomFiles: config.CustomFiles,

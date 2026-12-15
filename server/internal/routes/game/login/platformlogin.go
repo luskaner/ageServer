@@ -77,7 +77,7 @@ func Platformlogin(w http.ResponseWriter, r *http.Request) {
 	presenceDefinitions := g.PresenceDefinitions()
 	relationship.ChangePresence(req.ClientLibVersion, sessions, users, u, presenceDefinitions, 1)
 	profile := u.EncodeProfileInfo(req.ClientLibVersion)
-	if title == game.AoE3 || title == game.AoM || title == game.AoE4 {
+	if title == game.AoE3 || title == game.AoM || title == game.AoE4 || title == game.DoW {
 		for user := range users.GetUserIds() {
 			if user != u.GetId() {
 				currentSess, currentOk := sessions.GetByUserId(user)
@@ -158,7 +158,8 @@ func Platformlogin(w http.ResponseWriter, r *http.Request) {
 	if title != game.AoE1 {
 		selectProfile = append(selectProfile, i.A{}) // privacySettings
 	}
-	if req.ClientLibVersion >= i.V193 {
+	if req.ClientLibVersion >= i.V193 && title != game.DoW {
+		// DoW DE (clientLibVersion=196) uses a 10-element selectProfile without this trailing field.
 		selectProfile = append(selectProfile, -1) // extra field for newer clients
 	}
 	clientSettings := g.Resources().LoginData()
@@ -169,6 +170,10 @@ func Platformlogin(w http.ResponseWriter, r *http.Request) {
 		0,     // shouldUseClientSync: 0 = disabled (server-authoritative sync), 1 = enabled (client-side prediction)
 		relayServers,
 	)
+	if title == game.DoW {
+		// DoW DE expects relayServerSimPeriodsPerRegion as the 15th top-level field after relayServers.
+		response = append(response, i.A{}) // relayServerSimPeriodsPerRegion
+	}
 	if req.ClientLibVersion >= i.V197 {
 		// Client library 197 reads four more top-level fields after relayServers.
 		// The official service answers empty/placeholder values for them

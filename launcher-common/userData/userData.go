@@ -65,6 +65,8 @@ func NewPath(path string, gameId string) *Path {
 		prefixToUse = aoe4Prefix
 	case game.AoM:
 		s = `Age of Mythology Retold`
+	case game.DoW:
+		return &Path{filepath.Join(path, "AppData", "Roaming", "Relic Entertainment", "Dawn of War"), gameId}
 	}
 	return &Path{filepath.Join(path, prefixToUse, s), gameId}
 }

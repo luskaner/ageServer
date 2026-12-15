@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/luskaner/ageServer/common"
@@ -130,6 +131,43 @@ func CertificateSoonExpired(cert string) bool {
 	}
 
 	return certSoonExpiredFromBytes(certPEM, time.Now())
+}
+
+// CertificateMissingDomains reports whether the PEM certificate at certPath
+// is unreadable or does not cover all of the required DNS hostnames/patterns.
+// Concrete hostnames are validated with x509.Certificate.VerifyHostname so
+// wildcard SANs (such as *.reliclink.com) are accepted.
+func CertificateMissingDomains(certPath string, requiredDomains []string) bool {
+	if len(requiredDomains) == 0 {
+		return false
+	}
+	if certPath == "" {
+		return true
+	}
+	certPEM, err := os.ReadFile(certPath)
+	if err != nil {
+		return true
+	}
+	parsed := parseCertFromPEM(certPEM)
+	if parsed == nil {
+		return true
+	}
+	present := make(map[string]struct{}, len(parsed.DNSNames))
+	for _, name := range parsed.DNSNames {
+		present[strings.ToLower(name)] = struct{}{}
+	}
+	for _, req := range requiredDomains {
+		if strings.HasPrefix(req, "*.") {
+			if _, ok := present[strings.ToLower(req)]; !ok {
+				return true
+			}
+			continue
+		}
+		if err := parsed.VerifyHostname(req); err != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func parseCertFromPEM(bodyBytes []byte) *x509.Certificate {

@@ -44,7 +44,7 @@ func encodeHostResponse(gameTitle string, clientLibVersion uint16, errorCode int
 	switch {
 	case gameTitle == game.AoE1:
 		response = append(response, metadata)
-	case gameTitle == game.AoE2 || i.SinceTheBalticPowers(gameTitle, clientLibVersion) || gameTitle == game.AoE4 || gameTitle == game.AoM:
+	case gameTitle == game.AoE2 || i.SinceTheBalticPowers(gameTitle, clientLibVersion) || gameTitle == game.AoE4 || gameTitle == game.AoM || gameTitle == game.DoW:
 		response = append(
 			response,
 			0,
@@ -180,6 +180,13 @@ func Host(w http.ResponseWriter, r *http.Request) {
 			)
 		}
 		region := r.PostFormValue("relayRegion")
+		if region == "" && gameTitle == game.DoW {
+			for reg := range battleServers.Iter() {
+				region = reg
+				adv.RelayRegion = reg
+				break
+			}
+		}
 		battleServer = battleServers.NewBattleServer(region)
 		if !battleServer.LAN() {
 			var ok bool

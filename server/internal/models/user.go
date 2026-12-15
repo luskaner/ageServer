@@ -71,6 +71,7 @@ type MainUser struct {
 	challengeProgress  *PersistentJsonData[*[]ChallengeProgress]
 	auth               *PersistentJsonData[*time.Time]
 	rating             atomic.Int32
+	gameId             string
 }
 
 // EncodeStats encodes the value for the client's stats field.
@@ -172,7 +173,7 @@ func (users *MainUsers) Generate(gameId string, persistentData *PersistentString
 		)
 	}
 	var profileProperties *PersistentJsonData[*map[string]string]
-	if gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		profileProperties = OpenPersistentJsonData[*map[string]string](
 			persistentData,
 			identifier,
@@ -254,6 +255,7 @@ func (users *MainUsers) Generate(gameId string, persistentData *PersistentString
 		persistentData:     persistentData,
 		presenceProperties: presenceProperties,
 		auth:               auth,
+		gameId:             gameId,
 	}
 }
 
@@ -642,7 +644,8 @@ func (u *MainUser) EncodeProfileInfo(clientLibVersion uint16) i.A {
 		u.GetAvatarMetadata(), // metaData
 		u.GetAlias(),
 	}
-	if clientLibVersion >= i.V190 {
+	if clientLibVersion >= i.V190 && u.gameId != game.DoW {
+		// DoW DE (clientLibVersion 196) omits sanitizedAlias and places country before leaderboardRegionID.
 		profileInfo = append(profileInfo, u.GetAlias()) // sanitizedAlias
 	}
 	profileInfo = append(
@@ -651,6 +654,12 @@ func (u *MainUser) EncodeProfileInfo(clientLibVersion uint16) i.A {
 		u.GetStatGroupID(),       // personalStatGroupID
 		u.GetProfileExperience(), // xp
 		u.GetProfileLevel(),
+	)
+	if u.gameId == game.DoW {
+		profileInfo = append(profileInfo, "us") // country
+	}
+	profileInfo = append(
+		profileInfo,
 		u.GetPlatformRelated(), // leaderboardRegionID
 		nil,                    // banInfo: not banned
 		platformUserID,
@@ -687,8 +696,9 @@ func StoredProfilePlatformPath(p *StoredProfile) string {
 }
 
 // EncodeStoredProfileInfo builds the same profileInfo for a player that is not
-// connected, using the identity stored in the match history database.
-func EncodeStoredProfileInfo(p *StoredProfile, clientLibVersion uint16) i.A {
+// connected, using the identity stored in the match history database and
+// matching gameId's wire layout (e.g. DoW DE omits sanitizedAlias and includes country).
+func EncodeStoredProfileInfo(gameId string, p *StoredProfile, clientLibVersion uint16) i.A {
 	accountType := 3
 	if p.IsXbox {
 		accountType = 9
@@ -701,15 +711,21 @@ func EncodeStoredProfileInfo(p *StoredProfile, clientLibVersion uint16) i.A {
 		p.AvatarMetadata, // metaData
 		p.Alias,
 	}
-	if clientLibVersion >= i.V190 {
+	if clientLibVersion >= i.V190 && gameId != game.DoW {
 		profileInfo = append(profileInfo, p.Alias) // sanitizedAlias
 	}
 	profileInfo = append(
 		profileInfo,
-		"",             // clanName: empty = no clan
-		p.StatGroupID,  // personalStatGroupID
-		p.XP,           // xp
-		p.Level,        // level
+		"",            // clanName: empty = no clan
+		p.StatGroupID, // personalStatGroupID
+		p.XP,          // xp
+		p.Level,       // level
+	)
+	if gameId == game.DoW {
+		profileInfo = append(profileInfo, "us") // country
+	}
+	profileInfo = append(
+		profileInfo,
 		p.Region,       // leaderboardRegionID
 		nil,            // banInfo: not banned
 		platformUserID, // platformUserID
@@ -725,8 +741,15 @@ func (u *MainUser) EncodePresence(definitions PresenceDefinitions) i.A {
 	}
 	presenceID := u.GetPresence()
 	presenceDefinition := definitions.Get(presenceID)
+	var label *string
 	if presenceDefinition == nil {
-		return i.A{}
+		// DoW DE ships no presenceData.json catalog, so keep the 3-field presence
+		// block intact with a nil label for any presence ID above the built-in 0/1.
+		if u.gameId != game.DoW {
+			return i.A{}
+		}
+	} else {
+		label = (*presenceDefinition).GetLabel()
 	}
 	var presencePropertyInfo i.A
 	for id, value := range u.presenceProperties.Iter() {
@@ -735,7 +758,7 @@ func (u *MainUser) EncodePresence(definitions PresenceDefinitions) i.A {
 
 	return i.A{
 		presenceID,
-		(*presenceDefinition).GetLabel(), // presenceLocalized
+		label, // presenceLocalized
 		presencePropertyInfo,
 	}
 }

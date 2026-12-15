@@ -18,7 +18,7 @@ The model in `models.go` mirrors `server/internal/config.go`. Do not invent keys
 | `[Sign] PlatformUserIdExceptions` | List of platform user ids excluded from signing. |
 | `[Internet] Enabled` | Allow DNS check, authentication and public IP lookup. |
 | `[Internet] IP` | `'auto'` or an IPv4 address. |
-| `[Games] Enabled` | `age1`, `age2`, `age3`, `age4`, `athens`. |
+| `[Games] Enabled` | `age1`, `age2`, `age3`, `age4`, `athens`, `dow`. |
 | `[Games.<game>] Hosts` | IPv4 addresses the server binds for that game; must be unique among enabled games. |
 | `[[Games.<game>.BattleServers]]` | One table per battle server. See below. |
 | `[Announcement]` | `Enabled`, `Multicast`, `Port`, `MulticastGroup`. |
@@ -153,7 +153,7 @@ do not. It mirrors what the server would do at startup:
 - supported games, and at least one host for an enabled game;
 - hosts must resolve to IPv4 and not be shared by two enabled games (disabled
   games only warn);
-- enabled `age4` and `athens` need a battle server, and an embedded one that is
+- enabled `age4`, `athens`, and `dow` need a battle server, and an embedded one that is
   allowed to start counts (`validateGameBattleServers`): the server starts the
   embedded instance before initializing the game and registers it with the rest
   (`InitializeBattleServers`). With neither, it is only a **warning**: the
