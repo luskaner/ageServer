@@ -184,7 +184,7 @@ and Windows 10+ binaries (amd64, arm64).
 
 **What `task build` does:**
 1. Generates the GoReleaser config for the flags it got (`generateGoreleaserConfig`)
-2. Builds the GUI config app (`build-gui-config`) and the launcher (`build-gui-launcher`)
+2. Builds the frontends the selected archives ship (`prepare-frontends`: `npm ci && npm run build` in each needed app, the same step CI runs; it needs Node, not the wails3 CLI). An archive selection that ships no frontend for this host — `server` alone on Linux or macOS — skips this step entirely
 3. Runs GoReleaser for single target (`goreleaser build --clean --snapshot --single-target`),
    without `--single-target` when `--all` is given
 
@@ -201,7 +201,7 @@ and Windows 10+ binaries (amd64, arm64).
 
 **What `task release` does:**
 1. Generates the GoReleaser config for the flags it got (`generateGoreleaserConfig`)
-2. Builds the GUI config app (`build-gui-config`) and the launcher (`build-gui-launcher`)
+2. Builds the frontends the selected archives ship (`prepare-frontends`)
 3. Runs GoReleaser release (`goreleaser release --clean --snapshot --fail-fast`)
 
 `build`, `release` and `release-no-sign` take the same arguments, and without
@@ -213,7 +213,12 @@ The tool reads the CPU features (GOAMD64 v1-v4 on amd64; GOARM64 v8.0/v8.1 and
 the crypto extensions on arm64). `--optimized` and `--all` contradict each other
 and are rejected together. Detection exists for amd64 and for arm64 on Linux and
 macOS; other architectures reject the flag. The archive name ends in the
-instruction set, e.g. `..._win10_x86-64-v3.zip`.
+instruction set, e.g. `..._win10_x86-64-v3.zip`. Add `--no-gui` to leave the
+graphical applications out — the server and battle-server configurators,
+the launcher window and its configurator, and their manuals; on every
+platform where they work they ship by default. It also skips their
+frontends, so it needs no Node:
+`task release-no-sign -- --optimized,server,--no-gui`.
 
 To release only some archives and skip signing, run `task release-no-sign` with
 their names separated by commas: `task release-no-sign server,launcher`. With

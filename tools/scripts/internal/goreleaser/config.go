@@ -34,7 +34,13 @@ var archiveNames = []string{"server", "battle-server-manager", "launcher", "full
 // Generate writes the configuration for every archive, or only for the archives
 // named in names when it is not empty.
 func Generate(names ...string) error {
-	return generate(nil, "", names)
+	return generate(nil, "", true, names)
+}
+
+// GenerateNoGUI is Generate without the graphical applications. They ship by
+// default on every system where they work; this leaves them out.
+func GenerateNoGUI(names ...string) error {
+	return generate(nil, "", false, names)
 }
 
 func GenerateCurrent(names ...string) error {
@@ -42,13 +48,30 @@ func GenerateCurrent(names ...string) error {
 	if err != nil {
 		return err
 	}
-	return generate(windowsOS, "", names)
+	return generate(windowsOS, "", true, names)
+}
+
+func GenerateCurrentNoGUI(names ...string) error {
+	windowsOS, err := currentWindowsOS()
+	if err != nil {
+		return err
+	}
+	return generate(windowsOS, "", false, names)
 }
 
 // GenerateOptimized writes the configuration for this PC only: the archives are
 // restricted to the host OS and architecture, and their builds target the best
 // instruction set the host CPU supports.
 func GenerateOptimized(names ...string) error {
+	return generateOptimized(true, names)
+}
+
+// GenerateOptimizedNoGUI is GenerateOptimized without the graphical applications.
+func GenerateOptimizedNoGUI(names ...string) error {
+	return generateOptimized(false, names)
+}
+
+func generateOptimized(withGUI bool, names []string) error {
 	windowsOS, err := currentWindowsOS()
 	if err != nil {
 		return err
@@ -58,7 +81,7 @@ func GenerateOptimized(names ...string) error {
 		return fmt.Errorf("optimized builds are not available on %s: this tool cannot read the CPU features there", runtime.GOARCH)
 	}
 	fmt.Fprintf(os.Stderr, "optimized builds for %s: %s\n", runtime.GOARCH, instructionSet)
-	return generate(windowsOS, instructionSet, names)
+	return generate(windowsOS, instructionSet, withGUI, names)
 }
 
 // selectArchives keeps the archives named in names. Without names it returns
@@ -85,7 +108,7 @@ func selectArchives(names []string, archives ...*Archive) ([]*Archive, error) {
 	return filtered, nil
 }
 
-func generate(currentWindowsOS OperatingSystem, instructionSet string, names []string) error {
+func generate(currentWindowsOS OperatingSystem, instructionSet string, withGUI bool, names []string) error {
 	// Server Archive
 	serverArchive := NewArchive("server", Targets3264, nil)
 	serverArchive.AddDocFiles("docs", nil, nil, "LICENSE", "server/README.md", "server/BattleServers.md")
@@ -118,8 +141,10 @@ func generate(currentWindowsOS OperatingSystem, instructionSet string, names []s
 	serverArchive.AddAuxiliarBinary(serverGenCert)
 	// GUI config (Wails app) - ships with Windows server archives
 	// Place at root of server archive (config.exe) and server/config.exe in full archive
-	guiConfig := NewBinary("./gui/server/config", TargetsWindowsGuiConfig)
-	serverArchive.AddBinaryWithDestination(guiConfig, "config")
+	if withGUI {
+		guiConfig := NewBinary("./gui/server/config", TargetsWindowsGuiConfig)
+		serverArchive.AddBinaryWithDestination(guiConfig, "config")
+	}
 	// Battle Server Manager Archive
 	battleServerManagerArchive := NewArchive("battle-server-manager", Targets64, overrideWindowsName)
 	battleServerManagerArchive.AddDocFiles("docs", nil, nil, "battle-server-manager/README.md")
@@ -133,17 +158,19 @@ func generate(currentWindowsOS OperatingSystem, instructionSet string, names []s
 	// The configuration editor is a Wails app, but it belongs to the manager's
 	// archive: users configure the manager they already installed. A separate
 	// binary keeps the CLI usable on a headless machine.
-	guiBattleServerConfig := NewBinary("./gui/battle-server-manager/config", Targets64)
-	guiBattleServerConfig.AddTags(OSLinux.Goos(), "purego")
-	guiBattleServerConfig.AddTags(OSMacOS.Goos(), "purego")
-	guiBattleServerConfig.AddEnv(OSLinux.Goos(), "CGO_ENABLED=0")
-	guiBattleServerConfig.AddEnv(OSMacOS.Goos(), "CGO_ENABLED=0")
-	battleServerManagerArchive.AddBinaryWithDestination(guiBattleServerConfig, "battle-server-config")
-	battleServerManagerArchive.AddDocFiles("docs", func(source string) Renders[FileData] {
-		ext := filepath.Ext(source)
-		root := strings.TrimSuffix(source, ext)
-		return LiteralString[FileData](fmt.Sprintf("%s%s%s", root, "-config", ext))
-	}, nil, "gui/battle-server-manager/config/README.md")
+	if withGUI {
+		guiBattleServerConfig := NewBinary("./gui/battle-server-manager/config", Targets64)
+		guiBattleServerConfig.AddTags(OSLinux.Goos(), "purego")
+		guiBattleServerConfig.AddTags(OSMacOS.Goos(), "purego")
+		guiBattleServerConfig.AddEnv(OSLinux.Goos(), "CGO_ENABLED=0")
+		guiBattleServerConfig.AddEnv(OSMacOS.Goos(), "CGO_ENABLED=0")
+		battleServerManagerArchive.AddBinaryWithDestination(guiBattleServerConfig, "battle-server-config")
+		battleServerManagerArchive.AddDocFiles("docs", func(source string) Renders[FileData] {
+			ext := filepath.Ext(source)
+			root := strings.TrimSuffix(source, ext)
+			return LiteralString[FileData](fmt.Sprintf("%s%s%s", root, "-config", ext))
+		}, nil, "gui/battle-server-manager/config/README.md")
+	}
 	// Launcher archive
 	launcherArchive := NewArchive("launcher", Targets64, overrideWindowsName)
 	launcherArchive.AddSrcDstFile(launcherModule+"/resources/config.toml", "resources/config.toml")
@@ -162,21 +189,23 @@ func generate(currentWindowsOS OperatingSystem, instructionSet string, names []s
 	// path ("main") — and it follows the archive's platforms: the fork's legacy
 	// toolchain builds Windows 7 x86-64, and the Wails CGO-free backend (purego)
 	// makes Linux and macOS cross-compilable without GTK/WebKit or a macOS SDK.
-	guiLauncher := NewBinary("./"+launcherModule, Targets64)
-	guiLauncher.AddTags(OSLinux.Goos(), "purego")
-	guiLauncher.AddTags(OSMacOS.Goos(), "purego")
-	guiLauncher.AddEnv(OSLinux.Goos(), "CGO_ENABLED=0")
-	guiLauncher.AddEnv(OSMacOS.Goos(), "CGO_ENABLED=0")
-	launcherArchive.AddBinaryWithDestination(guiLauncher, "launcher")
-	// The configurator is a separate program at the archive root. It is not
-	// the internal privileged helper, which keeps its `bin/config` destination.
-	guiLauncherConfig := NewBinary("./gui/launcher/config", Targets64)
-	guiLauncherConfig.AddTags(OSLinux.Goos(), "purego")
-	guiLauncherConfig.AddTags(OSMacOS.Goos(), "purego")
-	guiLauncherConfig.AddEnv(OSLinux.Goos(), "CGO_ENABLED=0")
-	guiLauncherConfig.AddEnv(OSMacOS.Goos(), "CGO_ENABLED=0")
-	launcherArchive.AddBinaryWithDestination(guiLauncherConfig, "config")
-	launcherArchive.AddDocFiles("docs", nil, nil, "gui/launcher/config/README-configurator.md")
+	if withGUI {
+		guiLauncher := NewBinary("./"+launcherModule, Targets64)
+		guiLauncher.AddTags(OSLinux.Goos(), "purego")
+		guiLauncher.AddTags(OSMacOS.Goos(), "purego")
+		guiLauncher.AddEnv(OSLinux.Goos(), "CGO_ENABLED=0")
+		guiLauncher.AddEnv(OSMacOS.Goos(), "CGO_ENABLED=0")
+		launcherArchive.AddBinaryWithDestination(guiLauncher, "launcher")
+		// The configurator is a separate program at the archive root. It is not
+		// the internal privileged helper, which keeps its `bin/config` destination.
+		guiLauncherConfig := NewBinary("./gui/launcher/config", Targets64)
+		guiLauncherConfig.AddTags(OSLinux.Goos(), "purego")
+		guiLauncherConfig.AddTags(OSMacOS.Goos(), "purego")
+		guiLauncherConfig.AddEnv(OSLinux.Goos(), "CGO_ENABLED=0")
+		guiLauncherConfig.AddEnv(OSMacOS.Goos(), "CGO_ENABLED=0")
+		launcherArchive.AddBinaryWithDestination(guiLauncherConfig, "config")
+		launcherArchive.AddDocFiles("docs", nil, nil, "gui/launcher/config/README-configurator.md")
+	}
 	launcherAgent := NewBinary("./launcher-agent", Targets64)
 	launcherArchive.AddAuxiliarBinary(launcherAgent)
 	launcherConfig := NewBinary("./launcher-config", Targets64)

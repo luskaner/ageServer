@@ -30,39 +30,126 @@ tasks:
     dir: gui/config-assistant
     cmds:
       - task build
+  # GoReleaser compiles the GUI binaries from ./gui/... itself; the only
+  # thing it needs beforehand is each app's frontend/dist, which CI produces
+  # with `npm ci && npm run build`. These tasks do the same locally, without
+  # the wails3 CLI. A task goes up-to-date once its dist is newer than its
+  # sources, so a repeated release does not reinstall or rebuild.
+  build-frontend-server-config:
+    summary: Builds the server configurator frontend into frontend/dist
+    dir: gui/server/config/frontend
+    sources:
+      - "**/*"
+      - exclude: node_modules/**/*
+      - exclude: dist/**/*
+    generates:
+      - dist/**/*
+    cmds:
+      - npm ci
+      - npm run build
+  build-frontend-launcher:
+    summary: Builds the launcher frontend into frontend/dist
+    dir: gui/launcher/main/frontend
+    sources:
+      - "**/*"
+      - exclude: node_modules/**/*
+      - exclude: dist/**/*
+    generates:
+      - dist/**/*
+    cmds:
+      - npm ci
+      - npm run build
+  build-frontend-launcher-config:
+    summary: Builds the launcher configurator frontend into frontend/dist
+    dir: gui/launcher/config/frontend
+    sources:
+      - "**/*"
+      - exclude: node_modules/**/*
+      - exclude: dist/**/*
+    generates:
+      - dist/**/*
+    cmds:
+      - npm ci
+      - npm run build
+  build-frontend-battle-server-config:
+    summary: Builds the battle server manager configurator frontend into frontend/dist
+    dir: gui/battle-server-manager/config/frontend
+    sources:
+      - "**/*"
+      - exclude: node_modules/**/*
+      - exclude: dist/**/*
+    generates:
+      - dist/**/*
+    cmds:
+      - npm ci
+      - npm run build
+  # Builds the frontends the selected archives actually ship, so asking for
+  # only `server` on Linux needs no Wails toolchain and no Node at all: the
+  # server configurator is a Windows-only binary in that archive, and the
+  # other archives are not in the selection. Without archive names every
+  # archive is selected, as in the generator. The server configurator is
+  # needed whenever a Windows target is in the selection: with --all from
+  # any host, or on a Windows host without it. With --no-gui nothing is
+  # built, as the generated configuration has no GUI binary.
+  prepare-frontends:
+    summary: Builds the frontends of the selected archives
+    vars:
+      ARGS: '{{.ARGS | default ""}}'
+    cmds:
+      - |
+        set -e
+        need_server=0; need_launcher=0; need_battle=0; selected=0; all_platforms=0; no_gui=0
+        for token in $(printf '%s' "{{ .ARGS }}" | tr ',' ' '); do
+          case "$token" in
+            server) need_server=1; selected=1 ;;
+            launcher) need_launcher=1; selected=1 ;;
+            battle-server-manager) need_battle=1; selected=1 ;;
+            full) need_server=1; need_launcher=1; need_battle=1; selected=1 ;;
+            --all|-all) all_platforms=1 ;;
+            --no-gui|-no-gui) no_gui=1 ;;
+          esac
+        done
+        if [ "$no_gui" -eq 1 ]; then exit 0; fi
+        if [ "$selected" -eq 0 ]; then need_server=1; need_launcher=1; need_battle=1; fi
+        if [ "$need_server" -eq 1 ] && { [ "$all_platforms" -eq 1 ] || [ "{{ OS }}" = "windows" ]; }; then task build-frontend-server-config; fi
+        if [ "$need_launcher" -eq 1 ]; then task build-frontend-launcher; task build-frontend-launcher-config; fi
+        if [ "$need_battle" -eq 1 ]; then task build-frontend-battle-server-config; fi
   build:
-    summary: 'Builds binaries for this PC; arguments are archive names (server, battle-server-manager, launcher, full), --all for every platform and --optimized for the best instruction set this CPU supports'
+    summary: 'Builds binaries for this PC; arguments are archive names (server, battle-server-manager, launcher, full), --all for every platform, --optimized for the best instruction set this CPU supports and --no-gui to leave out the graphical applications'
     vars:
       ARGS: '{{.CLI_ARGS}}'
-    deps:
-      - build-gui-config
-      - build-gui-launcher
     cmds:
       - go tool generateGoreleaserConfig "{{ .GOROOT_LEGACY }}" {{ .ARGS }}
+      - task: prepare-frontends
+        vars:
+          ARGS:
+            ref: .ARGS
       - |
         case "{{ .ARGS }}" in
           *-all*) goreleaser build --clean --snapshot ;;
           *) goreleaser build --clean --snapshot --single-target ;;
         esac
   release:
-    summary: 'Releases for this PC; arguments are archive names (server, battle-server-manager, launcher, full), --all for every platform and --optimized for the best instruction set this CPU supports'
+    summary: 'Releases for this PC; arguments are archive names (server, battle-server-manager, launcher, full), --all for every platform, --optimized for the best instruction set this CPU supports and --no-gui to leave out the graphical applications'
     vars:
       ARGS: '{{.CLI_ARGS}}'
-    deps:
-      - build-gui-config
-      - build-gui-launcher
     cmds:
       - go tool generateGoreleaserConfig "{{ .GOROOT_LEGACY }}" {{ .ARGS }}
+      - task: prepare-frontends
+        vars:
+          ARGS:
+            ref: .ARGS
       - goreleaser release --clean --snapshot --fail-fast
   release-no-sign:
-    summary: 'Releases locally without signing; arguments are archive names (server, battle-server-manager, launcher, full), --all for every platform and --optimized for the best instruction set this CPU supports'
+    summary: 'Releases locally without signing; arguments are archive names (server, battle-server-manager, launcher, full), --all for every platform and --optimized for the best instruction set this CPU supports, --no-gui to leave out the graphical applications'
     vars:
       ARGS: '{{.CLI_ARGS}}'
-    deps:
-      - build-gui-config
-      - build-gui-launcher
     cmds:
       - go tool generateGoreleaserConfig "{{ .GOROOT_LEGACY }}" {{ .ARGS }}
+      - task: prepare-frontends
+        vars:
+          ARGS:
+            ref: .ARGS
       - goreleaser release --clean --snapshot --fail-fast --skip=sign
 includes:
   debug: ./Taskfile.debug.yml
