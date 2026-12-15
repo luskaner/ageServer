@@ -12,6 +12,7 @@ func TestParseArgs(t *testing.T) {
 		archives  []string
 		all       bool
 		optimized bool
+		noGUI     bool
 	}{
 		{
 			name: "legacy root only",
@@ -66,6 +67,29 @@ func TestParseArgs(t *testing.T) {
 			optimized: true,
 		},
 		{
+			name:  "no gui",
+			args:  []string{"/legacy", "--no-gui"},
+			noGUI: true,
+		},
+		{
+			name:     "no gui with an archive list",
+			args:     []string{"/legacy", "--no-gui", "server,launcher"},
+			archives: []string{"server", "launcher"},
+			noGUI:    true,
+		},
+		{
+			name:      "optimized and no gui",
+			args:      []string{"/legacy", "--optimized", "--no-gui"},
+			optimized: true,
+			noGUI:     true,
+		},
+		{
+			name:  "all and no gui",
+			args:  []string{"/legacy", "--all", "--no-gui"},
+			all:   true,
+			noGUI: true,
+		},
+		{
 			name:     "repeated archive",
 			args:     []string{"/legacy", "full,full"},
 			archives: []string{"full"},
@@ -82,6 +106,9 @@ func TestParseArgs(t *testing.T) {
 			}
 			if opts.optimized != test.optimized {
 				t.Errorf("optimized = %t, want %t", opts.optimized, test.optimized)
+			}
+			if opts.noGUI != test.noGUI {
+				t.Errorf("noGUI = %t, want %t", opts.noGUI, test.noGUI)
 			}
 		})
 	}
