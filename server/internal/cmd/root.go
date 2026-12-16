@@ -322,9 +322,9 @@ func runRoot(fs *pflag.FlagSet) (err error, exitCode int) {
 		case "false":
 			shouldAutoStart = false
 		case "required":
-			// Required games: age4 and athens (AoM)
+			// Required games: age4, athens (AoM), and dow1-de (DoW DE)
 			switch gameId {
-			case game.AoE4, game.AoM:
+			case game.AoE4, game.AoM, game.DoW:
 				shouldAutoStart = true
 			default:
 				shouldAutoStart = false
@@ -338,7 +338,7 @@ func runRoot(fs *pflag.FlagSet) (err error, exitCode int) {
 		// Equivalent to the launcher's best-effort warning: with the value now
 		// living in config.<game>.toml, the server is the only place that can
 		// still know it. It does not block the start.
-		if !hasExternalBattleServer && !shouldStart && (gameId == game.AoE4 || gameId == game.AoM) {
+		if !hasExternalBattleServer && !shouldStart && (gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW) {
 			logger.Warn("%s needs a battle server and StartIfMissing resolves to false: make sure one is running and configured, or the game cannot start a match", gameId)
 		}
 

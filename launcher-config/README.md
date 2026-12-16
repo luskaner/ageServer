@@ -5,7 +5,7 @@ is the `config` binary at the launcher archive root (`gui/launcher/config`).
 
 This executable makes and reverts configuration changes and is executed by `launcher` or manually:
 
-- Isolated metadata directory (except AoE I).
+- Isolated metadata directory (except AoE I and DoW DE).
 - Isolated profiles directory.
 - Hosts file (via `config-admin`).
 - Install of a self-signed certificate for the current user (only on Windows) or local (in this case via
@@ -19,7 +19,7 @@ Resides in `bin` subdirectory.
 CLI is available. You can see the available options with
 `config -h`.
 
-You may run `revert -a -e <game>` (where game is either `age1`, `age2`, `age3`, `age4` or `athens`) to revert all
+You may run `revert -a -e <game>` (where game is either `age1`, `age2`, `age3`, `age4`, `athens` or `dow1-de`) to revert all
 changes (forced).
 
 ## Exit Codes

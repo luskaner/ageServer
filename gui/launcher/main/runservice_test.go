@@ -354,6 +354,31 @@ func TestResolveLeavesOutWhatTheGameDoesNotRead(t *testing.T) {
 		t.Error("age4 shows a game certificate trust it does not have")
 	}
 
+	// DoW: DE needs a battle server, has no game CA store, and isolates profiles
+	// without metadata (like AoE I).
+	dow, err := service.Resolve("dow1-de")
+	if err != nil {
+		t.Fatalf("resolve dow: %v", err)
+	}
+	if got := rowValue(dow, "Battle server manager"); got != "Yes, this game needs a battle server" {
+		t.Errorf("dow battle server manager = %q", got)
+	}
+	if hasRow(dow, "Trust the certificate in the game") {
+		t.Error("dow shows a game certificate trust it does not have")
+	}
+	if hasRow(dow, "Isolate the metadata") {
+		t.Error("dow shows a metadata isolation it does not have")
+	}
+	if !hasRow(dow, "Isolate the profiles") {
+		t.Error("dow lost profile isolation row")
+	}
+	if !hasRow(dow, "Isolated data folder") {
+		t.Error("dow lost isolated data folder row")
+	}
+	if hasRow(dow, "Broadcast the battle server") {
+		t.Error("dow shows a broadcast row the launch ignores")
+	}
+
 	// AoE II does not need one, so neither the manager nor its program is left
 	// to review. On macOS which build was found only decides that later.
 	age2, err := service.Resolve("age2")

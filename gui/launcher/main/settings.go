@@ -97,7 +97,7 @@ func settingsSections(gameID string, cfg *launcher.Configuration, loaded launche
 	// battle server, and whether the battle server is broadcast at all.
 	officialLauncher := ops.OfficialClientLauncher(cfg.Client.Executable.Path)
 	needsBattleServer := ops.GameRequiresBattleServer(gameID)
-	isolateMetadata := gameID != game.AoE1 && isolateValue(cfg.Client.Isolation.Metadata, officialLauncher)
+	isolateMetadata := gameID != game.AoE1 && gameID != game.DoW && isolateValue(cfg.Client.Isolation.Metadata, officialLauncher)
 	isolateProfiles := isolateValue(cfg.Client.Isolation.Profiles, officialLauncher)
 	broadcastApplies := runtime.GOOS == "windows" && !needsBattleServer
 	managerRuns := battleServerManagerRuns(cfg.Server.BattleServerManager.Run, needsBattleServer)
@@ -226,7 +226,7 @@ func settingsSections(gameID string, cfg *launcher.Configuration, loaded launche
 	// "required" is shown resolved rather than as the word, because what it means
 	// depends on the launcher this run will use. AoE: DE has no metadata to
 	// isolate, so not even a row for it.
-	if gameID != game.AoE1 {
+	if gameID != game.AoE1 && gameID != game.DoW {
 		client = append(client, setting{"Client.Isolation.Metadata", "Isolate the metadata",
 			func(c *launcher.Configuration) answer {
 				return isolation(c.Client.Isolation.Metadata, officialLauncher)

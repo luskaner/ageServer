@@ -73,6 +73,10 @@ func TestModes(t *testing.T) {
 	if profiles != "required" || metadata != "required" {
 		t.Fatalf("without isolation both stay required: %q %q", profiles, metadata)
 	}
+	profiles, metadata = isolated.Modes(agegame.DoW)
+	if profiles != "true" || metadata != "required" {
+		t.Fatalf("DoW: DE has no metadata: %q %q", profiles, metadata)
+	}
 }
 
 func TestLauncherValue(t *testing.T) {

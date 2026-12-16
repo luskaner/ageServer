@@ -618,7 +618,7 @@ func runSetUp(args []string) (err error, exitCode int) {
 			commonLogger.Println(commonUi.Fail("Failed to initialize file logging: %s", initErr))
 		}
 	}
-	if setupValues.GameId == game.AoE1 {
+	if setupValues.GameId == game.AoE1 || setupValues.GameId == game.DoW {
 		setupValues.Metadata = false
 		setupValues.AddCACertData = nil
 	} else if setupValues.GameId == game.AoE4 {

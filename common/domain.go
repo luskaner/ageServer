@@ -16,6 +16,7 @@ const ApiSubdomainSuffix = "-api"
 const SubDomain = "aoe" + ApiSubdomainSuffix
 const RelicMainDomain = "relic" + linkMainDomainSuffix
 const relicDomain = SubDomain + "." + RelicMainDomain + dotTld
+const dowRelicDomain = "dow" + ApiSubdomainSuffix + "." + RelicMainDomain + dotTld
 const WorldsEdgeMainDomain = "worldsedge" + linkMainDomainSuffix
 const worldsEdge = "." + WorldsEdgeMainDomain
 const apiWorldsEdge = ApiSubdomainSuffix + worldsEdge + dotTld
@@ -61,7 +62,7 @@ func SetUseInternet(enabled bool) {
 }
 
 func CertDomains() []string {
-	domains := []string{"*" + playFabSuffix}
+	domains := []string{"*" + playFabSuffix, dowRelicDomain}
 	domains = append(domains, SelfSignedCertDomains...)
 	return domains
 }
@@ -73,7 +74,7 @@ type CertMode string
 
 const (
 	// CertModeModern is the CA-signed leaf (cert.pem/key.pem, with cacert.pem as
-	// the CA). AoE IV and AoM require it because they reject a self-signed leaf.
+	// the CA). AoE IV, AoM, and DoW: DE require it because they reject a self-signed leaf.
 	CertModeModern CertMode = "modern"
 	// CertModeLegacy is the self-signed leaf (selfsigned_cert.pem and
 	// selfsigned_key.pem), the class AoE I-III: DE have always accepted.
@@ -84,7 +85,7 @@ const (
 // accepted once the compatibility spike (docs/multi-game-per-ip.md, M0) proves
 // it, which is why PreferredModes exists instead of a bare boolean.
 func GameCertMode(game string) CertMode {
-	if game == commonGame.AoE4 || game == commonGame.AoM {
+	if game == commonGame.AoE4 || game == commonGame.AoM || game == commonGame.DoW {
 		return CertModeModern
 	}
 	return CertModeLegacy
@@ -160,6 +161,8 @@ func GameHosts(gameId string, withMacOsExclusive bool) (domains []string) {
 		domains = append(domains, preReleaseDomain, relicDomain, SubDomain+worldsEdge+dotTld)
 	case commonGame.AoM:
 		domains = []string{"athens-live" + apiWorldsEdge}
+	case commonGame.DoW:
+		domains = []string{dowRelicDomain}
 	}
 	if gameId == commonGame.AoE2 && withMacOsExclusive {
 		domains = append(domains, aoe2MacWorldsEdgeDomain)
@@ -183,6 +186,8 @@ func AllHosts(gameId string, withMacOsExclusive bool) (domains []string) {
 func RootHosts(gameId string, withMacOsExclusive bool) (domains []string) {
 	domains = GameHosts(gameId, withMacOsExclusive)
 	switch gameId {
+	case commonGame.DoW:
+		return
 	case commonGame.AoM:
 		domains = append(domains, "c15f9"+playFabSuffix)
 	case commonGame.AoE4:
@@ -196,10 +201,14 @@ func RootHosts(gameId string, withMacOsExclusive bool) (domains []string) {
 // content tree. They can be answered by this server or by a standalone API
 // server, which is why they are separate from the rest.
 func ApiHosts(gameId string, _ bool) (domains []string) {
-	if gameId == commonGame.AoE4 {
+	switch gameId {
+	case commonGame.DoW:
+		return nil
+	case commonGame.AoE4:
 		return []string{Aoe4ApiAgeOfEmpires}
+	default:
+		return []string{ApiAgeOfEmpires}
 	}
-	return []string{ApiAgeOfEmpires}
 }
 
 func generateDomains(gameId string) (domains []string) {

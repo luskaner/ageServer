@@ -31,6 +31,7 @@ function issueFor(issues: ValidationError[], field: string, severity: "error" | 
 const CA_EXPECTED: Record<string, string[]> = {
   age4: ["cert.pem", "key.pem"],
   athens: ["cert.pem", "key.pem"],
+  "dow1-de": ["cert.pem", "key.pem"],
 };
 
 /** The five cards of a game document, one page at a time like the other editors. */
@@ -175,7 +176,7 @@ export const Editor: React.FC<Props> = ({
           key="executablePath"
           icon={<IconTerminal2 size={20} stroke={1.6} />}
           title="Battle server executable"
-          description="Automatic searches Steam on every platform and Xbox on Windows; Linux and macOS also look inside Steam Wine/CrossOver prefixes. AoM and AoE IV use the AoE II: DE battle server."
+          description="Automatic searches Steam on every platform and Xbox on Windows; Linux and macOS also look inside Steam Wine/CrossOver prefixes. AoM, AoE IV, and DoW: DE use the AoE II: DE battle server."
           field="Executable.Path"
           highlighted={highlighted("Executable.Path")}
           error={error("Executable.Path")}

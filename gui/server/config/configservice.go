@@ -1150,6 +1150,7 @@ func serverDefaults() Configuration {
 			Age3:   GameConfig{EmbeddedBattleServer: EmbeddedBattleServerConfig{StartIfMissing: "true"}},
 			Age4:   GameConfig{EmbeddedBattleServer: EmbeddedBattleServerConfig{StartIfMissing: "true"}},
 			Athens: GameConfig{EmbeddedBattleServer: EmbeddedBattleServerConfig{StartIfMissing: "true"}},
+			Dow:    GameConfig{EmbeddedBattleServer: EmbeddedBattleServerConfig{StartIfMissing: "true"}},
 		},
 		Announcement: AnnouncementConfig{
 			Enabled:        true,
@@ -1370,11 +1371,12 @@ func validateConfiguration(config *Configuration) []ValidationError {
 	}
 
 	supportedGames := map[string]bool{
-		"age1":   true,
-		"age2":   true,
-		"age3":   true,
-		"age4":   true,
-		"athens": true,
+		"age1":    true,
+		"age2":    true,
+		"age3":    true,
+		"age4":    true,
+		"athens":  true,
+		"dow1-de": true,
 	}
 	for index, game := range config.Games.Enabled {
 		if !supportedGames[game] {
@@ -1853,14 +1855,14 @@ func embeddedBattleServerStarts(gameID string, ebs *EmbeddedBattleServerConfig) 
 	case "false":
 		return false
 	case "required":
-		return gameID == "age4" || gameID == "athens"
+		return gameID == "age4" || gameID == "athens" || gameID == "dow1-de"
 	default:
 		return true
 	}
 }
 
 // validateGameBattleServers checks the battle servers of every enabled game.
-// AoE IV and AoM: RT cannot run without a battle server, but the embedded one
+// AoE IV, AoM: RT, and DoW: DE cannot run without a battle server, but the embedded one
 // counts: it is started before the game is initialized and registered with the
 // others (models.InitializeBattleServers), so a game without [[...BattleServers]]
 // is only an error when the embedded one will not start either.
@@ -1876,7 +1878,7 @@ func validateGameBattleServers(config *Configuration) []ValidationError {
 		}
 		servers := gameBattleServers(config, gameID)
 		if len(servers) == 0 {
-			if gameID == "age4" || gameID == "athens" {
+			if gameID == "age4" || gameID == "athens" || gameID == "dow1-de" {
 				ebs := gameEmbeddedBattleServer(config, gameID)
 				if ebs == nil || !embeddedBattleServerStarts(gameID, ebs) {
 					// The battle-server-manager may still find one on this PC
@@ -1968,6 +1970,8 @@ func gameHosts(config *Configuration, gameID string) ([]string, bool) {
 		return config.Games.Age4.Hosts, true
 	case "athens":
 		return config.Games.Athens.Hosts, true
+	case "dow1-de":
+		return config.Games.Dow.Hosts, true
 	default:
 		return nil, false
 	}
@@ -1993,6 +1997,9 @@ func setGameConfig(config *Configuration, gameID string, game GameConfig) {
 	case "athens":
 		config.Games.Athens.BattleServers = game.BattleServers
 		config.Games.Athens.EmbeddedBattleServer = game.EmbeddedBattleServer
+	case "dow1-de":
+		config.Games.Dow.BattleServers = game.BattleServers
+		config.Games.Dow.EmbeddedBattleServer = game.EmbeddedBattleServer
 	}
 }
 
@@ -2009,6 +2016,8 @@ func gameBattleServers(config *Configuration, gameID string) []BattleServerConfi
 		return config.Games.Age4.BattleServers
 	case "athens":
 		return config.Games.Athens.BattleServers
+	case "dow1-de":
+		return config.Games.Dow.BattleServers
 	default:
 		return nil
 	}
@@ -2027,6 +2036,8 @@ func gameEmbeddedBattleServer(config *Configuration, gameID string) *EmbeddedBat
 		return &config.Games.Age4.EmbeddedBattleServer
 	case "athens":
 		return &config.Games.Athens.EmbeddedBattleServer
+	case "dow1-de":
+		return &config.Games.Dow.EmbeddedBattleServer
 	default:
 		return nil
 	}

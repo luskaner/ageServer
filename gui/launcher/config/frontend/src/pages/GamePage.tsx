@@ -32,7 +32,9 @@ interface Props {
 const OFFICIAL = "auto";
 
 function officialOptions(gameID: string): string[] {
-  if (isWindows()) return ["auto", "steam", "msstore"];
+  if (isWindows()) {
+    return gameID === "dow1-de" ? ["auto", "steam"] : ["auto", "steam", "msstore"];
+  }
   if (isMac()) {
     return gameID === "age2"
       ? ["auto", "steam", "steam_crossover", "steam_wine"]
@@ -171,7 +173,7 @@ export const GamePage: React.FC<Props> = ({
       )}
 
       <SectionCard hidden={section !== "isolation"}>
-        {gameID !== "age1" && (
+        {gameID !== "age1" && gameID !== "dow1-de" && (
           <SelectField
             label="Isolate metadata"
             description="As required resolves to yes with an official launcher and no otherwise."

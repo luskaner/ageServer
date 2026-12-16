@@ -145,6 +145,32 @@ func CertificateSoonExpired(cert string) bool {
 	return certSoonExpiredFromBytes(certPEM, time.Now())
 }
 
+// CertificateMissingDomains reports whether the PEM certificate at certPath
+// is unreadable or does not cover all of the required concrete DNS hostnames
+// (wildcard SANs such as *.reliclink.com satisfy matching hostnames via VerifyHostname).
+func CertificateMissingDomains(certPath string, requiredDomains []string) bool {
+	if len(requiredDomains) == 0 {
+		return false
+	}
+	if certPath == "" {
+		return true
+	}
+	certPEM, err := os.ReadFile(certPath)
+	if err != nil {
+		return true
+	}
+	parsed := parseCertFromPEM(certPEM)
+	if parsed == nil {
+		return true
+	}
+	for _, req := range requiredDomains {
+		if err := parsed.VerifyHostname(req); err != nil {
+			return true
+		}
+	}
+	return false
+}
+
 func parseCertFromPEM(bodyBytes []byte) *x509.Certificate {
 	block, _ := pem.Decode(bodyBytes)
 	if block == nil || block.Type != "CERTIFICATE" {

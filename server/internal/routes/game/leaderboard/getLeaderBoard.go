@@ -122,7 +122,7 @@ func GetLeaderBoard(w http.ResponseWriter, r *http.Request) {
 			1,           // type
 			i.A{profile.ProfileID},
 		})
-		profiles = append(profiles, models.EncodeStoredProfileInfo(profile, clientLibVersion))
+		profiles = append(profiles, models.EncodeStoredProfileInfo(game.Title(), profile, clientLibVersion))
 		stats = append(stats, models.EncodeLeaderboardStatForGame(game.Title(), statGroupID, rating.Rating, rating))
 	}
 	logger.Printf(

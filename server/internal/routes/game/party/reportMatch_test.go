@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/luskaner/ageServer/common/game"
 	i "github.com/luskaner/ageServer/server/internal"
 	"github.com/luskaner/ageServer/server/internal/models"
 )
@@ -331,5 +332,40 @@ func TestReportMatchBindsUnsignedSimPlayerIDs(t *testing.T) {
 	}
 	if len(got.SimPlayerIDs.Data) != 1 || got.SimPlayerIDs.Data[0] != 4294967295 {
 		t.Fatalf("simplayerIDs = %v, want [4294967295]", got.SimPlayerIDs.Data)
+	}
+}
+
+func TestReportMatchResponseForDoWUsesFourFieldUploadTarget(t *testing.T) {
+	response := reportMatchResponseFor(game.DoW, 0, nil)
+	if len(response) != 16 {
+		t.Fatalf("len(response) = %d, want 16", len(response))
+	}
+	for _, idx := range []int{2, 3} {
+		slot, ok := response[idx].([]any)
+		if !ok {
+			t.Fatalf("slot %d type = %T, want []any", idx, response[idx])
+		}
+		if len(slot) != 4 || slot[0] != -1 || slot[1] != "" || slot[2] != "" || slot[3] != 0 {
+			t.Fatalf("slot %d = %#v, want [-1 \"\" \"\" 0]", idx, slot)
+		}
+	}
+}
+
+func TestGameResultNotificationDoWUses17FieldLeaderboardStat(t *testing.T) {
+	match := models.MatchResult{
+		MatchID: 2015489145,
+		Players: []int32{1653058540},
+		Teams:   []int32{0},
+		Results: []int32{3},
+		Races:   []int32{7},
+	}
+	got := gameResultNotification(game.DoW, match, nil, map[int32]int32{1653058540: 214240293})
+	stats, ok := got[1].([]any)
+	if !ok || len(stats) != 1 {
+		t.Fatalf("leaderboard stats = %#v", got[1])
+	}
+	stat, ok := stats[0].([]any)
+	if !ok || len(stat) != 17 || stat[0] != int32(214240293) || stat[16] != int32(models.DefaultRating) {
+		t.Fatalf("DoW leaderboard stat = %#v (len %d), want 17-field row ending at highestRating", stat, len(stat))
 	}
 }

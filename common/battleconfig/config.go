@@ -21,6 +21,7 @@ var SimulationPeriodDefaults = map[string]float64{
 	game.AoM:  50,
 	game.AoE2: 125,
 	game.AoE4: 125,
+	game.DoW:  125,
 }
 
 // GetDefaultSimulationPeriod returns the default simulation period for a game.
@@ -38,7 +39,7 @@ func TLSFilesFromFolder(gameID, certsPath string) (certFile, keyFile string, err
 	if !ok {
 		return "", "", fmt.Errorf("no SSL certificate and keys found in %q", certsPath)
 	}
-	if gameID == game.AoE4 || gameID == game.AoM {
+	if gameID == game.AoE4 || gameID == game.AoM || gameID == game.DoW {
 		certFile = cert
 		keyFile = key
 	} else {

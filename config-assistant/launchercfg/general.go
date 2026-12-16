@@ -122,7 +122,7 @@ func GeneralOf(configuration *launcher.Configuration, gameID string, mainPath st
 		ClientOptions:            launcher.ClientLauncherOptions(gameID, runtime.GOOS),
 		HasCertificateStore:      info.HasCertificateStore,
 		BattleServerRequired:     battleServerRequired(gameID),
-		HasMetadata:              gameID != agegame.AoE1,
+		HasMetadata:              gameID != agegame.AoE1 && gameID != agegame.DoW,
 		Path:                     mainPath,
 		GamePath:                 gamePath,
 		Exists:                   mainExists,
@@ -214,7 +214,7 @@ func (g General) Configuration() launcher.Configuration {
 // GeneralIssues validates the values the wizard shows. Warnings are returned
 // too: the wizard paints them under the row they belong to.
 // battleServerRequired is the game's own rule: AoE IV and AoM need a
-// standalone battle server, the rest use the embedded one.
+// standalone battle server, the rest (including DoW: DE) use the embedded one.
 func battleServerRequired(gameID string) bool {
 	return gameID == agegame.AoE4 || gameID == agegame.AoM
 }

@@ -270,8 +270,8 @@ var (
 		return ops.DiscoverServersAndSelectBestIpAddr(reportOrDiscard(), promptInput(), gameTitle, singleAutoSelect, multicastGroups, targetPorts)
 	}
 	serverGetExecutablePathFn = server.GetExecutablePath
-	serverGenerateCertsFn     = func(serverExecutablePath string, canTrustCertificate bool) int {
-		return server.GenerateServerCertificates(reportOrDiscard(), serverExecutablePath, canTrustCertificate)
+	serverGenerateCertsFn     = func(serverExecutablePath string, serverGames []string, canTrustCertificate bool) int {
+		return server.GenerateServerCertificates(reportOrDiscard(), serverExecutablePath, serverGames, canTrustCertificate)
 	}
 	configRunBattleServerManagerFn  = config.RunBattleServerManager
 	configStartServerFn             = config.StartServer
@@ -491,7 +491,7 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 		return
 	}
 	canBroadcastBattleServer := "false"
-	if runtime.GOOS == "windows" && (gameId != game.AoM && gameId != game.AoE4) {
+	if runtime.GOOS == "windows" && (gameId != game.AoM && gameId != game.AoE4 && gameId != game.DoW) {
 		canBroadcastBattleServer = cfg.Config.CanBroadcastBattleServer
 		if ec := launcher.ValidateCanBroadcastBattleServer(reportOrDiscard(), canBroadcastBattleServer); ec != common.ErrSuccess {
 			atomicExitCode.Store(int32(ec))
@@ -613,7 +613,7 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 	}
 	clientExecutableOfficial := ops.OfficialClientLauncher(clientExecutable)
 	var isolateMetadata bool
-	if gameId != game.AoE1 {
+	if gameId != game.AoE1 && gameId != game.DoW {
 		isolateMetadata = resolveIsolateValueFn(isolateMetadataStr, clientExecutableOfficial)
 	}
 	isolateProfiles := resolveIsolateValueFn(isolateProfilesStr, clientExecutableOfficial)
@@ -676,7 +676,7 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 			atomicExitCode.Store(int32(launcher.ErrInvalidClientPath))
 			return
 		}
-	} else if !isolateProfiles || (gameId != game.AoE1 && !isolateMetadata) {
+	} else if !isolateProfiles || (gameId != game.AoE1 && gameId != game.DoW && !isolateMetadata) {
 		reportOrDiscard().Fail("Isolating profiles and metadata is a must when using an official launcher.")
 		atomicExitCode.Store(int32(launcher.ErrRequiredIsolation))
 		return
@@ -692,7 +692,7 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 
 	serverHost := cfg.Server.Host
 
-	if clientExecutable == "msstore" && gameId == game.AoM {
+	if clientExecutable == "msstore" && (gameId == game.AoM || gameId == game.DoW) {
 		reportOrDiscard().Fail("The Microsoft Store (Xbox) version is not supported on this game.")
 		atomicExitCode.Store(int32(launcher.ErrGameUnsupportedLauncherCombo))
 		return
@@ -942,7 +942,7 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 	// A separate API server is configured before the root server is discovered
 	// or started: it is the first thing the game needs, and a failure here
 	// should not leave a server running for a run that stops.
-	apiSeparate := launcher.ServerApiSeparate(serverApiHost)
+	apiSeparate := launcher.ServerApiSeparate(serverApiHost) && len(common.ApiHosts(gameId, false)) > 0
 	// Declared out here because the game's CA step, much later, adds the API
 	// certificate of its own on a game that keeps a bundle of its own.
 	var apiCertificate *x509.Certificate
@@ -1116,7 +1116,7 @@ func Run(ctx context.Context, fs *pflag.FlagSet) (err error, exitCode int) {
 		if serverExecutable != serverExecutablePath {
 			reportOrDiscard().Ok("Found server executable path: %s", serverExecutablePath)
 		}
-		if ec := serverGenerateCertsFn(serverExecutablePath, canTrustCertificate != "false"); ec != common.ErrSuccess {
+		if ec := serverGenerateCertsFn(serverExecutablePath, serverGames, canTrustCertificate != "false"); ec != common.ErrSuccess {
 			atomicExitCode.Store(int32(ec))
 			return
 		}

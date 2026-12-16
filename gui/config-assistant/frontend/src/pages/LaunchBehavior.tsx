@@ -310,15 +310,15 @@ export default function LaunchBehavior({ state, commit }: Props) {
               variant="inline"
               icon={<IconTerminal2 size={20} stroke={1.6} />}
               title="BattleServer.exe"
-              description="Automatic resolves it at runtime: Steam and Xbox (Windows); AoM: RT and AoE IV use the AoE II: DE battle server."
+              description="Automatic resolves it at runtime: Steam and Xbox (Windows); AoM: RT, AoE IV, and DoW: DE use the AoE II: DE battle server."
               field="Executable.Path"
               value={exe}
               onChange={updateExe}
               onCommit={saveExe}
               automaticContent={
                 <Text size="xs" c="dimmed">
-                  The manager searches Steam and Xbox (Windows). AoM: RT and AoE IV use the AoE II:
-                  DE battle server.
+                  The manager searches Steam and Xbox (Windows). AoM: RT, AoE IV, and DoW: DE use
+                  the AoE II: DE battle server.
                 </Text>
               }
             >

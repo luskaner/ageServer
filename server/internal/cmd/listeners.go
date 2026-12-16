@@ -171,7 +171,7 @@ func buildListenerReport(specs []listenerSpec, gameIDs []string) []string {
 				found = true
 				continue
 			}
-			warning := "AoE IV / AoM may reject it"
+			warning := "AoE IV / AoM / DoW may reject it"
 			if class == common.CertModeLegacy {
 				warning = "AoE I-III: DE may reject it (see M0)"
 			}

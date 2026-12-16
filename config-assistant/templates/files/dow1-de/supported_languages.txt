@@ -1,0 +1,12 @@
+english
+french
+italian
+german
+spanish
+czech
+polish
+russian
+schinese
+tchinese
+koreana
+japanese

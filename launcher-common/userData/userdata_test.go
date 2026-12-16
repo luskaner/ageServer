@@ -37,6 +37,48 @@ func TestNewPathJoinsPerGame(t *testing.T) {
 			t.Errorf("%s: gameId mismatch", tc.gameId)
 		}
 	}
+
+	// DoW DE stores data under AppData\Roaming\Relic Entertainment\Dawn of War, never under Games.
+	dowBase := t.TempDir()
+	dowPath := NewPath(dowBase, game.DoW)
+	wantDoW := filepath.Join(dowBase, "AppData", "Roaming", "Relic Entertainment", "Dawn of War")
+	if dowPath.String() != wantDoW {
+		t.Errorf("dow: path = %q, want %q", dowPath.String(), wantDoW)
+	}
+	if dowPath.GameId() != game.DoW {
+		t.Errorf("dow: gameId = %q, want %q", dowPath.GameId(), game.DoW)
+	}
+}
+
+func TestDoWProfilesIsolatesProfilesDir(t *testing.T) {
+	base := t.TempDir()
+	dowDir := filepath.Join(base, "AppData", "Roaming", "Relic Entertainment", "Dawn of War")
+	for _, sub := range []string{"Profiles", "Profiles.bak", "Profiles.lan", "BADGES", "PLAYBACK", "SCREENSHOTS"} {
+		if err := os.MkdirAll(filepath.Join(dowDir, sub), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dowDir, "warnings.log"), []byte("ok"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	err, profiles := NewPath(base, game.DoW).Profiles()
+	if err != nil {
+		t.Fatalf("Profiles(dow): %v", err)
+	}
+	want := map[string]int{
+		filepath.Join(dowDir, "Profiles"):     TypeActive,
+		filepath.Join(dowDir, "Profiles.bak"): TypeBackup,
+		filepath.Join(dowDir, "Profiles.lan"): TypeServer,
+	}
+	if profiles.Cardinality() != len(want) {
+		t.Fatalf("Profiles(dow) count = %d, want %d: %v", profiles.Cardinality(), len(want), profiles.ToSlice())
+	}
+	for d := range profiles.Iter() {
+		if typ, ok := want[d.Path()]; !ok || d.Type() != typ {
+			t.Errorf("unexpected profile entry %+v", d)
+		}
+	}
 }
 
 func TestTypFromExtension(t *testing.T) {

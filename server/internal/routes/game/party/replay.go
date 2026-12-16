@@ -17,6 +17,16 @@ func emptyReplayDescriptor() i.A {
 	return i.A{-1, "", "", "", 0, ""}
 }
 
+// emptyReplayDescriptorFor returns the empty upload target for the given title.
+// DoW: DE parses a 4-field [sessionID, url, key, isSinglePlayer] tuple rather
+// than the 6-field Azure SAS descriptor used by the Age titles.
+func emptyReplayDescriptorFor(title string) i.A {
+	if title == game.DoW {
+		return i.A{-1, "", "", 0}
+	}
+	return emptyReplayDescriptor()
+}
+
 func replayDescriptor(matchID int64, url, host, path string, single bool, sig string) i.A {
 	singleValue := 0
 	if single {

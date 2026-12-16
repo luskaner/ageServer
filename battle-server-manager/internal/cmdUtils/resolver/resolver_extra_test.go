@@ -168,6 +168,11 @@ func TestDoResolveAutoPath_AoE4MapsToAoE2(t *testing.T) {
 	if calledGame != game.AoE2 {
 		t.Fatalf("AoM should map to AoE2, got %q", calledGame)
 	}
+	calledGame = ""
+	_, _ = doResolveAutoPath(game.DoW)
+	if calledGame != game.AoE2 {
+		t.Fatalf("DoW should map to AoE2, got %q", calledGame)
+	}
 	// Normal game stays same
 	calledGame = ""
 	battleServerResolvePath = func(g string) (bool, string) {

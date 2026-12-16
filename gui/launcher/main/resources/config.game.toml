@@ -10,8 +10,8 @@ SetupCommand = []
 RevertCommand = []
 
 # A game with its own certificate store can override the global
-# Config.Certificate.CanTrustInGame setting here. Games without one (AoE I: DE
-# and AoE IV: AE) ignore this table.
+# Config.Certificate.CanTrustInGame setting here. Games without one (AoE I: DE,
+# AoE IV: AE, and DoW: DE) ignore this table.
 # [Config.Certificate]
 # CanTrustInGame = false
 
@@ -19,7 +19,7 @@ RevertCommand = []
 # The path to the game launcher, the type (as seen next) or, if 'auto', then this priority applies:
 # Windows:
 # 1. Steam ('steam').
-# 2. Microsoft Store - Xbox ('msstore'). Not available for AoM: RT.
+# 2. Microsoft Store - Xbox ('msstore'). Not available for AoM: RT or DoW: DE.
 # Unix-like:
 # 1. Steam ('steam'). Only on Linux for all games and Mac for AoE II.
 # 2. Steam with CrossOver ('steam_crossover').
@@ -45,7 +45,7 @@ ExecutableArgs = []
 # The path to the game installation path, if 'auto' and 'Executable' resolves to 'steam', 'steam_crossover', 'steam_wine' or 'msstore' it will be detected automatically.
 # If 'Executable' is a custom launcher, this is required to be set. Otherwise, this will be ignored.
 # Used to find the game certificate store, file "cacert.pem".
-# Required that the game path can be found in all games except AoE I: DE and AoE IV: AE.
+# Required that the game path can be found in all games except AoE I: DE, AoE IV: AE, and DoW: DE.
 # Note: You may use environment variables.
 Path = 'auto'
 
@@ -55,7 +55,7 @@ Path = 'auto'
 Path = 'auto'
 # If 'required' it will resolve to 'true' if using the official launcher, 'false' otherwise.
 # If it resolves to 'true', the launcher will isolate the metadata cache of the game, otherwise, it will be shared
-# On AoE I this is always false as it does not store metadata.
+# On AoE I and DoW: DE this is always false as they do not store metadata.
 Metadata = 'required'
 # If 'required' it will resolve to 'true' if using the official launcher, 'false' otherwise.
 # If it resolves to 'true', the launcher will isolate user profiles for the game, otherwise, it will be shared

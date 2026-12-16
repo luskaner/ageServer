@@ -139,6 +139,7 @@ type BattleServer interface {
 	SetOutOfBandPort(outOfBandPort int)
 	SetHasOobPort(hasOobPort bool)
 	SetBattleServerName(battleServerName string)
+	SetExtendedFields(extendedFields bool, simPeriodMs int)
 	SetName(name string)
 	LAN() bool
 	Region() string
@@ -156,6 +157,8 @@ type MainBattleServer struct {
 	lan               *bool
 	hasOobPort        bool
 	battleServerName  string
+	extendedFields    bool
+	simPeriodMs       int
 	lanMu             sync.RWMutex
 }
 
@@ -165,6 +168,11 @@ func (battleServer *MainBattleServer) SetBattleServerName(battleServerName strin
 
 func (battleServer *MainBattleServer) SetHasOobPort(hasOobPort bool) {
 	battleServer.hasOobPort = hasOobPort
+}
+
+func (battleServer *MainBattleServer) SetExtendedFields(extendedFields bool, simPeriodMs int) {
+	battleServer.extendedFields = extendedFields
+	battleServer.simPeriodMs = simPeriodMs
 }
 
 func (battleServer *MainBattleServer) SetIPv4(ipv4 string) {
@@ -231,6 +239,10 @@ func (battleServer *MainBattleServer) EncodeLogin(r *http.Request) internal.A {
 	battleServer.AppendName(&encoded)
 	encoded = append(encoded, battleServer.ResolveIPv4(r))
 	encoded = append(encoded, battleServer.EncodePorts()...)
+	if battleServer.extendedFields {
+		// RelicLink v196 (DoW DE) appends connectURL, pingURL, regionPingURL, and simPeriodMs.
+		encoded = append(encoded, "", "", "", battleServer.simPeriodMs)
+	}
 	return encoded
 }
 
@@ -248,6 +260,10 @@ func (battleServer *MainBattleServer) EncodeAdvertisement(r *http.Request) inter
 		battleServer.ResolveIPv4(r),
 	}
 	encoded = append(encoded, battleServer.EncodePorts()...)
+	if battleServer.extendedFields {
+		// RelicLink v196 (DoW DE) expects connectURL, pingURL, and regionPingURL after ports.
+		encoded = append(encoded, "", "", "")
+	}
 	return encoded
 }
 
@@ -325,14 +341,18 @@ type BattleServers interface {
 }
 
 type BattleServerOpts struct {
-	OobPort bool
-	Name    string
+	OobPort        bool
+	Name           string
+	ExtendedFields bool
+	SimPeriodMs    int
 }
 
 type MainBattleServers struct {
 	store            *internal.ReadOnlyOrderedMap[string, BattleServer]
 	haveOobPort      bool
 	battleServerName string
+	extendedFields   bool
+	simPeriodMs      int
 }
 
 func (battleSrvs *MainBattleServers) Initialize(battleServers []BattleServer, opts *BattleServerOpts) {
@@ -349,11 +369,14 @@ func (battleSrvs *MainBattleServers) Initialize(battleServers []BattleServer, op
 	for i, bs := range battleServers {
 		battleServers[i].SetHasOobPort(opts.OobPort)
 		battleServers[i].SetBattleServerName(opts.Name)
+		battleServers[i].SetExtendedFields(opts.ExtendedFields, opts.SimPeriodMs)
 		keyOrder[i] = bs.Region()
 		mapping[keyOrder[i]] = battleServers[i]
 	}
 	battleSrvs.battleServerName = opts.Name
 	battleSrvs.haveOobPort = opts.OobPort
+	battleSrvs.extendedFields = opts.ExtendedFields
+	battleSrvs.simPeriodMs = opts.SimPeriodMs
 	battleSrvs.store = internal.NewReadOnlyOrderedMap[string, BattleServer](keyOrder, mapping)
 }
 
@@ -388,5 +411,7 @@ func (battleSrvs *MainBattleServers) NewBattleServer(region string) BattleServer
 		},
 		hasOobPort:       battleSrvs.haveOobPort,
 		battleServerName: battleSrvs.battleServerName,
+		extendedFields:   battleSrvs.extendedFields,
+		simPeriodMs:      battleSrvs.simPeriodMs,
 	}
 }

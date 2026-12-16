@@ -130,7 +130,7 @@ func planLaunchSteps(gameID string, cfg *launcher.Configuration) []LaunchStep {
 	// "required" only isolates with the game's own launcher, so the answer the
 	// run will take is the one to plan with.
 	isolating := ops.ResolveIsolateValue(cfg.Client.Isolation.Profiles, officialLauncher) ||
-		(gameID != game.AoE1 && ops.ResolveIsolateValue(cfg.Client.Isolation.Metadata, officialLauncher))
+		(gameID != game.AoE1 && gameID != game.DoW && ops.ResolveIsolateValue(cfg.Client.Isolation.Metadata, officialLauncher))
 	// The server step is never ruled out: whichever way the launch reaches a
 	// server (starting its own, connecting to a configured one, picking one from
 	// the search) is that same page.

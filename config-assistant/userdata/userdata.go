@@ -150,8 +150,8 @@ func (d Decision) Modes(gameID string) (profiles string, metadata string) {
 	}
 	profiles = "true"
 	metadata = "true"
-	if gameID == agegame.AoE1 {
-		// AoE: DE has no metadata cache the launcher can isolate.
+	if gameID == agegame.AoE1 || gameID == agegame.DoW {
+		// AoE: DE and DoW: DE have no metadata cache the launcher can isolate.
 		metadata = "required"
 	}
 	return profiles, metadata

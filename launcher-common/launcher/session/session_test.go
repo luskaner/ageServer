@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -27,6 +28,7 @@ import (
 	"github.com/luskaner/ageServer/common/executables"
 	commonExecutor "github.com/luskaner/ageServer/common/executor/exec"
 	"github.com/luskaner/ageServer/common/fileLock"
+	commonGame "github.com/luskaner/ageServer/common/game"
 	"github.com/luskaner/ageServer/common/game/executor/base"
 	"github.com/luskaner/ageServer/common/game/executor/custom"
 	commonServer "github.com/luskaner/ageServer/common/server"
@@ -643,7 +645,7 @@ type runRootOverrides struct {
 	netipParseAddrFnVal               func(string) (netip.Addr, error)
 	serverFilterServerIPsFnVal        func(uuid.UUID, string, string, mapset.Set[netip.Addr]) (uuid.UUID, []server.MesuredIpAddress, *commonServer.AnnounceMessageDataSupportedLatest)
 	serverGetExecutablePathFnVal      func(string) string
-	serverGenerateCertsFnVal          func(string, bool) int
+	serverGenerateCertsFnVal          func(string, []string, bool) int
 	configRunBattleServerManagerFnVal func(string, *pflag.FlagSet, *bsManager.StartValues, bool) int
 	bsManagerStartFlagSetFnVal        func([]string) (*bsManager.StartValues, *pflag.FlagSet)
 	configStartServerFnVal            func(string, *pflag.FlagSet, *cmdServer.Values, bool) (int, string, *commonServer.AnnounceMessageDataSupportedLatest)
@@ -844,7 +846,7 @@ func applyOverrides(t *testing.T, o runRootOverrides) func() {
 	if o.serverGenerateCertsFnVal != nil {
 		serverGenerateCertsFn = o.serverGenerateCertsFnVal
 	} else {
-		serverGenerateCertsFn = func(s string, b bool) int { return common.ErrSuccess }
+		serverGenerateCertsFn = func(s string, g []string, b bool) int { return common.ErrSuccess }
 	}
 	if o.configRunBattleServerManagerFnVal != nil {
 		configRunBattleServerManagerFn = o.configRunBattleServerManagerFnVal
@@ -2491,4 +2493,94 @@ func TestRunRootIsolationPathEqualToProcessDirRejected(t *testing.T) {
 	if isolateUserDataCalled {
 		t.Error("configIsolateUserDataFn ran even though the isolation path was rejected")
 	}
+}
+
+func TestRunDoWLaunchAndMsstoreRejection(t *testing.T) {
+	t.Run("official_launcher_isolates_profiles_without_metadata", func(t *testing.T) {
+		wantBasePath := t.TempDir()
+		var gotIsolateMeta, gotIsolateProfiles bool
+		var gotIsolatePath, gotAgentBasePath string
+
+		restore := applyOverrides(t, runRootOverrides{
+			gameId:        commonGame.DoW,
+			isAdmin:       false,
+			gameSupported: true,
+			cfg:           validLauncherConfig,
+			isolationPath: wantBasePath,
+			configIsolateUserDataFnVal: func(meta, profiles bool, path string) int {
+				gotIsolateMeta, gotIsolateProfiles, gotIsolatePath = meta, profiles, path
+				return common.ErrSuccess
+			},
+			configLaunchAgentAndGameFnVal: func(_ base.Executor, _ custom.Exec, _ []string, _, _, basePath string) int {
+				gotAgentBasePath = basePath
+				return common.ErrSuccess
+			},
+		})
+		defer restore()
+
+		_, exitCode := Run(context.Background(), pflag.NewFlagSet("test", pflag.ContinueOnError))
+		if exitCode != common.ErrSuccess {
+			t.Fatalf("Run(dow) exitCode = %d, want %d", exitCode, common.ErrSuccess)
+		}
+		if gotIsolateMeta || !gotIsolateProfiles || gotIsolatePath != wantBasePath {
+			t.Errorf("configIsolateUserDataFn got (%v, %v, %q), want (false, true, %q)",
+				gotIsolateMeta, gotIsolateProfiles, gotIsolatePath, wantBasePath)
+		}
+		if gotAgentBasePath != wantBasePath {
+			t.Errorf("configLaunchAgentAndGameFn basePath = %q, want %q", gotAgentBasePath, wantBasePath)
+		}
+	})
+
+	t.Run("msstore_rejected", func(t *testing.T) {
+		restore := applyOverrides(t, runRootOverrides{
+			gameId:        commonGame.DoW,
+			isAdmin:       false,
+			gameSupported: true,
+			cfg: func() *launcher.Configuration {
+				c := validLauncherConfig()
+				c.Client.Executable.Path = "msstore"
+				return c
+			},
+		})
+		defer restore()
+
+		_, exitCode := Run(context.Background(), pflag.NewFlagSet("test", pflag.ContinueOnError))
+		wantCode := launcher.ErrInvalidClientPath
+		if runtime.GOOS == "windows" {
+			wantCode = launcher.ErrGameUnsupportedLauncherCombo
+		}
+		if exitCode != wantCode {
+			t.Fatalf("Run(dow, msstore) on %s exitCode = %d, want %d", runtime.GOOS, exitCode, wantCode)
+		}
+	})
+
+	t.Run("standalone_api_host_skipped_for_dow_with_no_api_hosts", func(t *testing.T) {
+		probeCalled := false
+		origProbe := serverProbeApiFn
+		serverProbeApiFn = func(string, bool, *x509.CertPool) (int, error) {
+			probeCalled = true
+			return http.StatusServiceUnavailable, errors.New("unreachable")
+		}
+		t.Cleanup(func() { serverProbeApiFn = origProbe })
+
+		restore := applyOverrides(t, runRootOverrides{
+			gameId:        commonGame.DoW,
+			isAdmin:       false,
+			gameSupported: true,
+			cfg: func() *launcher.Configuration {
+				c := validLauncherConfig()
+				c.Server.Api.Host = "10.0.0.99"
+				return c
+			},
+		})
+		defer restore()
+
+		_, exitCode := Run(context.Background(), pflag.NewFlagSet("test", pflag.ContinueOnError))
+		if exitCode != common.ErrSuccess {
+			t.Fatalf("Run(dow, separate api host) exitCode = %d, want %d", exitCode, common.ErrSuccess)
+		}
+		if probeCalled {
+			t.Error("serverProbeApiFn was called for DoW even though DoW has no API hosts")
+		}
+	})
 }

@@ -36,7 +36,7 @@ func TestGameDocumentsFindResourcesBeforeTheWorkingDirectory(t *testing.T) {
 	testFile(t, filepath.Join(directory, "resources", "config.age2.toml"), "Region = 'auto'\n")
 	testFile(t, filepath.Join(directory, "config.age3.toml"), "Region = 'auto'\n")
 	documents := (&ConfigService{}).GameDocuments()
-	if len(documents) != 5 {
+	if len(documents) != 6 {
 		t.Fatalf("GameDocuments() returned %d entries", len(documents))
 	}
 	if !documents[1].Exists || !strings.HasSuffix(documents[1].Path, filepath.Join("resources", "config.age2.toml")) {

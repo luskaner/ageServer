@@ -79,7 +79,7 @@ func (g *Game) InitializeRoutes(gameId string, _ http.Handler) http.Handler {
 	if gameId == game.AoE3 {
 		ChallengeGroup.HandleFunc("POST", "/getChallengeProgress", challenge.GetChallengeProgress)
 	}
-	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		ChallengeGroup.HandleFunc("GET", "/getChallengeProgress", challenge.GetChallengeProgress)
 	}
 	if gameId == game.AoE4 {
@@ -111,7 +111,7 @@ func (g *Game) InitializeRoutes(gameId string, _ http.Handler) http.Handler {
 	accountGroup.HandleFunc("POST", "/FindProfilesByPlatformID", account.FindProfilesByPlatformID)
 	accountGroup.HandleFunc("GET", "/FindProfiles", account.FindProfiles)
 	accountGroup.HandleFunc("GET", "/getProfileName", account.GetProfileName)
-	if gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		accountGroup.HandleFunc("GET", "/getProfileProperty", account.GetProfileProperty)
 		accountGroup.HandleFunc("POST", "/addProfileProperty", account.AddProfileProperty)
 		accountGroup.HandleFunc("POST", "/clearProfileProperty", account.ClearProfileProperty)
@@ -121,7 +121,7 @@ func (g *Game) InitializeRoutes(gameId string, _ http.Handler) http.Handler {
 	if gameId == game.AoE3 {
 		LeaderboardGroup.HandleFunc("POST", "/getRecentMatchHistory", leaderboard.GetRecentMatchHistory)
 	}
-	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		LeaderboardGroup.HandleFunc("GET", "/getRecentMatchHistory", leaderboard.GetRecentMatchHistory)
 	}
 	LeaderboardGroup.HandleFunc("GET", "/getLeaderBoard", leaderboard.GetLeaderBoard)
@@ -135,7 +135,7 @@ func (g *Game) InitializeRoutes(gameId string, _ http.Handler) http.Handler {
 	if gameId == game.AoE4 {
 		LeaderboardGroup.HandleFunc("GET", "/getRecentMatchSinglePlayerHistory", leaderboard.GetRecentMatchSinglePlayerHistory)
 	}
-	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		LeaderboardGroup.HandleFunc("GET", "/getPersonalStat", leaderboard.GetPersonalStat)
 	}
 	leaderboardGroup := gameGroup.Subgroup("/leaderboard")
@@ -171,12 +171,12 @@ func (g *Game) InitializeRoutes(gameId string, _ http.Handler) http.Handler {
 	achievementGroup.HandleFunc("POST", "/syncStats", achievement.SyncStats)
 
 	advertisementGroup := gameGroup.Subgroup("/advertisement")
-	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		advertisementGroup.HandleFunc("POST", "/updatePlatformSessionID", advertisement.UpdatePlatformSessionID)
 	}
 	advertisementGroup.HandleFunc("POST", "/join", advertisement.Join)
 	// TODO: Review
-	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		advertisementGroup.HandleFunc("POST", "/updateTags", advertisement.UpdateTags)
 	}
 	advertisementGroup.HandleFunc("POST", "/update", advertisement.Update)
@@ -185,7 +185,7 @@ func (g *Game) InitializeRoutes(gameId string, _ http.Handler) http.Handler {
 	if gameId == game.AoE1 || gameId == game.AoE3 {
 		advertisementGroup.HandleFunc("POST", "/getLanAdvertisements", advertisement.GetLanAdvertisements)
 	}
-	if gameId == game.AoE2 || gameId == game.AoE3 {
+	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.DoW {
 		advertisementGroup.HandleFunc("GET", "/getLanAdvertisements", advertisement.GetLanAdvertisements)
 	}
 	if gameId == game.AoE1 || gameId == game.AoE3 {
@@ -194,24 +194,24 @@ func (g *Game) InitializeRoutes(gameId string, _ http.Handler) http.Handler {
 	if gameId == game.AoE3 {
 		advertisementGroup.HandleFunc("POST", "/findObservableAdvertisements", advertisement.FindObservableAdvertisements)
 	}
-	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		advertisementGroup.HandleFunc("GET", "/findObservableAdvertisements", advertisement.FindObservableAdvertisements)
 	}
 	advertisementGroup.HandleFunc("GET", "/getAdvertisements", advertisement.GetAdvertisements)
 	if gameId == game.AoE1 || gameId == game.AoE3 {
 		advertisementGroup.HandleFunc("POST", "/findAdvertisements", advertisement.FindAdvertisements)
 	}
-	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		advertisementGroup.HandleFunc("GET", "/findAdvertisements", advertisement.FindAdvertisements)
 	}
 	// TODO: Check if AoE2/AoM use it too
-	if gameId == game.AoE4 {
+	if gameId == game.AoE4 || gameId == game.DoW {
 		advertisementGroup.HandleFunc("GET", "/getAdvertisementByPlatformSessionID", advertisement.GetAdvertisementByPlatformSessionId)
 	}
 
 	advertisementGroup.HandleFunc("POST", "/updateState", advertisement.UpdateState)
 
-	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		advertisementGroup.HandleFunc("POST", "/startObserving", advertisement.StartObserving)
 		advertisementGroup.HandleFunc("POST", "/stopObserving", advertisement.StopObserving)
 	}
@@ -220,30 +220,30 @@ func (g *Game) InitializeRoutes(gameId string, _ http.Handler) http.Handler {
 	if gameId == game.AoE1 || gameId == game.AoE3 {
 		chatGroup.HandleFunc("POST", "/getChatChannels", chat.GetChatChannels)
 	}
-	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		chatGroup.HandleFunc("GET", "/getChatChannels", chat.GetChatChannels)
 	}
 	chatGroup.HandleFunc("GET", "/getOfflineMessages", chat.GetOfflineMessages)
-	if gameId == game.AoE3 {
+	if gameId == game.AoE3 || gameId == game.DoW {
 		chatGroup.HandleFunc("POST", "/joinChannel", chat.JoinChannel)
 	}
-	if gameId == game.AoE3 {
+	if gameId == game.AoE3 || gameId == game.DoW {
 		chatGroup.HandleFunc("POST", "/leaveChannel", chat.LeaveChannel)
 	}
-	if gameId == game.AoE3 {
+	if gameId == game.AoE3 || gameId == game.DoW {
 		chatGroup.HandleFunc("POST", "/sendText", chat.SendText)
 	}
-	if gameId == game.AoE3 {
+	if gameId == game.AoE3 || gameId == game.DoW {
 		chatGroup.HandleFunc("POST", "/sendWhisper", func(writer http.ResponseWriter, request *http.Request) {
 			chat.SendWhisper(writer, request, true)
 		})
 	}
-	if gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		chatGroup.HandleFunc("POST", "/sendWhispers", func(writer http.ResponseWriter, request *http.Request) {
 			chat.SendWhisper(writer, request, false)
 		})
 	}
-	if gameId == game.AoM {
+	if gameId == game.AoM || gameId == game.DoW {
 		chatGroup.HandleFunc("POST", "/deleteOfflineMessage", chat.DeleteOfflineMessage)
 	}
 
@@ -251,15 +251,15 @@ func (g *Game) InitializeRoutes(gameId string, _ http.Handler) http.Handler {
 	if gameId == game.AoE1 || gameId == game.AoE3 {
 		relationshipGroup.HandleFunc("POST", "/getRelationships", relationship.GetRelationships)
 	}
-	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		relationshipGroup.HandleFunc("GET", "/getRelationships", relationship.GetRelationships)
 	}
 	relationshipGroup.HandleFunc("GET", "/getPresenceData", relationship.GetPresenceData)
 	relationshipGroup.HandleFunc("POST", "/setPresence", relationship.SetPresence)
-	if gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		relationshipGroup.HandleFunc("POST", "/setPresenceProperty", relationship.SetPresenceProperty)
 	}
-	if gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		relationshipGroup.HandleFunc("POST", "/addfriend", relationship.Addfriend)
 	}
 	relationshipGroup.HandleFunc("POST", "/ignore", relationship.Ignore)
@@ -278,7 +278,7 @@ func (g *Game) InitializeRoutes(gameId string, _ http.Handler) http.Handler {
 	}
 	playerReportGroup := gameGroup.Subgroup("/playerreport")
 	// TODO: Check if it applies to AoE III
-	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		playerReportGroup.HandleFunc("POST", "/reportUser", playerreport.ReportUser)
 	}
 
@@ -304,7 +304,7 @@ func (g *Game) InitializeRoutes(gameId string, _ http.Handler) http.Handler {
 	// message, so the game is chosen after the upgrade.
 
 	// Artificial path needed for cloudGroup
-	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE2 || gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		g.group.HandleFunc("GET", "/cloudfiles/", cloudfiles.Cloudfiles)
 	}
 	// Uploads only where the client has a replay upload flow.

@@ -13,7 +13,7 @@ import (
 func TestApiHostsAndRootHostsPartitionAllHosts(t *testing.T) {
 	seedGeneratedDomains(t)
 	for _, gameId := range []string{
-		commonGame.AoE1, commonGame.AoE2, commonGame.AoE3, commonGame.AoE4, commonGame.AoM,
+		commonGame.AoE1, commonGame.AoE2, commonGame.AoE3, commonGame.AoE4, commonGame.AoM, commonGame.DoW,
 	} {
 		t.Run(gameId, func(t *testing.T) {
 			root := RootHosts(gameId, false)
@@ -39,6 +39,9 @@ func TestApiHostsPerGame(t *testing.T) {
 	}
 	if got := ApiHosts(commonGame.AoE4, false); !slices.Equal(got, []string{Aoe4ApiAgeOfEmpires}) {
 		t.Errorf("AoE4 API hosts = %v, want %v", got, []string{Aoe4ApiAgeOfEmpires})
+	}
+	if got := ApiHosts(commonGame.DoW, false); len(got) != 0 {
+		t.Errorf("DoW API hosts = %v, want empty", got)
 	}
 }
 

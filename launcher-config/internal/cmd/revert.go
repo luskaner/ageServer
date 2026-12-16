@@ -543,7 +543,7 @@ func runRevert(args []string) (err error, exitCode int) {
 		revertValues.Profiles = true
 		revertValues.RestoreCAStoreCert = true
 	}
-	if revertValues.GameId == game.AoE1 {
+	if revertValues.GameId == game.AoE1 || revertValues.GameId == game.DoW {
 		revertValues.Metadata = false
 		revertValues.RestoreCAStoreCert = false
 	} else if revertValues.GameId == game.AoE4 {

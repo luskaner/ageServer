@@ -111,7 +111,7 @@ func validateConfiguration(gameID string, configuration bsManagerConfig.Configur
 
 // expectedCertificateFiles is the pair the manager reads for this game.
 func expectedCertificateFiles(gameID string) []string {
-	if gameID == game.AoE4 || gameID == game.AoM {
+	if gameID == game.AoE4 || gameID == game.AoM || gameID == game.DoW {
 		return []string{common.Cert, common.Key}
 	}
 	return []string{common.SelfSignedCert, common.SelfSignedKey}

@@ -22,6 +22,7 @@ is in maintenance or is eventually shutdown.
 * **Age of Empires IV: Anniversary Edition**.
 * **Age of Mythology: Retold** ([currently](https://github.com/luskaner/ageServer/issues/245) only the *Steam*
   version).
+* **Warhammer 40,000: Dawn of War - Definitive Edition** (*Steam* version; custom lobbies only — no Xbox crossplay or Quick Match matchmaking pools).
 
 ## ⚙️Features
 
@@ -325,7 +326,7 @@ play.
     <summary>Features</summary>
 
 - Automatically start/stop the server or connect to an existing one.
-- (Optional) Use an isolated metadata (except AoE I) directory to avoid potential issues with the official
+- (Optional) Use an isolated metadata (except AoE I and DoW DE) directory to avoid potential issues with the official
   game.
 - (Optional) Modify the hosts file to:
     - Redirect the game's API requests to the LAN server.
@@ -333,7 +334,7 @@ play.
         - CDN so it does not detect the official game status.
         - Chat and usernames show properly.
 - (Optional) Install a self-signed certificate to allow the game to connect to the LAN server.
-- (except AoE I and AoE IV) Add a certificate to the game's store to allow the game to connect to the LAN server.
+- (except AoE I, AoE IV, and DoW DE) Add a certificate to the game's store to allow the game to connect to the LAN server.
 - (Optional) Run custom configuration commands to set up/revert the configuration.
 - (Windows Optional) Re-broadcast the battle server through other network interfaces apart from the most priority one.
 - Automatically find and start the game.

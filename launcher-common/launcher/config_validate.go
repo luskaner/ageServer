@@ -160,7 +160,7 @@ func ValidateGame(configuration Configuration, context ValidationContext) []Vali
 
 	validateCommandList(&issues, "Config.SetupCommand", configuration.Config.SetupCommand)
 	validateCommandList(&issues, "Config.RevertCommand", configuration.Config.RevertCommand)
-	hasMetadata := gameID != game.AoE1
+	hasMetadata := gameID != game.AoE1 && gameID != game.DoW
 	if hasMetadata {
 		enum("Client.Isolation.Metadata", configuration.Client.Isolation.Metadata, modeRequired, ModeTrue, ModeFalse)
 	}
@@ -174,6 +174,8 @@ func ValidateGame(configuration Configuration, context ValidationContext) []Vali
 		addError("Client.Executable", "The Microsoft Store launcher is only available on Windows.")
 	case executable == "msstore" && gameID == game.AoM:
 		addError("Client.Executable", "The Microsoft Store launcher is not supported for Age of Mythology: Retold.")
+	case executable == "msstore" && gameID == game.DoW:
+		addError("Client.Executable", "The Microsoft Store launcher is not supported for Dawn of War: DE.")
 	case (executable == "steam_crossover" || executable == "steam_wine") && goos == "windows":
 		addError("Client.Executable", "Steam with CrossOver or Wine is only available on Linux and macOS.")
 	case executable == "steam" && goos == "darwin" && gameID != game.AoE2:
@@ -182,7 +184,7 @@ func ValidateGame(configuration Configuration, context ValidationContext) []Vali
 
 	official := officialClientLauncher(executable, goos)
 	if official {
-		if gameID != game.AoE1 && configuration.Client.Isolation.Metadata != modeRequired && configuration.Client.Isolation.Metadata != ModeTrue {
+		if hasMetadata && configuration.Client.Isolation.Metadata != modeRequired && configuration.Client.Isolation.Metadata != ModeTrue {
 			addError("Client.Isolation.Metadata", "An official launcher requires Client.Isolation.Metadata to be 'required' or 'true'.")
 		}
 		if configuration.Client.Isolation.Profiles != modeRequired && configuration.Client.Isolation.Profiles != ModeTrue {

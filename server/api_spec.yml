@@ -233,7 +233,7 @@ components:
       required: false
       schema:
         type: string
-      description: 'The title this listener serves (age1-age4, athens). Absent: the
+      description: 'The title this listener serves (age1-age4, athens, dow1-de). Absent: the
 
         listener''s own game. A mismatched or unknown title answers the
 
@@ -13294,6 +13294,7 @@ paths:
                     - age3
                     - age4
                     - athens
+                    - dow1-de
                     description: The title this listener serves.
                   Version:
                     type: string

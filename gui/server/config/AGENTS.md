@@ -51,7 +51,7 @@ The model in `models.go` mirrors `server/internal/config.go`. Do not invent keys
 | `[Sign] PlatformUserIdExceptions` | List of platform user ids excluded from signing. |
 | `[Internet] Enabled` | Allow DNS check, authentication and public IP lookup. |
 | `[Internet] IP` | `'auto'` or an IPv4 address. |
-| `[Games] Enabled` | `age1`, `age2`, `age3`, `age4`, `athens`. |
+| `[Games] Enabled` | `age1`, `age2`, `age3`, `age4`, `athens`, `dow1-de`. |
 | `[Hosts] Modern/Legacy` | IPv4 addresses the server binds, shared by every enabled game. `Modern` presents the CA-signed leaf (AoE IV/AoM), `Legacy` the self-signed one (AoE I-III: DE); the editor calls them **Regular** and **Self-signed** certificates, while the keys keep their names. |
 | `[Games.<game>] Hosts` | **Deprecated.** Read only to migrate an old document; the editor removes it on save and validates it as a warning. |
 | `config.<game>.toml` | Optional per-game document next to `config.toml`: `[[Game.BattleServers]]` and `[Game.EmbeddedBattleServer]`. It is opened and saved as a document of its own, never together with `config.toml`. |
@@ -250,7 +250,7 @@ mirrors what the server would do at startup:
   named;
 - the per-game files are parsed when a `main` document opens, so an invalid
   `config.<game>.toml` fails with its path (opening that file reports it too);
-- enabled `age4` and `athens` need a battle server, and an embedded one that is
+- enabled `age4`, `athens`, and `dow1-de` need a battle server, and an embedded one that is
   allowed to start counts (`validateGameBattleServers`): the server starts the
   embedded instance before initializing the game and registers it with the rest
   (`InitializeBattleServers`). With neither, it is only a **warning**: the

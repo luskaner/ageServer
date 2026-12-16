@@ -76,7 +76,11 @@ var defaultMatchCustomUpdate = map[string]string{
 // replays holds the descriptors for slots 2 and 3, in that order. The response
 // always has 16 elements, including age1: see replay-implementation.md §7.2.
 func reportMatchResponse(resultCode int, replays []i.A) i.A {
-	slot2, slot3 := emptyReplayDescriptor(), emptyReplayDescriptor()
+	return reportMatchResponseFor("", resultCode, replays)
+}
+
+func reportMatchResponseFor(title string, resultCode int, replays []i.A) i.A {
+	slot2, slot3 := emptyReplayDescriptorFor(title), emptyReplayDescriptorFor(title)
 	if len(replays) > 0 {
 		slot2 = replays[0]
 	}
@@ -219,15 +223,16 @@ func reportListsWithinLimit(limit int, profileIDs, results, teams, races, xpGain
 }
 
 func ReportMatch(w http.ResponseWriter, r *http.Request) {
+	title := models.G(r).Title()
 	var req reportMatchRequest
 	if err := i.Bind(r, &req); err != nil {
 		logger.Printf("party.reportMatch: could not bind form: %s\n", err)
-		i.JSON(&w, reportMatchResponse(2, nil))
+		i.JSON(&w, reportMatchResponseFor(title, 2, nil))
 		return
 	}
 	if req.MatchID == 0 {
 		logger.Printf("party.reportMatch: missing or invalid match_id\n")
-		i.JSON(&w, reportMatchResponse(2, nil))
+		i.JSON(&w, reportMatchResponseFor(title, 2, nil))
 		return
 	}
 
@@ -243,17 +248,17 @@ func ReportMatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(result.Players) == 0 {
 		logger.Printf("party.reportMatch: match=%d has no profile_ids\n", req.MatchID)
-		i.JSON(&w, reportMatchResponse(2, nil))
+		i.JSON(&w, reportMatchResponseFor(title, 2, nil))
 		return
 	}
-	limit := maxReportPlayersForGame(models.G(r).Title())
+	limit := maxReportPlayersForGame(title)
 	if !reportListsWithinLimit(limit, result.Players, result.Results, result.Teams, result.Races, result.XPGained) {
 		logger.Printf(
 			"party.reportMatch: match=%d lists exceed the %d-player limit (profile_ids=%d results=%d teamIDs=%d race_ids=%d xpGained=%d)\n",
 			req.MatchID, limit,
 			len(result.Players), len(result.Results), len(result.Teams), len(result.Races), len(result.XPGained),
 		)
-		i.JSON(&w, reportMatchResponse(2, nil))
+		i.JSON(&w, reportMatchResponseFor(title, 2, nil))
 		return
 	}
 	counters, err := decodeReportCounters(req.CountersZip, len(result.Players))
@@ -276,7 +281,7 @@ func ReportMatch(w http.ResponseWriter, r *http.Request) {
 	history := models.G(r).MatchHistory()
 	if history == nil {
 		logger.Printf("party.reportMatch: match=%d no match history store\n", req.MatchID)
-		i.JSON(&w, reportMatchResponse(2, nil))
+		i.JSON(&w, reportMatchResponseFor(title, 2, nil))
 		return
 	}
 	// The client does not echo the queue or the ladder. Recover them from the
@@ -300,7 +305,7 @@ func ReportMatch(w http.ResponseWriter, r *http.Request) {
 	ratings, rated := history.ApplyResult(result)
 	if !history.HasMatch(req.MatchID) {
 		logger.Printf("party.reportMatch: match=%d was not persisted\n", req.MatchID)
-		i.JSON(&w, reportMatchResponse(2, nil))
+		i.JSON(&w, reportMatchResponseFor(title, 2, nil))
 		return
 	}
 
@@ -346,14 +351,14 @@ func ReportMatch(w http.ResponseWriter, r *http.Request) {
 	// The official service always answers a report with the result notification,
 	// rated or not: the post-game screen waits for it and stays on "Retrieving…"
 	// until it arrives. An unrated match simply carries the default rating.
-	notification := gameResultNotification(models.G(r).Title(), result, ratings, statGroupIDs)
+	notification := gameResultNotification(title, result, ratings, statGroupIDs)
 	for _, profile := range result.Players {
 		if session, found := models.G(r).Sessions().GetByUserId(profile); found {
 			wss.SendOrStoreMessage(session, "GameResultNotificationMessage", notification)
 		}
 	}
-	replays := replayDescriptorsFor(r, req.MatchID, reportMatchReplayKinds(models.G(r).Title()), false)
-	i.JSON(&w, reportMatchResponse(0, replays))
+	replays := replayDescriptorsFor(r, req.MatchID, reportMatchReplayKinds(title), false)
+	i.JSON(&w, reportMatchResponseFor(title, 0, replays))
 }
 
 func gameResultNotification(title string, match models.MatchResult, ratings map[int32]*models.PlayerRating, statGroupIDs map[int32]int32) i.A {

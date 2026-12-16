@@ -26,6 +26,7 @@ var AppIDs = map[string]string{
 	agegame.AoE3: "933110",
 	agegame.AoE4: "1466860",
 	agegame.AoM:  "1934680",
+	agegame.DoW:  "3556750",
 }
 
 // ExeMarkers is the executable that identifies a manual folder.
@@ -35,6 +36,7 @@ var ExeMarkers = map[string]string{
 	agegame.AoE3: "AoE3DE_s.exe",
 	agegame.AoE4: "RelicCardinal.exe",
 	agegame.AoM:  "AoMRT_s.exe",
+	agegame.DoW:  "W40k.exe",
 }
 
 // Source says where a detected installation came from.

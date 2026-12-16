@@ -3,6 +3,7 @@ package models
 import (
 	"sync/atomic"
 
+	"github.com/luskaner/ageServer/common/game"
 	i "github.com/luskaner/ageServer/server/internal"
 )
 
@@ -15,7 +16,7 @@ type Peer interface {
 	GetUserId() int32
 	GetParty() int32
 	GetStatGroupID() int32
-	Encode() i.A
+	Encode(gameId string) i.A
 	Invite(user User) bool
 	Uninvite(user User) bool
 	GetMutable() *MainPeerMutable
@@ -63,9 +64,9 @@ func (peer *MainPeer) GetMutable() *MainPeerMutable {
 	return peer.mutable.Load()
 }
 
-func (peer *MainPeer) Encode() i.A {
+func (peer *MainPeer) Encode(gameId string) i.A {
 	mutable := peer.GetMutable()
-	return i.A{
+	encoded := i.A{
 		peer.advertisementId, // sessionID
 		peer.userId,          // profileID
 		-1,                   // ranking
@@ -74,6 +75,11 @@ func (peer *MainPeer) Encode() i.A {
 		mutable.TeamID,
 		peer.advertisementIp, // advertisementIP
 	}
+	if gameId == game.DoW {
+		// DoW DE (clientLibVersion 196) appends a trailing rating field on match members.
+		encoded = append(encoded, 0) // rating
+	}
+	return encoded
 }
 
 func (peer *MainPeer) Invite(user User) bool {

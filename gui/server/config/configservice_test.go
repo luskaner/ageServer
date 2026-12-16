@@ -937,6 +937,25 @@ func TestValidateConfigurationBattleServers(t *testing.T) {
 		t.Fatal("an enabled game with neither battle servers nor a starting embedded one was not advised")
 	}
 
+	// DoW DE follows the same battle-server requirement as AoE IV and AoM: RT.
+	dowConfig := serverDefaults()
+	dowConfig.Games.Enabled = []string{"dow1-de"}
+	dowConfig.Hosts.Modern = []string{"127.0.0.1"}
+	dowConfig.Hosts.Legacy = nil
+	if dowErrors := errorValidationIssues(validateConfiguration(&dowConfig)); len(dowErrors) != 0 {
+		t.Fatalf("dow covered by embedded battle server was reported: %#v", dowErrors)
+	}
+	dowConfig.Games.Dow.EmbeddedBattleServer.StartIfMissing = "false"
+	dowAdvised := false
+	for _, issue := range validateConfiguration(&dowConfig) {
+		if issue.Field == "Games.dow1-de.BattleServers" && issue.Severity == severityWarning {
+			dowAdvised = true
+		}
+	}
+	if !dowAdvised {
+		t.Fatal("enabled dow without battle servers or starting embedded server was not advised")
+	}
+
 	config.Games.Age4.EmbeddedBattleServer.StartIfMissing = "true"
 	config.Games.Age4.BattleServers = []BattleServerConfig{
 		{Region: "local", IPv4: "auto", BsPort: 30009, WebSocketPort: 30010, OutOfBandPort: 30011},

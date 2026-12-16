@@ -16,11 +16,8 @@ func joinReturnStartObservingError(battleServers models.BattleServers, r *http.R
 }
 
 func encodeStartObservingResponse(errorCode int, battleServer models.BattleServer, r *http.Request, userIdsInt i.A, userIdsStr i.A, startTime int64) i.A {
-	response := i.A{
-		errorCode,
-		battleServer.ResolveIPv4(r),
-	}
-	response = append(response, battleServer.EncodePorts()...)
+	response := i.A{errorCode}
+	response = append(response, battleServer.EncodeAdvertisement(r)...)
 	response = append(response, userIdsInt, startTime, userIdsStr)
 	return response
 }

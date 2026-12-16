@@ -104,7 +104,7 @@ func WriteFileLog(gameId string, name string) {
 				commonLogger.Println(err)
 			}
 		}
-		if gameId != game.AoE1 {
+		if gameId != game.AoE1 && gameId != game.DoW {
 			if err := writeLog(gameId, "Metadata folders", func(_ string) error {
 				return writeMetadataInfo(basePath, gameId)
 			}); err != nil {

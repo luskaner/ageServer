@@ -258,3 +258,47 @@ func TestRootRoutesAnnounce(t *testing.T) {
 		t.Fatalf("announce on an unserved host = %d, want 404", rr.Code)
 	}
 }
+
+func TestDispatcherDoWTitle(t *testing.T) {
+	games := map[string]models.Game{
+		"age4":    &dispatcherGame{title: "age4", sessions: dispatcherSessions{}},
+		"dow1-de": &dispatcherGame{title: "dow1-de", sessions: dispatcherSessions{}},
+	}
+	handlers := make(map[string]http.Handler, len(games))
+	for id := range games {
+		handlers[id] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("X-Game", id)
+			w.WriteHeader(http.StatusOK)
+		})
+	}
+	resolver := &GameResolver{
+		GameSet: mapset.NewThreadUnsafeSet[string]("age4", "dow1-de"),
+		DomainToGameIDs: map[string][]string{
+			"aoe-api.reliclink.com": {"age4"},
+			"dow-api.reliclink.com": {"dow1-de"},
+		},
+		UnservedHosts: map[string]bool{},
+		Games:         games,
+	}
+	dispatcher := NewDispatcher(handlers, resolver)
+
+	// title=dow1-de on dow-api.reliclink.com resolves to "dow1-de".
+	req := httptest.NewRequest("POST", "/game/login/platformlogin?title=dow1-de", strings.NewReader("title=dow1-de"))
+	req.Host = "dow-api.reliclink.com"
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rr := httptest.NewRecorder()
+	dispatcher.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || rr.Header().Get("X-Game") != "dow1-de" {
+		t.Fatalf("dow1-de on dow host = code %d game %q, want 200 dow1-de", rr.Code, rr.Header().Get("X-Game"))
+	}
+
+	// title=dow1-de on an AoE host is rejected (400).
+	req = httptest.NewRequest("POST", "/game/login/platformlogin?title=dow1-de", strings.NewReader("title=dow1-de"))
+	req.Host = "aoe-api.reliclink.com"
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rr = httptest.NewRecorder()
+	dispatcher.ServeHTTP(rr, req)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("dow1-de on aoe host = %d, want 400", rr.Code)
+	}
+}

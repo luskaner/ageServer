@@ -14,6 +14,7 @@ func init() {
 		commonGame.AoE3: "AoE3DE_s.exe",
 		commonGame.AoE4: "RelicCardinal.exe",
 		commonGame.AoM:  "AoMRT_s.exe",
+		commonGame.DoW:  "W40k.exe",
 	}
 }
 
