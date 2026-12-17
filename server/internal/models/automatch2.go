@@ -1722,7 +1722,7 @@ func (mm *MainMatchmaking) matchPeersLocked(match *automatchMatch, ip string) []
 			0,
 			team,
 		)
-		peers = append(peers, peer.Encode())
+		peers = append(peers, peer.Encode(mm.game.Title()))
 	}
 	return peers
 }

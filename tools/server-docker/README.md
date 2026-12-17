@@ -35,7 +35,7 @@ Two dimensions determine the file to use:
 
 **Bridge vs Host:**
 - **Bridge**: ports are explicitly published (`443/tcp`, `31978/udp`, `27012/tcp`, `27112/tcp`, `27212/tcp`). Works on Linux, macOS, and Windows.
-- **Host**: the container shares the host's network stack directly. Linux only. Required for AoM: RT and AoE IV: AE.
+- **Host**: the container shares the host's network stack directly. Linux only. Required for AoM: RT, AoE IV: AE, and DoW: DE.
 
 **Announcement:**
 - Files **without** `no.announce` publish port `31978/udp` and enable the LAN announcement broadcast.
@@ -54,7 +54,7 @@ Two dimensions determine the file to use:
 
 | Variable       | Required                         | Default   | Description                                                                                           |
 |----------------|----------------------------------|-----------|-------------------------------------------------------------------------------------------------------|
-| `GAME_ID`      | **Yes** (except `age1` variants) | —         | Game to run. One of: `age1`, `age2`, `age3`, `age4`, `athens`.                                        |
+| `GAME_ID`      | **Yes** (except `age1` variants) | —         | Game to run. One of: `age1`, `age2`, `age3`, `age4`, `athens`, `dow1-de`.                             |
 | `GENCERT_ARGS` | No                               | _(empty)_ | Extra args for the `genCert` binary. `--ignoreIfExisting` is always passed.                           |
 | `SERVER_ARGS`  | No                               | _(empty)_ | Extra args for the `server` binary. `-e <GAME>`, `--log`, `--flatLog`, `--logRoot` are always passed. |
 
@@ -88,6 +88,8 @@ Two dimensions determine the file to use:
 | `logs`              | `/app/logs`                                        | Log output for all services.                                                                                |
 | `config_bs`         | `/tmp/ageServer/battle-servers`                 | Battle server runtime data. Shared between `server` (read-only) and `battle-server-manager`.                |
 | `config_bs_manager` | `/app/battle-server-manager/resources` (read-only) | Battle-server-manager configuration.                                                                        |
+
+**Upgrading existing volumes to `GAME_ID=dow1-de`:** Regenerate the `certs` volume (`docker compose -f tools/server-docker/Compose/<file>.yml run --rm gen-cert --replace`, which also replaces the CA, self-signed pair, and signing key) and recreate `config_server` (or copy `server/resources/config/dow1-de/login.json` into it).
 
 ---
 

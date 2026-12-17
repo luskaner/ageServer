@@ -22,7 +22,7 @@ type Candidate struct {
 // manager's automatic resolver does.
 func ExecutableCandidates(gameID string) []Candidate {
 	target := gameID
-	if target == agegame.AoE4 || target == agegame.AoM {
+	if target == agegame.AoE4 || target == agegame.AoM || target == agegame.DoW {
 		target = agegame.AoE2
 	}
 	var found []Candidate

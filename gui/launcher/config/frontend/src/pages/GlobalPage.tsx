@@ -96,7 +96,7 @@ export const GlobalPage: React.FC<Props> = ({
         />
         <CheckboxField
           label="Trust the certificate in the game"
-          description="Default for games with their own certificate store; each game document can override it. AoE I: DE and AoE IV: AE have no game certificate store."
+          description="Default for games with their own certificate store; each game document can override it. AoE I: DE, AoE IV: AE, and DoW: DE have no game certificate store."
           source={source("Config.Certificate.CanTrustInGame")}
           field="Config.Certificate.CanTrustInGame"
           checked={form.certificate.canTrustInGame}
@@ -186,7 +186,7 @@ export const GlobalPage: React.FC<Props> = ({
           label="Broadcast the battle server"
           description={
             isWindows()
-              ? "Announces this PC's battle server on every LAN interface instead of the preferred one; Automatic lets the launcher decide. Only meaningful for games other than AoM and AoE IV."
+              ? "Announces this PC's battle server on every LAN interface instead of the preferred one; Automatic lets the launcher decide. Only meaningful for games other than AoM, AoE IV, and DoW: DE."
               : "Only meaningful on Windows; on this platform the run always behaves as No."
           }
           source={source("Config.CanBroadcastBattleServer")}

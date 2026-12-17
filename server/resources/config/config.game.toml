@@ -10,7 +10,7 @@
 # of config.toml is used instead, so an existing installation keeps working.
 
 [Game.EmbeddedBattleServer]
-# 'true', 'false' or 'required' (= true only for age4/athens).
+# 'true', 'false' or 'required' (= true only for age4/athens/dow1-de).
 StartIfMissing = 'true'
 # Identifier of the server in the game's battle server list. Must not be a UUID.
 Region = 'Server'

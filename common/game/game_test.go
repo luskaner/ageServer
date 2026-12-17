@@ -30,7 +30,7 @@ func TestCatalogMatchesSupportedGames(t *testing.T) {
 // TestCatalogOrder is the order the interfaces rely on: the games screen paints
 // it as it comes, and the configuration editor falls back to the first entry.
 func TestCatalogOrder(t *testing.T) {
-	want := []string{AoE1, AoE2, AoE3, AoE4, AoM}
+	want := []string{AoE1, AoE2, AoE3, AoE4, AoM, DoW}
 	if len(Catalog) != len(want) {
 		t.Fatalf("catalog has %d games, want %d", len(Catalog), len(want))
 	}
@@ -48,6 +48,7 @@ func TestCatalogCertificateStores(t *testing.T) {
 		AoE3: true,
 		AoE4: false,
 		AoM:  true,
+		DoW:  false,
 	}
 	for _, info := range Catalog {
 		if info.HasCertificateStore != want[info.ID] {

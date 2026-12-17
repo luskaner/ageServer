@@ -29,6 +29,7 @@ RUN cp battle-server-manager/resources/config.game.toml build/resources/config.a
 RUN cp battle-server-manager/resources/config.game.toml build/resources/config.age3.toml
 RUN cp battle-server-manager/resources/config.game.toml build/resources/config.age4.toml
 RUN cp battle-server-manager/resources/config.game.toml build/resources/config.athens.toml
+RUN cp battle-server-manager/resources/config.game.toml build/resources/config.dow1-de.toml
 RUN go build -ldflags="-s -w" -o build/battle-server-manager ./battle-server-manager
 # Compress
 FROM alpine:3.24 AS compressor

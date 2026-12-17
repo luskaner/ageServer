@@ -24,12 +24,11 @@ func joinReturnError(battleServers models.BattleServers, r *http.Request, w http
 
 func encodeJoinResponse(errorCode int, ip string, battleServer models.BattleServer, r *http.Request, peerEncoded i.A) i.A {
 	response := i.A{
-		errorCode,                   // resultCode
-		ip,                          // host IP
-		battleServer.ResolveIPv4(r), // resolved IP
+		errorCode, // resultCode
+		ip,        // host IP
 	}
-	response = append(response, battleServer.EncodePorts()...) // ports
-	response = append(response, i.A{peerEncoded})              // peer
+	response = append(response, battleServer.EncodeAdvertisement(r)...)
+	response = append(response, i.A{peerEncoded}) // peer
 	return response
 }
 
@@ -185,7 +184,7 @@ func Join(w http.ResponseWriter, r *http.Request) {
 			matchingAdv.GetIp(),
 			battleServer,
 			r,
-			peer.Encode(),
+			peer.Encode(g.Title()),
 		)
 	})
 	if ok {

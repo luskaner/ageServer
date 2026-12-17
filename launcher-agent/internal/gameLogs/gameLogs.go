@@ -30,6 +30,7 @@ var gameIdToGame = map[string]Game{
 	game.AoE3: GameAoE3{},
 	game.AoE4: GameAoE4{},
 	game.AoM:  GameAoM{},
+	game.DoW:  GameDoW{},
 }
 
 func addNewestPath(basePath string, tmpPaths []string, checkFn func(info os.FileInfo) bool, paths *[]string) {

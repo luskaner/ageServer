@@ -78,6 +78,7 @@ type GamesConfiguration struct {
 	Age3    GameConfig `toml:"age3" json:"age3"`
 	Age4    GameConfig `toml:"age4" json:"age4"`
 	Athens  GameConfig `toml:"athens" json:"athens"`
+	Dow     GameConfig `toml:"dow1-de" json:"dow1-de"`
 }
 
 type GameConfig struct {

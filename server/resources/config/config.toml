@@ -60,21 +60,21 @@ IP = 'auto'
 # listener; the certificate mode is what changes, not the game. Only IPv4 is
 # supported; use a LAN address or 0.0.0.0 (all interfaces).
 [Hosts]
-# Principal addresses: CA root + signed leaf. Required by AoE IV: AE and AoM: RT.
+# Principal addresses: CA root + signed leaf. Required by AoE IV: AE, AoM: RT, and DoW: DE.
 Modern = ['0.0.0.0']
 # Alternative addresses: self-signed leaf (the certificate AoE I-III: DE accept).
 Legacy = ['0.0.0.0']
 # 0.0.0.0 in either list (the default above) is a placeholder: the server keeps
 # only the list of the certificate class every enabled game needs, so a stock
 # install serving AoE I-III: DE listens with the self-signed leaf, as v2.0 did,
-# and one serving only AoE IV: AE / AoM: RT listens with the CA-signed leaf.
+# and one serving only AoE IV: AE / AoM: RT / DoW: DE listens with the CA-signed leaf.
 # That cannot serve both classes at once on the same address: enabling games of
 # both classes with these values is an error asking for two addresses. Set the
 # lists to concrete addresses to pin a class to them.
 
 [Games]
 # Games that the server will accept.
-# "age1" (AoE: DE), "age2" (AoE II: DE), "age3" (AoE III: DE), "age4" (AoE IV: AE) and "athens" (AoM: RT).
+# "age1" (AoE: DE), "age2" (AoE II: DE), "age3" (AoE III: DE), "age4" (AoE IV: AE), "athens" (AoM: RT) and "dow1-de" (DoW: DE).
 Enabled = []
 
 # Per-game battle servers and the embedded battle server live in
@@ -150,7 +150,7 @@ Expiry = '12h'
 #
 # The simulation period is not configurable here: each game always runs with
 # its own default (25 ms for AoE: DE, 50 for AoE III: DE and AoM: RT, 125 for
-# AoE II: DE and AoE IV: AE).
+# AoE II: DE, AoE IV: AE and DoW: DE).
 
 # CONFIGURING REPLAYS
 # Replays uploaded by the game are stored in

@@ -9,6 +9,7 @@ import (
 	"github.com/luskaner/ageServer/server/internal/models/age3"
 	"github.com/luskaner/ageServer/server/internal/models/age4"
 	"github.com/luskaner/ageServer/server/internal/models/athens"
+	"github.com/luskaner/ageServer/server/internal/models/dow"
 )
 
 var Games = map[string]models.Game{}
@@ -29,6 +30,8 @@ func InitializeGame(gameId string, configBattleServers []i.BattleServer) error {
 		g = age4.CreateGame()
 	case game.AoM:
 		g = athens.CreateGame()
+	case game.DoW:
+		g = dow.CreateGame()
 	}
 	Games[gameId] = g
 	return nil

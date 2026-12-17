@@ -40,7 +40,7 @@ func Logout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	relationship.ChangePresence(sess.GetClientLibVersion(), sessions, users, u, g.PresenceDefinitions(), 0)
-	if title := g.Title(); title == game.AoE3 || title == game.AoE4 || title == game.AoM {
+	if title := g.Title(); title == game.AoE3 || title == game.AoE4 || title == game.AoM || title == game.DoW {
 		profileInfo := u.EncodeProfileInfo(sess.GetClientLibVersion())
 		for user := range users.GetUserIds() {
 			if user != u.GetId() {

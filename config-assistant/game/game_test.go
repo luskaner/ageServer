@@ -44,6 +44,7 @@ func TestAppIDs(t *testing.T) {
 		agegame.AoE3: "933110",
 		agegame.AoE4: "1466860",
 		agegame.AoM:  "1934680",
+		agegame.DoW:  "3556750",
 	}
 	for gameID, appID := range want {
 		if got := AppID(gameID); got != appID {

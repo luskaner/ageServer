@@ -151,7 +151,7 @@ func TestPeer(t *testing.T) {
 		t.Fatalf("party = %d", peer.GetParty())
 	}
 
-	enc := peer.Encode()
+	enc := peer.Encode(game.AoE2)
 	if enc[0].(int32) != 10 || enc[1].(int32) != 100 || enc[4].(int32) != 1 || enc[5].(int32) != 2 {
 		t.Fatalf("encode = %v", enc)
 	}

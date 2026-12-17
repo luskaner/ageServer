@@ -97,6 +97,10 @@ func NewPath(path string, gameId string) *Path {
 // it is still the folder to show, and composing it validates nothing. Anything
 // that is going to read or write the folder has to go through NewPath.
 func FolderUnder(base string, gameId string) string {
+	if gameId == game.DoW {
+		// DoW DE stores data under %APPDATA%\Relic Entertainment\Dawn of War rather than Games\.
+		return filepath.Join(base, "AppData", "Roaming", "Relic Entertainment", "Dawn of War")
+	}
 	// An unknown game has no folder of its own: only the `Games`/`My Games`
 	// level is added, which is what this composition has always answered.
 	var folder string

@@ -18,7 +18,7 @@ func ClientLauncherOptions(gameID string, goos string) []string {
 	switch goos {
 	case "windows":
 		options = append(options, "steam")
-		if gameID != game.AoM {
+		if gameID != game.AoM && gameID != game.DoW {
 			options = append(options, "msstore")
 		}
 	case "darwin":

@@ -47,7 +47,7 @@ function battleServerSummary(servers: BattleServerConfig[]): string {
 const START_IF_MISSING_OPTIONS = [
     { value: 'true', label: 'Always', hint: 'Start it whenever no other battle server is available.' },
     { value: 'false', label: 'Never', hint: 'Only use battle servers configured or discovered by the manager.' },
-    { value: 'required', label: 'Required games only', hint: 'Age of Empires IV and Age of Mythology: Retold only.' },
+    { value: 'required', label: 'Required games only', hint: 'Age of Empires IV, Age of Mythology: Retold, and Dawn of War: DE only.' },
 ];
 
 const LOG_LEVEL_OPTIONS = [

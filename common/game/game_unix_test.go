@@ -9,7 +9,7 @@ import (
 )
 
 func TestSupportedGames(t *testing.T) {
-	expected := []string{AoE1, AoE2, AoE3, AoE4, AoM}
+	expected := []string{AoE1, AoE2, AoE3, AoE4, AoM, DoW}
 	if SupportedGames.Cardinality() != len(expected) {
 		t.Errorf("SupportedGames.Cardinality() = %d, want %d", SupportedGames.Cardinality(), len(expected))
 	}
@@ -42,6 +42,9 @@ func TestGameConstants(t *testing.T) {
 	}
 	if AoM != "athens" {
 		t.Errorf("AoM = %q, want %q", AoM, "athens")
+	}
+	if DoW != "dow1-de" {
+		t.Errorf("DoW = %q, want %q", DoW, "dow1-de")
 	}
 }
 

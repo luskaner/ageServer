@@ -64,3 +64,7 @@ tasks:
         vars: { GAME_ID: 'athens', GAME_BIN_NAME: 'AoMRT_s' }
       - task: :run
         vars: { PROGRAM: 'createGameMockCA', ARGS: 'athens' }
+  build-dow1-de:
+    cmds:
+      - task: build-common
+        vars: { GAME_ID: 'dow1-de', GAME_BIN_NAME: 'W40k' }

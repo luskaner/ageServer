@@ -41,7 +41,14 @@ func (u *Path) Profiles() (err error, profiles mapset.Set[Data]) {
 			if t != TypeActive {
 				nameForParse = strings.TrimSuffix(nameForParse, ext)
 			}
-			if u.gameId != game.AoE1 {
+			if u.gameId == game.DoW {
+				// DoW DE scans every subdirectory inside Profiles\ for name.dat, so
+				// isolating individual ProfileN folders as ProfileN.bak still gets
+				// loaded by the game. Isolate the Profiles directory itself instead.
+				if nameForParse != "Profiles" {
+					continue
+				}
+			} else if u.gameId != game.AoE1 {
 				if _, localErr := strconv.ParseUint(nameForParse, 10, 64); localErr != nil {
 					continue
 				}

@@ -77,6 +77,7 @@ type MainUser struct {
 	auth               *PersistentJsonData[*time.Time]
 	rating             atomic.Int32
 	steamTicketPlain   atomic.Bool
+	gameId             string
 }
 
 // EncodeStats encodes the value for the client's stats field.
@@ -178,7 +179,7 @@ func (users *MainUsers) Generate(gameId string, persistentData *PersistentString
 		)
 	}
 	var profileProperties *PersistentJsonData[*map[string]string]
-	if gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM {
+	if gameId == game.AoE3 || gameId == game.AoE4 || gameId == game.AoM || gameId == game.DoW {
 		profileProperties = OpenPersistentJsonData[*map[string]string](
 			persistentData,
 			identifier,
@@ -260,6 +261,7 @@ func (users *MainUsers) Generate(gameId string, persistentData *PersistentString
 		persistentData:     persistentData,
 		presenceProperties: presenceProperties,
 		auth:               auth,
+		gameId:             gameId,
 	}
 }
 
@@ -552,7 +554,8 @@ func EncodeLeaderboardStatFor(statGroupID int32, fallbackRating int32, r *Player
 
 // EncodeLeaderboardStatForGame returns the leaderboardStat row the title
 // expects. AoE1's older client library ends the row with ["{}","{}", lastMatch]
-// and has 16 fields; the newer titles use the 19-field row above.
+// and has 16 fields; DoW: DE (Steam-only) stops at highestRating with 17 fields;
+// the newer Age titles add platformRank and platformRankTotal for 19 fields.
 func EncodeLeaderboardStatForGame(gameID string, statGroupID int32, fallbackRating int32, r *PlayerRating) i.A {
 	leaderboardID := SoloRMRanked
 	rating := fallbackRating
@@ -603,7 +606,7 @@ func EncodeLeaderboardStatForGame(gameID string, statGroupID int32, fallbackRati
 			lastMatch,     // lastMatchTime
 		}
 	}
-	return i.A{
+	row := i.A{
 		statGroupID,   // statGroupID
 		leaderboardID, // leaderboardID
 		wins,          // wins
@@ -621,9 +624,14 @@ func EncodeLeaderboardStatForGame(gameID string, statGroupID int32, fallbackRati
 		ranking,       // highestRank
 		0,             // highestRankLevel
 		highestRating, // highestRating
-		-1,            // platformRank
-		-1,            // platformRankTotal
 	}
+	if gameID == game.DoW {
+		return row
+	}
+	return append(row,
+		-1, // platformRank
+		-1, // platformRankTotal
+	)
 }
 
 // GetRating returns the cached 1v1 random map rating. Profiles that have never
@@ -656,7 +664,8 @@ func (u *MainUser) EncodeProfileInfo(clientLibVersion uint16) i.A {
 		u.GetAvatarMetadata(), // metaData
 		u.GetAlias(),
 	}
-	if clientLibVersion >= i.V190 {
+	if clientLibVersion >= i.V190 && u.gameId != game.DoW {
+		// DoW DE (clientLibVersion 196) omits sanitizedAlias and places country before leaderboardRegionID.
 		profileInfo = append(profileInfo, u.GetAlias()) // sanitizedAlias
 	}
 	profileInfo = append(
@@ -665,6 +674,12 @@ func (u *MainUser) EncodeProfileInfo(clientLibVersion uint16) i.A {
 		u.GetStatGroupID(),       // personalStatGroupID
 		u.GetProfileExperience(), // xp
 		u.GetProfileLevel(),
+	)
+	if u.gameId == game.DoW {
+		profileInfo = append(profileInfo, "us") // country
+	}
+	profileInfo = append(
+		profileInfo,
 		u.GetPlatformRelated(), // leaderboardRegionID
 		nil,                    // banInfo: not banned
 		platformUserID,
@@ -701,8 +716,9 @@ func StoredProfilePlatformPath(p *StoredProfile) string {
 }
 
 // EncodeStoredProfileInfo builds the same profileInfo for a player that is not
-// connected, using the identity stored in the match history database.
-func EncodeStoredProfileInfo(p *StoredProfile, clientLibVersion uint16) i.A {
+// connected, using the identity stored in the match history database and
+// matching gameId's wire layout (e.g. DoW DE omits sanitizedAlias and includes country).
+func EncodeStoredProfileInfo(gameId string, p *StoredProfile, clientLibVersion uint16) i.A {
 	accountType := 3
 	if p.IsXbox {
 		accountType = 9
@@ -715,15 +731,21 @@ func EncodeStoredProfileInfo(p *StoredProfile, clientLibVersion uint16) i.A {
 		p.AvatarMetadata, // metaData
 		p.Alias,
 	}
-	if clientLibVersion >= i.V190 {
+	if clientLibVersion >= i.V190 && gameId != game.DoW {
 		profileInfo = append(profileInfo, p.Alias) // sanitizedAlias
 	}
 	profileInfo = append(
 		profileInfo,
-		"",             // clanName: empty = no clan
-		p.StatGroupID,  // personalStatGroupID
-		p.XP,           // xp
-		p.Level,        // level
+		"",            // clanName: empty = no clan
+		p.StatGroupID, // personalStatGroupID
+		p.XP,          // xp
+		p.Level,       // level
+	)
+	if gameId == game.DoW {
+		profileInfo = append(profileInfo, "us") // country
+	}
+	profileInfo = append(
+		profileInfo,
 		p.Region,       // leaderboardRegionID
 		nil,            // banInfo: not banned
 		platformUserID, // platformUserID

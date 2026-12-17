@@ -47,7 +47,9 @@ func Processes(gameId string, steam bool, _ bool, xbox bool) []string {
 		processes.Add(steamProcess(gameId))
 	}
 	if xbox {
-		processes.Add(xboxProcess(gameId))
+		if p := xboxProcess(gameId); p != "" {
+			processes.Add(p)
+		}
 	}
 	return processes.ToSlice()
 }

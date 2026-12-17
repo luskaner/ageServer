@@ -38,6 +38,9 @@ func TestBuildDomainToGameIDsServesSharedAndExclusiveHosts(t *testing.T) {
 	if got := served["c15f9.playfabapi.com"]; !slices.Equal(got, []string{"athens"}) {
 		t.Fatalf("c15f9 host = %v", got)
 	}
+	if got := served["dow-api.reliclink.com"]; !slices.Equal(got, []string{"dow1-de"}) {
+		t.Fatalf("dow host = %v", got)
+	}
 	if got := served["arthurlive-release1-api.worldsedgelink.com"]; !slices.Equal(got, []string{"age2"}) {
 		t.Fatalf("macOS exclusive host = %v", got)
 	}
@@ -62,8 +65,8 @@ func TestBuildDomainToGameIDsMarksApiHostsUnserved(t *testing.T) {
 }
 
 func TestCertModes(t *testing.T) {
-	if GameCertMode("age4") != CertModeModern || GameCertMode("athens") != CertModeModern {
-		t.Fatal("age4 and athens are modern")
+	if GameCertMode("age4") != CertModeModern || GameCertMode("athens") != CertModeModern || GameCertMode("dow1-de") != CertModeModern {
+		t.Fatal("age4, athens, and dow1-de are modern")
 	}
 	for _, legacy := range []string{"age1", "age2", "age3"} {
 		if GameCertMode(legacy) != CertModeLegacy {

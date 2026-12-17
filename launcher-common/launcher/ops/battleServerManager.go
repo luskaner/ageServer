@@ -99,5 +99,5 @@ func (c *Config) gameRequiresBattleServer() bool {
 // GameRequiresBattleServer says whether a game needs a standalone battle server.
 // It is exported because the window has to say so before a run starts.
 func GameRequiresBattleServer(gameId string) bool {
-	return gameId == game.AoM || gameId == game.AoE4
+	return gameId == game.AoM || gameId == game.AoE4 || gameId == game.DoW
 }

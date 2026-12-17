@@ -13,7 +13,7 @@ import (
 // without a session, and the official service answering [0,[],[]]. The route is
 // registered for every title, so each supported game is exercised here.
 func TestPreloginAllGames(t *testing.T) {
-	for _, gameId := range []string{game.AoE1, game.AoE2, game.AoE3, game.AoE4, game.AoM} {
+	for _, gameId := range []string{game.AoE1, game.AoE2, game.AoE3, game.AoE4, game.AoM, game.DoW} {
 		t.Run(gameId, func(t *testing.T) {
 			g := newTestGame(t, gameId)
 			h := gameHandler(gameId)

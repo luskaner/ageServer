@@ -140,7 +140,7 @@ func Update(w http.ResponseWriter, r *http.Request) {
 			adv.UnsafeUpdatePlatformSessionId(q.PsnSessionId)
 		}
 
-		if gameTitle == game.AoE2 || i.SinceTheBalticPowers(gameTitle, sess.GetClientLibVersion()) || gameTitle == game.AoM || gameTitle == game.AoE4 {
+		if gameTitle == game.AoE2 || i.SinceTheBalticPowers(gameTitle, sess.GetClientLibVersion()) || gameTitle == game.AoM || gameTitle == game.AoE4 || gameTitle == game.DoW {
 			response = adv.UnsafeEncode(gameTitle, sess.GetClientLibVersion(), battleServers)
 		}
 		ok = true

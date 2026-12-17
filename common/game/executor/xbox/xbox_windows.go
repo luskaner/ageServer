@@ -38,7 +38,7 @@ func (exec Exec) String() string {
 }
 
 func NewExec(gameId string) (exec *Exec, ok bool) {
-	if gameId != game.AoM {
+	if gameId != game.AoM && gameId != game.DoW {
 		var g *appx.Game
 		if g, ok = appx.NewGame(gameId); ok {
 			exec = &Exec{g}

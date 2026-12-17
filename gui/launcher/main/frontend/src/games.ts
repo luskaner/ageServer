@@ -21,6 +21,7 @@ const PRESENTATION: Record<string, GamePresentation> = {
   age3: { title: 'Age of Empires III', edition: 'Definitive Edition (DE)', mark: 'III' },
   age4: { title: 'Age of Empires IV', edition: 'Anniversary Edition (AE)', mark: 'IV' },
   athens: { title: 'Age of Mythology', edition: 'Retold', mark: 'M' },
+  'dow1-de': { title: 'Dawn of War', edition: 'Definitive Edition (DE)', mark: 'W' },
 }
 
 /**

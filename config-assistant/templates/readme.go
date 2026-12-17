@@ -9,6 +9,8 @@ import (
 )
 
 // readmeGames maps the README's game headings to the catalog's game IDs.
+// game.DoW is intentionally omitted until the companion repository README gains
+// a corresponding section (RenderReadme fails when a mapped game has no section).
 var readmeGames = map[string]string{
 	"Age of Empires: Definitive Edition":     game.AoE1,
 	"Age of Empires II: Definitive Edition":  game.AoE2,

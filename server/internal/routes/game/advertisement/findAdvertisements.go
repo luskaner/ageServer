@@ -47,7 +47,7 @@ func findAdvertisements(w http.ResponseWriter, r *http.Request, length int, offs
 		battleServers = g.BattleServers()
 	}
 	var tagsCheck func(models.Advertisement) bool
-	if battleServers != nil && (title == game.AoE2 || title == game.AoM || title == game.AoE4) {
+	if battleServers != nil && (title == game.AoE2 || title == game.AoM || title == game.AoE4 || title == game.DoW) {
 		ok, numericTags, stringTags := parseTags(r)
 		if ok {
 			tagsCheck = func(adv models.Advertisement) bool {

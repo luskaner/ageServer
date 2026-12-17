@@ -5,7 +5,7 @@
 # Note: Will require admin privileges.
 CanAddHost = true
 # Whether to broadcast the game BattleServer to all interfaces in LAN (not just the most priority one).
-# Either 'auto' or 'false'. This is only necessary in Windows when not running AoM nor AoE IV, on the rest of systems it is always 'false'.
+# Either 'auto' or 'false'. This is only necessary in Windows when not running AoM, AoE IV, nor DoW: DE, on the rest of systems it is always 'false'.
 CanBroadcastBattleServer = 'auto'
 # Whether to log all the info the terminal plus more info to a file. Enable it for errors.
 Log = false
@@ -25,7 +25,7 @@ CanUseInternet = true
 CanTrustInPc = 'auto'
 # Whether to trust the certificate of the server in the game's certificate store.
 # Default for the games that have one; a config.<game>.toml can override it.
-# AoE I: DE and AoE IV: AE have no game certificate store and ignore it.
+# AoE I: DE, AoE IV: AE, and DoW: DE have no game certificate store and ignore it.
 # false: do not trust the certificate. You will have to trust it manually if the game needs it.
 # true: trust the certificate in the game's certificate store.
 # Requires 'Client.Path' to be resolved properly.

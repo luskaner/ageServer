@@ -44,6 +44,7 @@ export interface GamesConfig {
   age3?: GameHostsConfig;
   age4?: GameHostsConfig;
   athens?: GameHostsConfig;
+  "dow1-de"?: GameHostsConfig;
   [key: string]: any;
 }
 

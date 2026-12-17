@@ -95,6 +95,6 @@ func RevertFlagSet() (values *RevertValues, flags *pflag.FlagSet) {
 	if runtime.GOOS != "linux" {
 		flags.BoolVarP(values.RemoveUserCertRef(), "userCert", "u", false, "Remove the certificate from the user's trusted root store")
 	}
-	flags.BoolVarP(values.RestoreCAStoreCertRef(), "caStoreCert", "s", false, "Restore the game's trusted root store. For all except AoE I: DE and AoE IV: AE.")
+	flags.BoolVarP(values.RestoreCAStoreCertRef(), "caStoreCert", "s", false, "Restore the game's trusted root store. For all except AoE I: DE, AoE IV: AE, and DoW: DE.")
 	return
 }

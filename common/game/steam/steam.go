@@ -47,6 +47,8 @@ func appId(id string) string {
 		return "1466860"
 	case game.AoM:
 		return "1934680"
+	case game.DoW:
+		return "3556750"
 	default:
 		return ""
 	}

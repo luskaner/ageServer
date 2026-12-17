@@ -135,7 +135,7 @@ func TestBuildListenerReport(t *testing.T) {
 		"",
 		"Game age4 (class modern):",
 		"  OK    192.168.1.10:443 (modern)",
-		"  WARN  192.168.1.17:443 (legacy) — AoE IV / AoM may reject it",
+		"  WARN  192.168.1.17:443 (legacy) — AoE IV / AoM / DoW may reject it",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("report =\n%s\nwant\n%s", join(got), join(want))

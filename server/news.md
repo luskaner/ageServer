@@ -1,7 +1,7 @@
 # News
 
 The `/game/news/getNews` endpoint returns the news configured for each game. They are read from
-`resources/config/<game>/news.toml`, where `<game>` is one of `age1`, `age2`, `age3`, `age4` or `athens`.
+`resources/config/<game>/news.toml`, where `<game>` is one of `age1`, `age2`, `age3`, `age4`, `athens` or `dow1-de`.
 
 ## Adding news
 

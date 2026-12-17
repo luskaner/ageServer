@@ -61,6 +61,7 @@ tasks:
       - cp resources/config.game.toml {{.BIN_DIR}}/resources/config.age3.toml
       - cp resources/config.game.toml {{.BIN_DIR}}/resources/config.age4.toml
       - cp resources/config.game.toml {{.BIN_DIR}}/resources/config.athens.toml
+      - cp resources/config.game.toml {{.BIN_DIR}}/resources/config.dow1-de.toml
       - cp -r ../../../server/resources/config ../../../server/resources/responses ../../../server/resources/etc {{.BIN_DIR}}/server/resources/
       - go build -C ../../../launcher-agent -o ../gui/launcher/main/bin/bin/agent{{.EXE}} .
       - go build -C ../../../launcher-config -o ../gui/launcher/main/bin/bin/config{{.EXE}} .

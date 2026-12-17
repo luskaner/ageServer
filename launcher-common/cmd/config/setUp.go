@@ -114,7 +114,7 @@ func SetUpFlagSet() (values *SetupValues, flags *pflag.FlagSet) {
 	if runtime.GOOS != "linux" {
 		flags.BytesBase64VarP(values.AddUserCertDataRef(), "userCert", "u", nil, "Add the certificate to the user's trusted root store")
 	}
-	flags.BytesBase64VarP(values.AddCACertDataRef(), "caStoreCert", "s", nil, "Add the certificate to the game's trusted root store. For all except AoE I: DE and AoE IV: AE.")
+	flags.BytesBase64VarP(values.AddCACertDataRef(), "caStoreCert", "s", nil, "Add the certificate to the game's trusted root store. For all except AoE I: DE, AoE IV: AE, and DoW: DE.")
 	flags.BytesBase64Var(values.AddSigKeyDataRef(), "sigKeyData", nil, "The server's public signing key (DER) to save to 'sigKeyFilePath'.")
 	_ = flags.MarkHidden("sigKeyData")
 	flags.BoolVarP(&values.AgentEndOnError, "agentEndOnError", "r", false, "Stop the 'config-admin-agent' if it is running and any admin action failed.")

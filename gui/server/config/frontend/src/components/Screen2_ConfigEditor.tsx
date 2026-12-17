@@ -95,6 +95,7 @@ function toServiceConfiguration(config: AppConfig): Configuration {
             age3: game('age3'),
             age4: game('age4'),
             athens: game('athens'),
+            'dow1-de': game('dow1-de'),
         },
         Announcement: config.Announcement,
         CustomFiles: config.CustomFiles,
@@ -876,7 +877,7 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                             <InfoBar severity="info">
                                 <Text size="sm">
                                     Every listener serves every enabled game. The certificate class only changes what
-                                    the address presents: AoE IV and AoM require the regular certificate, while AoE I-III:
+                                    the address presents: AoE IV, AoM, and DoW: DE require the regular certificate, while AoE I-III:
                                     DE have always used the self-signed one. A single 0.0.0.0 is a placeholder: the server
                                     keeps only the class the enabled games need, and it cannot serve both classes at once,
                                     so enabling regular and self-signed games together needs a concrete address in one
@@ -885,7 +886,7 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                             </InfoBar>
                             <ListenerCard
                                 title="Regular certificates"
-                                description="CA-signed certificate used by Age of Empires IV and Age of Mythology: Retold."
+                                description="CA-signed certificate used by Age of Empires IV, Age of Mythology: Retold, and Dawn of War: DE."
                                 list="Modern"
                                 icon={<IconNetwork size={20} stroke={1.6} />}
                                 hosts={config.Hosts.Modern}

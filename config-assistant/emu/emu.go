@@ -77,6 +77,10 @@ func AvailableDLLs(gameID string) []DLL {
 			{Name: DLLAgeFakeHostsCerts, Required: true},
 			{Name: DLLAgeFakeSignKey, Required: true},
 		}
+	case agegame.DoW:
+		return []DLL{
+			{Name: DLLAgeFakeHostsCerts, Required: true},
+		}
 	default:
 		return nil
 	}

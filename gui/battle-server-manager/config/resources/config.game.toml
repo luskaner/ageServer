@@ -15,7 +15,7 @@ Name = 'auto'
 # Note: This only applies to the server.
 Host = 'auto'
 # Path to the 'certificates' folder of the server.
-# AoE IV/AoM: Folder containing cert.pem and key.pem
+# AoE IV/AoM/DoW: Folder containing cert.pem and key.pem
 # Other games: Folder containing selfsigned_cert.pem and selfsigned_key.pem
 # If 'auto', it will be try to execute the server binary in this directory order:
 # 1. './server/resources/certificates/'
@@ -27,7 +27,7 @@ CertsPath = 'auto'
 # Path to 'BattleServer.exe' executable including it.
 # If 'auto' it will try to find it using Steam and then Xbox (Windows-only).
 # AoM: RT: will search for AoE II: DE executable instead, as the one included does not work.
-# AoE IV: AE: will search for AoE II: DE executable instead, as it is missing it.
+# AoE IV: AE / DoW: DE: will search for AoE II: DE executable instead, as they are missing it.
 # Note: You may use environment variables.
 Path = 'auto'
 # Extra arguments to pass to the corresponding 'BattleServer.exe' executable.

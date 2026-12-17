@@ -25,7 +25,7 @@ func hasGameConfig(archive generatedArchive, destination string) (bool, string) 
 			destinations[file.Destination] = true
 		}
 	}
-	for _, gameID := range []string{"age1", "age2", "age3", "age4", "athens"} {
+	for _, gameID := range []string{"age1", "age2", "age3", "age4", "athens", "dow1-de"} {
 		want := strings.Replace(destination, "{{game}}", gameID, 1)
 		if !destinations[want] {
 			return false, want
