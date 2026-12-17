@@ -11,8 +11,8 @@ require (
 	github.com/knadh/koanf/providers/file v1.2.1
 	github.com/knadh/koanf/v2 v2.4.1
 	github.com/luskaner/ageAPIServer v1.1.1
-	github.com/luskaner/ageBattleServer v1.1.0
-	github.com/lxzan/gws v1.10.2
+	github.com/luskaner/ageBattleServer v1.1.1
+	github.com/lxzan/gws v1.10.3
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/spf13/pflag v1.1.0
 	golang.org/x/net v0.63.0
