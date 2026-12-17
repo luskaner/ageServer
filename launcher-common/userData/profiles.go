@@ -1,6 +1,8 @@
 package userData
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -9,6 +11,16 @@ import (
 	mapset "github.com/deckarep/golang-set/v3"
 	"github.com/luskaner/ageServer/common/game"
 )
+
+// FixedProfileFolder returns the single directory to isolate, or an empty
+// string for games whose profiles must be discovered individually.
+func (u *Path) FixedProfileFolder() string {
+	if u.GameId() == game.DoW {
+		// DoW scans every subfolder for name.dat, including backups.
+		return filepath.Join(u.path, "Profiles")
+	}
+	return ""
+}
 
 func (u *Path) profileFolder() string {
 	var p string
@@ -28,6 +40,24 @@ func (u *Path) Profiles() (err error, profiles mapset.Set[Data]) {
 	if u == nil {
 		return ErrInvalidPath, profiles
 	}
+	if folder := u.FixedProfileFolder(); folder != "" {
+		// Let the filesystem resolve casing for each of the three paths.
+		for _, t := range []int{TypeActive, TypeBackup, TypeServer} {
+			path := folder + suffix(t)
+			info, err := os.Lstat(path)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return err, profiles
+			}
+			if !info.IsDir() {
+				return fmt.Errorf("expected a profile directory at %q", path), profiles
+			}
+			profiles.Add(Data{t, path})
+		}
+		return nil, profiles
+	}
 	var entries []os.DirEntry
 	baseDir := filepath.Join(u.path, u.profileFolder())
 	entries, err = os.ReadDir(baseDir)
@@ -41,14 +71,7 @@ func (u *Path) Profiles() (err error, profiles mapset.Set[Data]) {
 			if t != TypeActive {
 				nameForParse = strings.TrimSuffix(nameForParse, ext)
 			}
-			if u.gameId == game.DoW {
-				// DoW DE scans every subdirectory inside Profiles\ for name.dat, so
-				// isolating individual ProfileN folders as ProfileN.bak still gets
-				// loaded by the game. Isolate the Profiles directory itself instead.
-				if nameForParse != "Profiles" {
-					continue
-				}
-			} else if u.gameId != game.AoE1 {
+			if u.gameId != game.AoE1 {
 				if _, localErr := strconv.ParseUint(nameForParse, 10, 64); localErr != nil {
 					continue
 				}

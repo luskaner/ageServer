@@ -147,6 +147,12 @@ func setProfileData(path *commonUserData.Path) profileEnumeration {
 	if err != nil {
 		return classifyEnumerationError(err)
 	}
+	if folder := path.FixedProfileFolder(); folder != "" {
+		// On first launch Backup creates an empty original for Restore to
+		// put back after the game writes its first LAN profile.
+		profiles = append(profiles, Data{Path: folder})
+		return profilesEnumerated
+	}
 	seen := make(map[string]struct{})
 	for entry := range commonProfiles.Iter() {
 		activePath, ok := profileActivePath(entry.Type(), entry.Path())
