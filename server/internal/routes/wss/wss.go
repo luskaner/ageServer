@@ -3,6 +3,7 @@ package wss
 import (
 	"crypto/sha512"
 	"encoding/json"
+	"math"
 	"net/http"
 	"time"
 
@@ -14,7 +15,18 @@ import (
 	"github.com/lxzan/gws"
 )
 
-var connections = i.NewSafeMap[string, *gws.Conn]()
+var (
+	connections = i.NewSafeMap[string, *gws.Conn]()
+
+	maxWSSMessageBytes    = 64 * 1024
+	wssPreAuthReadTimeout = 10 * time.Second
+	wssReadTimeout        = time.Minute
+)
+
+type wssFrame struct {
+	Operation    *float64 `json:"operation"`
+	SessionToken *string  `json:"sessionToken"`
+}
 
 func computeData(data []byte) *wss.Data {
 	var dataHash [64]byte
@@ -68,26 +80,19 @@ func logConnection(sender string, receiver string) {
 	)))
 }
 
-func parseMessage(sessions models.Sessions, message i.H, currentSession models.Session) (uint32, models.Session) {
+func parseMessage(sessions models.Sessions, frame wssFrame, currentSession models.Session) (uint32, models.Session) {
 	sess := models.Session(nil)
-	op := uint32(0)
-	rawOp, opOk := message["operation"]
-	if !opOk {
+	if frame.Operation == nil {
 		return 0, nil
 	}
-	opFloat, opOk := rawOp.(float64)
-	if !opOk {
+	opFloat := *frame.Operation
+	if math.IsNaN(opFloat) || opFloat < 0 || opFloat > float64(math.MaxUint32) {
 		return 0, nil
 	}
-	op = uint32(opFloat)
+	op := uint32(opFloat)
 	if op == 0 {
-		sessionToken, ok := message["sessionToken"]
-		if ok {
-			tokenStr, tokOk := sessionToken.(string)
-			if !tokOk {
-				return 0, nil
-			}
-			sess, ok = sessions.GetById(tokenStr)
+		if frame.SessionToken != nil {
+			sess, ok := sessions.GetById(*frame.SessionToken)
 			if ok {
 				return 0, sess
 			}
@@ -110,8 +115,9 @@ func Handle(w http.ResponseWriter, r *http.Request) {
 	// WriteBufferSize is deprecated since gws v1.4.5 and has no effect, so it
 	// is not set: the writer uses its own default.
 	option := &gws.ServerOption{
-		ReadBufferSize:   1024,
-		CheckUtf8Enabled: true,
+		ReadBufferSize:     1024,
+		ReadMaxPayloadSize: maxWSSMessageBytes,
+		CheckUtf8Enabled:   true,
 	}
 	upgrader := gws.NewUpgrader(&gws.BuiltinEventHandler{}, option)
 
@@ -124,7 +130,7 @@ func Handle(w http.ResponseWriter, r *http.Request) {
 	remoteAddr := socket.RemoteAddr().String()
 	logConnection(remoteAddr, localAddr)
 
-	_ = socket.SetReadDeadline(time.Now().Add(time.Minute))
+	_ = socket.SetReadDeadline(time.Now().Add(wssPreAuthReadTimeout))
 
 	msg, err := socket.ReadMessage()
 	if err != nil {
@@ -133,14 +139,16 @@ func Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var loginMsg i.H
-	if err = json.Unmarshal(msg.Bytes(), &loginMsg); err != nil {
+	var frame wssFrame
+	err = json.Unmarshal(msg.Bytes(), &frame)
+	_ = msg.Close()
+	if err != nil {
 		writeClose(socket, "Invalid login message")
 		_ = socket.NetConn().Close()
 		return
 	}
 
-	_, sess := parseMessage(sessions, loginMsg, nil)
+	_, sess := parseMessage(sessions, frame, nil)
 	if sess == nil {
 		writeClose(socket, "Invalid login message data")
 		_ = socket.NetConn().Close()
@@ -176,19 +184,23 @@ func Handle(w http.ResponseWriter, r *http.Request) {
 
 	var op uint32
 	for {
-		_ = socket.SetReadDeadline(time.Now().Add(time.Minute))
+		_ = socket.SetReadDeadline(time.Now().Add(wssReadTimeout))
 		msg, err := socket.ReadMessage()
 		if err != nil {
 			break
 		}
 
-		var msgData i.H
-		if err = json.Unmarshal(msg.Bytes(), &msgData); err != nil {
+		var messageFrame wssFrame
+		err = json.Unmarshal(msg.Bytes(), &messageFrame)
+		if err == nil {
+			logJSON(remoteAddr, localAddr, json.RawMessage(msg.Bytes()))
+		}
+		_ = msg.Close()
+		if err != nil {
 			break
 		}
-		logJSON(remoteAddr, localAddr, msgData)
 
-		op, sess = parseMessage(sessions, msgData, sess)
+		op, sess = parseMessage(sessions, messageFrame, sess)
 		if op == 0 {
 			if sess == nil {
 				break
