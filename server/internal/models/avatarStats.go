@@ -82,6 +82,18 @@ func (as *AvatarStats) AddStat(avatarStat AvatarStat) {
 	})
 }
 
+// Replace swaps every stored stat for the provided list. Callers hold the
+// AvatarStats lock through PersistentJsonData.WithReadWrite.
+func (as *AvatarStats) Replace(stats []AvatarStat) {
+	as.values = i.NewSafeMap[int32, AvatarStat]()
+	as.locks = i.NewKeyRWMutex[int32]()
+	for _, stat := range stats {
+		as.values.Store(stat.StatID, stat, func(AvatarStat) bool {
+			return true
+		})
+	}
+}
+
 func (as *AvatarStats) Encode(profileId int32) i.A {
 	result := i.A{}
 	for val := range as.values.Values() {

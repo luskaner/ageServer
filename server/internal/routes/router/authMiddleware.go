@@ -11,11 +11,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/luskaner/ageServer/common"
@@ -162,7 +159,6 @@ func AuthMiddleware(next http.HandlerFunc, gameId string, cached bool) http.Hand
 			Transport: transport,
 		}
 		authResp, ok := doRequest(client, authReq)
-		callNum := 2
 		if !ok {
 			return
 		}
@@ -172,84 +168,36 @@ func AuthMiddleware(next http.HandlerFunc, gameId string, cached bool) http.Hand
 			errorHandler()
 			return
 		}
-		defer func() {
-			data := url.Values{}
-			data.Add("callNum", strconv.Itoa(callNum))
-			data.Add("connect_id", upstreamSessionId)
-			data.Add("sessionID", upstreamSessionId)
-			encodedData := data.Encode()
-			dataReader := strings.NewReader(encodedData)
-			logoutReq := r.Clone(context.Background())
-			logoutReq.RequestURI = ""
-			logoutReq.RemoteAddr = ""
-			logoutReq.Header.Set("User-Agent", common.UserAgent())
-			logoutReq.URL.Scheme = "https"
-			logoutReq.URL.Host = r.Host
-			logoutReq.URL.RawQuery = ""
-			logoutReq.URL.Path = "/game/login/logout"
-			logoutReq.Body = io.NopCloser(dataReader)
-			logoutReq.ContentLength = int64(dataReader.Len())
-			logoutReq.GetBody = func() (io.ReadCloser, error) {
-				reader := strings.NewReader(encodedData)
-				return io.NopCloser(reader), nil
-			}
-			logoutReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			logoutReq.Form = nil
-			_, _ = doRequest(client, logoutReq)
-		}()
+		g := models.G(r)
 		u := r.Context().Value("user").(models.User)
+		host := r.Host
+		profileRow, _ := authProfileRow(authResp)
+		profileID, _ := profileRowID(profileRow)
 		if cached {
 			_ = u.GetAuth().WithReadWrite(func(deadline *time.Time) error {
 				*deadline = t.Add(authCacheValidity)
 				return nil
 			})
 		}
-		req, err := http.NewRequest(
-			"GET",
-			fmt.Sprintf(
-				"https://%s/%s",
-				r.Host,
-				"game/item/getInventoryByProfileIDs",
-			),
-			nil,
-		)
-		if err != nil {
-			errorHandler()
-			return
-		}
-		req.Header.Set("User-Agent", common.UserAgent())
-		req.Header.Set("Accept", "application/json")
-		req.Header.Set("Pragma", "no-cache")
-		q := req.URL.Query()
-		q.Add("callNum", strconv.Itoa(callNum))
-		q.Add("connect_id", upstreamSessionId)
-		q.Add("sessionID", upstreamSessionId)
-		q.Add("profileIDs", fmt.Sprintf("[%d]", int32(safeNestedFloat(authResp, 5))))
-		req.URL.RawQuery = q.Encode()
-
-		resp, ok := doRequest(client, req)
-		if !ok {
-			return
-		}
-		callNum++
-		itemsRaw, itemsOk := safeNestedArray(resp, 1)
-		if !itemsOk {
-			errorHandler()
-			return
-		}
-		_ = u.GetItems().WithReadWrite(func(items *map[int32]*models.MainItem) error {
-			clear(*items)
-			for _, itemRaw := range itemsRaw {
-				itemData, itemOk := itemRaw.(i.A)
-				if !itemOk {
-					continue
-				}
-				item := models.NewMainItemFromRaw(itemData)
-				(*items)[item.GetId()] = item
-			}
-			return nil
-		})
 		next.ServeHTTP(w, r)
+		backgroundClient := &http.Client{
+			Timeout:   officialSyncClientTimeout,
+			Jar:       jar,
+			Transport: transport,
+		}
+		session := &officialClient{
+			client:    backgroundClient,
+			host:      host,
+			sessionID: upstreamSessionId,
+			callNum:   2,
+		}
+		go runOfficialBackgroundSync(officialSync{
+			upstream:       session,
+			user:           u,
+			title:          g.Title(),
+			profileID:      profileID,
+			authProfileRow: profileRow,
+		})
 	})
 }
 

@@ -402,19 +402,66 @@ func newMainItemFromStorage(storage *itemStorage) *MainItem {
 	}
 }
 
+// NewMainItemFromRaw decodes one item row of the official inventory
+// response. It returns nil when the row does not have the expected shape, so
+// malformed remote data cannot crash the process.
 func NewMainItemFromRaw(itemRaw i.A) *MainItem {
+	if len(itemRaw) < 12 {
+		return nil
+	}
+	id, ok := i.NumberToInt64(itemRaw[0])
+	if !ok {
+		return nil
+	}
+	entityVersion, ok := i.NumberToInt64(itemRaw[1])
+	if !ok {
+		return nil
+	}
+	itemDefinitionID, ok := i.NumberToInt64(itemRaw[2])
+	if !ok {
+		return nil
+	}
+	durability, ok := i.NumberToInt64(itemRaw[4])
+	if !ok {
+		return nil
+	}
+	durabilityType, ok := i.NumberToInt64(itemRaw[5])
+	if !ok {
+		return nil
+	}
+	metadata, _ := itemRaw[6].(string)
+	creationDate, ok := i.NumberToInt64(itemRaw[7])
+	if !ok {
+		return nil
+	}
+	locationID, ok := i.NumberToInt64(itemRaw[8])
+	if !ok {
+		return nil
+	}
+	tradeID, ok := i.NumberToInt64(itemRaw[9])
+	if !ok {
+		return nil
+	}
+	permission, ok := i.NumberToInt64(itemRaw[10])
+	if !ok {
+		return nil
+	}
+	maxChargesPerItem, ok := i.NumberToInt64(itemRaw[11])
+	if !ok {
+		return nil
+	}
 	return &MainItem{
-		id:                int32(itemRaw[0].(float64)),
-		metadata:          NewItemMetadataRaw([]byte(itemRaw[6].(string))),
-		entityVersion:     int32(itemRaw[1].(float64)),
-		itemDefinitionID:  int32(itemRaw[2].(float64)),
-		durabilityType:    int32(itemRaw[5].(float64)),
-		durability:        int32(itemRaw[4].(float64)),
-		creationDate:      time.Unix(int64(itemRaw[7].(float64)), 0),
-		locationID:        int32(itemRaw[8].(float64)),
-		tradeID:           int32(itemRaw[9].(float64)),
-		permission:        uint32(itemRaw[10].(float64)),
-		maxChargesPerItem: int32(itemRaw[11].(float64)),
+		id:                int32(id),
+		metadata:          NewItemMetadataRaw([]byte(metadata)),
+		entityVersion:     int32(entityVersion),
+		itemDefinitionID:  int32(itemDefinitionID),
+		durabilityType:    int32(durabilityType),
+		durability:        int32(durability),
+		creationDate:      time.Unix(creationDate, 0),
+		locationID:        int32(locationID),
+		tradeID:           int32(tradeID),
+		permission:        uint32(permission),
+		maxChargesPerItem: int32(maxChargesPerItem),
 	}
 }
 

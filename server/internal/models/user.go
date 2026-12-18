@@ -47,6 +47,9 @@ type User interface {
 	GetItemLoadouts() *PersistentJsonData[*MainItemLoadouts]
 	GetChallengeProgress() *PersistentJsonData[*[]ChallengeProgress]
 	GetAuth() *PersistentJsonData[*time.Time]
+	GetProfileInfo() *PersistentJsonData[*ProfileInfo]
+	GetAchievements() *PersistentJsonData[*Achievements]
+	GetOfficialData() *PersistentJsonData[*OfficialData]
 	EncodeStats() i.A
 	EncodePresence(definitions PresenceDefinitions) i.A
 	// GetRating and SetRating expose the cached 1v1 random map rating that is
@@ -75,6 +78,9 @@ type MainUser struct {
 	itemLoadouts       *PersistentJsonData[*MainItemLoadouts]
 	challengeProgress  *PersistentJsonData[*[]ChallengeProgress]
 	auth               *PersistentJsonData[*time.Time]
+	officialProfile    *PersistentJsonData[*ProfileInfo]
+	achievements       *PersistentJsonData[*Achievements]
+	officialData       *PersistentJsonData[*OfficialData]
 	rating             atomic.Int32
 	steamTicketPlain   atomic.Bool
 }
@@ -204,6 +210,31 @@ func (users *MainUsers) Generate(gameId string, persistentData *PersistentString
 			NewItemLoadoutsUpgradableDefaultData(),
 		)
 	}
+	officialData := OpenPersistentJsonData[*OfficialData](
+		persistentData,
+		identifier,
+		"officialData",
+		NewOfficialDataUpgradableDefaultData(),
+	)
+	officialProfile := OpenPersistentJsonData[*ProfileInfo](
+		persistentData,
+		identifier,
+		"profileInfo",
+		NewProfileInfoUpgradableDefaultData(),
+	)
+	achievements := OpenPersistentJsonData[*Achievements](
+		persistentData,
+		identifier,
+		"achievements",
+		NewAchievementsUpgradableDefaultData(),
+	)
+	officialChallenges := false
+	if officialData != nil {
+		_ = officialData.WithReadOnly(func(data *OfficialData) error {
+			officialChallenges = data != nil && data.Challenges
+			return nil
+		})
+	}
 	var challengeProgress *PersistentJsonData[*[]ChallengeProgress]
 	if users.challengesData != nil {
 		challengeProgress = OpenPersistentJsonData[*[]ChallengeProgress](
@@ -212,12 +243,13 @@ func (users *MainUsers) Generate(gameId string, persistentData *PersistentString
 			"challenges",
 			NewChallengeProgressUpgradableDefaultData(users.challengesData, users.challengesFormat),
 		)
-		if challengeProgress != nil {
+		if challengeProgress != nil && !officialChallenges {
 			// Reconcile the saved progress with the challenges of the current
 			// resources on every user load: definitions added by a resource
 			// update are included, IDs stay sequential, and any challenge a
 			// profile still had pending is unlocked, so profiles created by an
-			// older build end up completed too.
+			// older build end up completed too. Cached official progress is
+			// kept as the official service returned it.
 			upgrader := NewChallengeProgressUpgradableDefaultData(users.challengesData, users.challengesFormat)
 			if err := challengeProgress.WithReadWrite(func(data *[]ChallengeProgress) error {
 				*data = reconcileChallengeProgress(*data, upgrader)
@@ -260,6 +292,9 @@ func (users *MainUsers) Generate(gameId string, persistentData *PersistentString
 		persistentData:     persistentData,
 		presenceProperties: presenceProperties,
 		auth:               auth,
+		officialProfile:    officialProfile,
+		achievements:       achievements,
+		officialData:       officialData,
 	}
 }
 
@@ -776,19 +811,43 @@ func (u *MainUser) GetAvatarMetadata() *PersistentJsonData[*string] {
 	return u.avatarMetadata
 }
 
-func (u *MainUser) GetPlatformRelated() uint8 {
-	var value uint8
-	if u.isXbox {
-		value = 3
+func (u *MainUser) officialProfileInfo() (ProfileInfo, bool) {
+	if u.officialProfile == nil {
+		return ProfileInfo{}, false
 	}
-	return value
+	var info ProfileInfo
+	if err := u.officialProfile.WithReadOnly(func(data *ProfileInfo) error {
+		if data != nil {
+			info = *data
+		}
+		return nil
+	}); err != nil || !info.Synced {
+		return ProfileInfo{}, false
+	}
+	return info, true
+}
+
+func (u *MainUser) GetPlatformRelated() uint8 {
+	if info, ok := u.officialProfileInfo(); ok {
+		return info.Region
+	}
+	if u.isXbox {
+		return 3
+	}
+	return 0
 }
 
 func (u *MainUser) GetProfileLevel() uint16 {
+	if info, ok := u.officialProfileInfo(); ok {
+		return info.Level
+	}
 	return 9_999
 }
 
 func (u *MainUser) GetProfileExperience() uint32 {
+	if info, ok := u.officialProfileInfo(); ok {
+		return info.XP
+	}
 	return 0
 }
 
@@ -806,4 +865,16 @@ func (u *MainUser) GetChallengeProgress() *PersistentJsonData[*[]ChallengeProgre
 
 func (u *MainUser) GetAuth() *PersistentJsonData[*time.Time] {
 	return u.auth
+}
+
+func (u *MainUser) GetProfileInfo() *PersistentJsonData[*ProfileInfo] {
+	return u.officialProfile
+}
+
+func (u *MainUser) GetAchievements() *PersistentJsonData[*Achievements] {
+	return u.achievements
+}
+
+func (u *MainUser) GetOfficialData() *PersistentJsonData[*OfficialData] {
+	return u.officialData
 }

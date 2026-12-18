@@ -17,6 +17,15 @@ func GetChallengeProgressData(user models.User, safe bool) i.A {
 	if user == nil || user.GetChallengeProgress() == nil {
 		return i.A{}
 	}
+	if models.UserOfficialData(user).Challenges {
+		// Cached official progress is the real progress of the account, so it
+		// is served as is even for safe sessions.
+		safe = false
+	} else if i.Authentication != "disabled" {
+		// Do not present local fabricated completions before the official
+		// refresh has stored the account's progress.
+		safe = true
+	}
 	result := i.A{}
 	_ = user.GetChallengeProgress().WithReadOnly(func(data *[]models.ChallengeProgress) error {
 		if safe {

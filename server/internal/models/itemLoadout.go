@@ -40,6 +40,29 @@ func (l *MainItemLoadout) Encode(profileID int32) i.A {
 	}
 }
 
+// NewMainItemLoadoutFromRaw decodes one loadout row of the official
+// getItemLoadouts answer ([loadoutID, profileID, name, type, attributes]).
+func NewMainItemLoadoutFromRaw(row i.A) (*MainItemLoadout, bool) {
+	if len(row) < 4 {
+		return nil, false
+	}
+	id, ok := i.NumberToInt64(row[0])
+	if !ok {
+		return nil, false
+	}
+	name, _ := row[2].(string)
+	loadoutType, ok := i.NumberToInt64(row[3])
+	if !ok {
+		return nil, false
+	}
+	return &MainItemLoadout{
+		LoadoutID:    int32(id),
+		LoadoutName:  name,
+		ItemOrLocIDs: mapset.NewThreadUnsafeSet[int32](),
+		LoadoutType:  int32(loadoutType),
+	}, true
+}
+
 func (l *MainItemLoadout) Update(loadoutName string, loadoutType int32, itemOrLocIds mapset.Set[int32]) {
 	l.LoadoutName = loadoutName
 	l.LoadoutType = loadoutType

@@ -10,9 +10,26 @@ import (
 
 func GetAchievements(w http.ResponseWriter, r *http.Request) {
 	sess := models.SessionOrPanic(r)
+	game := models.G(r)
+	user, userFound := game.Users().GetUserById(sess.GetUserId())
 	earned := i.A{}
-	if !models.SafeForRequest(r) {
-		earned = allAchievements(models.G(r).Resources())
+	if userFound && models.UserOfficialData(user).Achievements {
+		if store := user.GetAchievements(); store != nil {
+			_ = store.WithReadOnly(func(data *models.Achievements) error {
+				if data == nil {
+					return nil
+				}
+				for _, row := range data.Rows {
+					earned = append(earned, i.A{row.ID, row.AchievedDate})
+				}
+				return nil
+			})
+		}
+	} else if i.Authentication != "disabled" {
+		// An authenticated server must not invent local achievement progress
+		// before the official refresh has stored it.
+	} else if !models.SafeForRequest(r) {
+		earned = allAchievements(game.Resources())
 	}
 	i.JSON(&w,
 		i.A{
