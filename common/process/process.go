@@ -114,7 +114,7 @@ func Process(exe string) (pidPath string, proc *os.Process, err error) {
 		if found != nil {
 			return candidate, found, nil
 		}
-		if findErr != nil && !errors.Is(findErr, ErrStartTimeMismatch) {
+		if findErr != nil && !errors.Is(findErr, ErrStartTimeMismatch) && !errors.Is(findErr, os.ErrProcessDone) {
 			// A transient failure (the start time could not be read: no access to
 			// the process, an I/O error) proves nothing about the process, so it
 			// is neither an orphan nor a live one. Deleting the file here made a

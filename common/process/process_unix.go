@@ -22,6 +22,11 @@ func status(proc *os.Process) (err error, alive bool, permitted bool) {
 	if err == nil {
 		alive = true
 		permitted = true
+	} else if errors.Is(err, os.ErrProcessDone) || errors.Is(err, unix.ESRCH) {
+		// The process does not exist. Go's os package maps ESRCH to
+		// os.ErrProcessDone (and a pidfd reports the same for a dead pid), so
+		// both mean proven absence, not an unknown state.
+		err = nil
 	} else if errors.Is(err, unix.EPERM) {
 		alive = true
 		err = nil

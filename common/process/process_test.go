@@ -190,6 +190,20 @@ func TestFindProcessWithStartTimeCurrentPid(t *testing.T) {
 	}
 }
 
+func TestFindProcessWithStartTimeDeadPid(t *testing.T) {
+	// A PID that matches no live process must be the clean "not running"
+	// answer (nil, nil), never an error: on Linux Go reports a dead PID as
+	// os.ErrProcessDone ("os: process already finished") and that used to fail
+	// the server's pid lock when a stale pid file was left behind.
+	proc, err := FindProcessWithStartTime(2_000_000_000, 0)
+	if err != nil {
+		t.Fatalf("FindProcessWithStartTime(dead) returned error: %v", err)
+	}
+	if proc != nil {
+		t.Fatal("FindProcessWithStartTime(dead) must not return a process")
+	}
+}
+
 func TestFindProcessWithStartTimeMismatch(t *testing.T) {
 	pid := os.Getpid()
 	proc, err := FindProcessWithStartTime(pid, 12345)

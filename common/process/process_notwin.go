@@ -10,6 +10,7 @@ package process
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -24,11 +25,17 @@ func FindProcessWithStartTime(pid int, expectedStartTime int64) (proc *os.Proces
 	if err != nil {
 		return
 	}
-	var permitted bool
-	if err, _, permitted = status(proc); err != nil {
+	var alive, permitted bool
+	if err, alive, permitted = status(proc); err != nil {
 		proc = nil
 		return
-	} else if !permitted {
+	}
+	if !alive {
+		// The PID is gone: a clean "not running" answer, not an error.
+		proc = nil
+		return
+	}
+	if !permitted {
 		err = nil
 	}
 	if expectedStartTime != 0 {
@@ -37,6 +44,13 @@ func FindProcessWithStartTime(pid int, expectedStartTime int64) (proc *os.Proces
 			if errors.Is(startErr, unix.EPERM) {
 				// Process exists but we can't validate start time due to permissions
 				// Treat as valid since Signal(0) already confirmed existence
+				return
+			}
+			if errors.Is(startErr, os.ErrProcessDone) || errors.Is(startErr, unix.ESRCH) || errors.Is(startErr, fs.ErrNotExist) {
+				// The process exited between the existence check and the start
+				// time lookup: absence, same as the check above.
+				proc = nil
+				err = nil
 				return
 			}
 			proc = nil

@@ -171,6 +171,40 @@ func TestProcessTransientStartTimeErrorKeepsPidFileAndIsNotDead(t *testing.T) {
 	}
 }
 
+// os.ErrProcessDone is proof the recorded process is gone (Go returns it for a
+// dead PID on Unix), so the file is an orphan and must be removed with a clean
+// "not running" answer.
+func TestProcessErrProcessDoneRemovesTheOrphan(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "finished.exe")
+	origTemp := osTempDirFn
+	defer func() { osTempDirFn = origTemp }()
+	osTempDirFn = func() string { return "" }
+	pidPath := PidPaths(exe)[0]
+	data := make([]byte, PidFileSize)
+	binary.LittleEndian.PutUint64(data[0:8], uint64(2_000_000_000))
+	binary.LittleEndian.PutUint64(data[8:16], uint64(0))
+	if err := os.WriteFile(pidPath, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	origFind := findProcessWithStartTimeFn
+	defer func() { findProcessWithStartTimeFn = origFind }()
+	findProcessWithStartTimeFn = func(int, int64) (*os.Process, error) {
+		return nil, os.ErrProcessDone
+	}
+
+	_, proc, err := Process(exe)
+	if err != nil {
+		t.Fatalf("finished process must not produce an error, got %v", err)
+	}
+	if proc != nil {
+		t.Fatal("finished process must not claim a live process")
+	}
+	if _, statErr := os.Stat(pidPath); !os.IsNotExist(statErr) {
+		t.Fatalf("the orphan pid file was not removed: %v", statErr)
+	}
+}
+
 // The other side of the boundary, pinned so the fix cannot be widened into
 // "never delete anything": a start time that WAS obtained and does not match is
 // proof that the recorded process is gone (the pid now belongs to another), so
