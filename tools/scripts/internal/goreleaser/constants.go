@@ -11,6 +11,7 @@ var Targets32 *BinaryTargets
 var Targets3264 *BinaryTargets
 var Targets64Windows *BinaryTargets
 var TargetsWindowsGuiConfig *BinaryTargets
+var Targets64WithWindows32 *BinaryTargets
 var x64Architectures = []Architecture{ArchAmd64, ArchArm64}
 var x86Architectures = []Architecture{Arch386, ArchArm32}
 
@@ -48,4 +49,10 @@ func init() {
 	}
 	Targets3264 = Targets32.Clone()
 	Targets3264.AddMultipleTargets(Targets64)
+	// Targets64WithWindows32 is Targets64 plus 32-bit Windows: the Wails fork
+	// builds the GUI config editors for win7/win10 x86-32 too, but Linux and
+	// macOS stay 64-bit only.
+	Targets64WithWindows32 = Targets64.Clone()
+	Targets64WithWindows32.AddTarget(OSWindowsLegacy, Arch386)
+	Targets64WithWindows32.AddTarget(OSWindowsModern, Arch386)
 }

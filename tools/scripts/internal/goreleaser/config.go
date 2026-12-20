@@ -146,20 +146,20 @@ func generate(currentWindowsOS OperatingSystem, instructionSet string, withGUI b
 		serverArchive.AddBinaryWithDestination(guiConfig, "config")
 	}
 	// Battle Server Manager Archive
-	battleServerManagerArchive := NewArchive("battle-server-manager", Targets64, overrideWindowsName)
+	battleServerManagerArchive := NewArchive("battle-server-manager", Targets3264, overrideWindowsName)
 	battleServerManagerArchive.AddDocFiles("docs", nil, nil, "battle-server-manager/README.md")
 	battleServerManagerArchive.AddScriptFiles("", NewTemplate[FileData](baseScriptSource), nil, nil, false, false)
 	battleServerManagerArchive.AddScriptFiles("", NewTemplate[FileData](fmt.Sprintf(gameScriptSource, `battle-server-manager`)), nil, nil, true, true)
 	battleServerManagerArchive.AddScriptFiles("", NewTemplate[FileData](fmt.Sprintf(scriptSource, `battle-server-manager`, `clean`)), nil, nil, false, true)
 	battleServerManagerArchive.AddScriptFiles("", NewTemplate[FileData](fmt.Sprintf(scriptSource, `battle-server-manager`, `remove-all`)), nil, nil, false, true)
 	battleServerManagerArchive.AddConfigFiles("", NewTemplate[FileData](fmt.Sprintf(configSource, `battle-server-manager`)), true)
-	battleServerManager := NewBinary("./battle-server-manager", Targets64)
+	battleServerManager := NewBinary("./battle-server-manager", Targets3264)
 	battleServerManagerArchive.AddMainBinary(battleServerManager)
 	// The configuration editor is a Wails app, but it belongs to the manager's
 	// archive: users configure the manager they already installed. A separate
 	// binary keeps the CLI usable on a headless machine.
 	if withGUI {
-		guiBattleServerConfig := NewBinary("./gui/battle-server-manager/config", Targets64)
+		guiBattleServerConfig := NewBinary("./gui/battle-server-manager/config", Targets64WithWindows32)
 		guiBattleServerConfig.AddTags(OSLinux.Goos(), "purego")
 		guiBattleServerConfig.AddTags(OSMacOS.Goos(), "purego")
 		guiBattleServerConfig.AddEnv(OSLinux.Goos(), "CGO_ENABLED=0")

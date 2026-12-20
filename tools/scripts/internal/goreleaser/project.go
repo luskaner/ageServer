@@ -155,6 +155,12 @@ func generateConfig(currentWindowsOS OperatingSystem, architecture Architecture,
 		if strings.Contains(arch.ID, "win") {
 			continue
 		}
+		// config-helper only compiles for Windows amd64/arm64 (Targets64Windows),
+		// and those PE64 binaries are not executable on a 32-bit userland, so
+		// the 32-bit archives must not ship them.
+		if strings.Contains(arch.ID, "_386") || strings.Contains(arch.ID, "_arm-") {
+			continue
+		}
 		var targets []string
 		if strings.Contains(arch.ID, "launcher") || strings.Contains(arch.ID, "battle-server-manager") {
 			targets = []string{"."}

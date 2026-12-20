@@ -7,10 +7,14 @@ Servers.
 
 - Windows without S edition/mode (recommended):
     - 7 on x86-64 (10 or higher recommended).
+    - 7 on x86-32.
+    - 10 on x86-32.
     - 11 on ARM.
 - Linux with kernel 3.2 (5.10 or higher recommended):
     - x86-64 (recommended).
+    - x86-32.
     - ARM64.
+    - ARM32 (ARMv5/armel and ARMv6/armhf).
 - macOS Ventura v13 (Sequoia v15 or higher recommended):
     - Intel (recommended).
     - Apple Silicon.

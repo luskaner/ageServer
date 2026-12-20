@@ -160,13 +160,20 @@ Note: For the full list see [minimum requirements for Go](https://go.dev/wiki/Mi
 
 - Windows without S edition/mode (recommended):
     - 7 on x86-64 (10 or higher recommended).
+    - 7 on x86-32 (Battle Server Manager only).
+    - 10 on x86-32 (Battle Server Manager only).
     - 11 on ARM.
 - Linux with kernel 3.2 (5.10 or higher recommended):
     - x86-64 (recommended).
+    - x86-32 (Battle Server Manager only).
     - ARM64.
+    - ARM32 (ARMv5/armel and ARMv6/armhf; Battle Server Manager only).
 - macOS Ventura v13 (Sequoia v15 or higher recommended):
     - Intel (recommended).
     - Apple Silicon. Required for AoE II: DE native Steam version in Launcher.
+
+*Note: the 32-bit platforms (Windows 7/10 on x86-32, Linux x86-32 and ARM32) apply only to Battle Server Manager;
+the Launcher is still published only for 64-bit platforms.*
 
 **Note for launcher: If you allow (and is needed) to handle the hosts file, local certificate, or an elevated custom
 game launcher,
@@ -239,11 +246,17 @@ supported operating systems.
 * Battle Server Manager:
     * Windows:
         * **7 on x86-64**: ...\_battle-server-manager\_*A.B.C*_win7_x86-64.zip
+        * **7 on x86-32**: ...\_battle-server-manager\_*A.B.C*_win7_x86-32.zip
         * **10 on x86-64**: ...\_battle-server-manager\_*A.B.C*_win10_x86-64.zip
+        * **10 on x86-32**: ...\_battle-server-manager\_*A.B.C*_win10_x86-32.zip
         * **11 on ARM**: ...\_battle-server-manager\_*A.B.C*_win11_arm64.zip
     * Linux:
-        * **x86-64**: ...\_battle-server-manager\_*A.B.C*_linux_x86-64.tar.gz
         * **ARM64**: ...\_battle-server-manager\_*A.B.C*_linux_arm64.tar.gz
+        * **ARM32**:
+            * ARMv5 (armel): ...\_battle-server-manager\_*A.B.C*_linux_arm-5.tar.gz
+            * ARMv6 (sometimes called armhf): ...\_battle-server-manager\_*A.B.C*_linux_arm-6.tar.gz
+        * **x86-64**: ...\_battle-server-manager\_*A.B.C*_linux_x86-64.tar.gz
+        * **x86-32**: ...\_battle-server-manager\_*A.B.C*_linux_x86-32.tar.gz
     * macOS: ...\_battle-server-manager\_*A.B.C*_mac.tar.gz
 * Server:
     * Windows:
@@ -405,7 +418,8 @@ Afterward, it reverses any changes to allow the official launcher to connect to 
 1. **Download** the proper *battle-server-manager* asset from latest
    stable [release](https://github.com/luskaner/ageServer/releases).
 2. If needed **edit the `battle-server-manager/resources/config.<game_title>.toml`**.
-   The archive also contains `battle-server-config`, a window for editing these files without a text editor.
+   Except for the 32-bit Linux archives, which ship only the CLI, the archive also contains `battle-server-config`,
+   a window for editing these files without a text editor.
 3. **Run** the `start_...` script.
 
 </details>

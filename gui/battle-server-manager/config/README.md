@@ -8,9 +8,9 @@ counterpart of the manager's CLI; it does not start or replace the manager.
 
 | Platform | Requirement |
 | --- | --- |
-| Windows | Windows 10 or later with WebView2. The binary is also built for the Windows 7 target of the manager archive; there the last supported WebView2 Runtime is 109.0.1518.140, which the [Evergreen Bootstrapper](https://go.microsoft.com/fwlink/p/?LinkId=2124703) installs automatically. |
-| Linux | GTK 3 and WebKit2GTK 4.1. The manager CLI itself stays dependency-free. |
-| macOS | macOS 13 or later. Builds are not signed or notarized. |
+| Windows | Windows 10 or later with WebView2. The binary is also built for the Windows 7 target of the manager archive, on x86-64 and on x86-32 (the win7/win10 32-bit archives); there the last supported WebView2 Runtime is 109.0.1518.140, which the [Evergreen Bootstrapper](https://go.microsoft.com/fwlink/p/?LinkId=2124703) installs automatically. |
+| Linux | GTK 3 and WebKit2GTK 4.1. The manager CLI itself stays dependency-free. The editor binary is built for 64-bit platforms only, so the 32-bit Linux manager archives (x86-32, ARMv5 and ARMv6) ship only the CLI. |
+| macOS | macOS 13 or later. Builds are not signed or notarized; the editor binary is 64-bit only (Intel and Apple Silicon). |
 
 ## Using it
 
