@@ -59,6 +59,16 @@ export interface InternetConfig {
   IP: string;
 }
 
+export interface ProxyServiceConfig {
+  OmitHeaders: string[];
+}
+
+export interface ProxyConfig {
+  Main: ProxyServiceConfig;
+  Api: ProxyServiceConfig;
+  Cdn: ProxyServiceConfig;
+}
+
 export interface SignConfig {
   Enabled: boolean;
   PlatformUserIdExceptions: string[];
@@ -103,6 +113,7 @@ export interface AppConfig {
   Safe: SafeConfig;
   Authentication: 'required' | 'cached' | 'adaptive' | 'disabled';
   Internet: InternetConfig;
+  Proxy: ProxyConfig;
   Hosts: HostsConfig;
   Games: GamesConfig;
   Announcement: AnnouncementConfig;
@@ -159,6 +170,9 @@ export function fieldLabel(field: string): string {
   if (field === 'Hosts.Legacy') return 'Self-signed listeners';
   if (/^Hosts\.(?:Modern|Legacy)\.\d+$/.test(field)) return 'Listener address';
   if (field === 'Internet.IP') return 'Public IP address';
+  if (field === 'Proxy.Main.OmitHeaders' || field.startsWith('Proxy.Main.OmitHeaders.')) return 'Main domain omitted headers';
+  if (field === 'Proxy.Api.OmitHeaders' || field.startsWith('Proxy.Api.OmitHeaders.')) return 'API omitted headers';
+  if (field === 'Proxy.Cdn.OmitHeaders' || field.startsWith('Proxy.Cdn.OmitHeaders.')) return 'CDN omitted headers';
   if (field === 'Announcement.Port') return 'Announcement port';
   if (field === 'Announcement.MulticastGroup') return 'Multicast group';
   if (field === 'CustomFiles.Enabled') return 'Custom files';

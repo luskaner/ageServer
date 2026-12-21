@@ -17,11 +17,12 @@ type Proxy struct {
 	Router
 	proxy            *httputil.ReverseProxy
 	host             string
+	service          internal.ProxyService
 	initializeRoutes func(gameId string, next http.Handler) http.Handler
 }
 
-func NewProxy(host string, initFn func(gameId string, next http.Handler) http.Handler) (proxy Proxy) {
-	proxy = Proxy{host: host, initializeRoutes: initFn}
+func NewProxy(host string, service internal.ProxyService, initFn func(gameId string, next http.Handler) http.Handler) (proxy Proxy) {
+	proxy = Proxy{host: host, service: service, initializeRoutes: initFn}
 	if !internal.CanUseInternet {
 		return
 	}
@@ -38,6 +39,7 @@ func NewProxy(host string, initFn func(gameId string, next http.Handler) http.Ha
 			pr.Out.URL.Scheme = remote.Scheme
 			pr.Out.URL.Host = remote.Host
 			pr.Out.Host = host
+			internal.OmitOfficialRequestHeaders(pr.Out.Header, proxy.service)
 		},
 		Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{

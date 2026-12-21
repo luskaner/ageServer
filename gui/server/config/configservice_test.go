@@ -108,6 +108,9 @@ func TestParseConfigurationAppliesServerDefaults(t *testing.T) {
 	if len(config.Hosts.Modern) != 1 || config.Hosts.Modern[0] != "0.0.0.0" || len(config.Hosts.Legacy) != 0 {
 		t.Fatalf("unexpected listener defaults: %#v", config.Hosts)
 	}
+	if len(config.Proxy.Main.OmitHeaders) != 0 || len(config.Proxy.Api.OmitHeaders) != 0 || len(config.Proxy.Cdn.OmitHeaders) != 0 {
+		t.Fatalf("unexpected proxy defaults: %#v", config.Proxy)
+	}
 }
 
 func TestParseConfigurationKeepsExplicitFalseValues(t *testing.T) {
@@ -629,6 +632,65 @@ func TestValidateConfigurationCustomFiles(t *testing.T) {
 	config.CustomFiles.Folder = ""
 	if issues := errorValidationIssues(validateConfiguration(&config)); len(issues) != 0 {
 		t.Fatalf("disabled custom files returned issues: %#v", issues)
+	}
+}
+
+func TestProxyOmitHeadersParseAndWrite(t *testing.T) {
+	config, err := parseConfiguration([]byte("[Proxy.Main]\nOmitHeaders = ['X-Main']\n[Proxy.Api]\nOmitHeaders = ['X-Api']\n[Proxy.Cdn]\nOmitHeaders = ['X-Cdn']\n"))
+	if err != nil {
+		t.Fatalf("parseConfiguration returned an error: %v", err)
+	}
+	if !slices.Equal(config.Proxy.Main.OmitHeaders, []string{"X-Main"}) ||
+		!slices.Equal(config.Proxy.Api.OmitHeaders, []string{"X-Api"}) ||
+		!slices.Equal(config.Proxy.Cdn.OmitHeaders, []string{"X-Cdn"}) {
+		t.Fatalf("Proxy = %#v, want one header per service", config.Proxy)
+	}
+	document := "[Proxy.Main]\nOmitHeaders = []\n[Proxy.Api]\nOmitHeaders = []\n[Proxy.Cdn]\nOmitHeaders = []\n"
+	if hasFields, err := containsConfigurationField([]byte(document)); err != nil || !hasFields {
+		t.Fatalf("Proxy service sections were not recognized: fields=%v err=%v", hasFields, err)
+	}
+
+	config.Proxy.Main.OmitHeaders = []string{"User-Agent"}
+	config.Proxy.Api.OmitHeaders = []string{"X-Api-Other"}
+	config.Proxy.Cdn.OmitHeaders = []string{"X-Cdn-Other"}
+	updated, err := configurationDocument([]byte("Log = false\n\n[Proxy.Main]\nOmitHeaders = []\n[Proxy.Api]\nOmitHeaders = []\n[Proxy.Cdn]\nOmitHeaders = []\n"), *config)
+	if err != nil {
+		t.Fatalf("configurationDocument returned an error: %v", err)
+	}
+	parsed, err := parseConfiguration(updated)
+	if err != nil {
+		t.Fatalf("updated document could not be parsed: %v\n%s", err, updated)
+	}
+	if !slices.Equal(parsed.Proxy.Main.OmitHeaders, []string{"User-Agent"}) ||
+		!slices.Equal(parsed.Proxy.Api.OmitHeaders, []string{"X-Api-Other"}) ||
+		!slices.Equal(parsed.Proxy.Cdn.OmitHeaders, []string{"X-Cdn-Other"}) {
+		t.Fatalf("Proxy did not round-trip: %#v", parsed.Proxy)
+	}
+}
+
+func TestValidateConfigurationProxyOmitHeaders(t *testing.T) {
+	config := serverDefaults()
+	config.Games.Enabled = []string{"age2"}
+	config.Games.Age2.Hosts = []string{"127.0.0.1"}
+	config.Proxy.Main.OmitHeaders = []string{"User-Agent"}
+	config.Proxy.Api.OmitHeaders = []string{"X-Api"}
+	config.Proxy.Cdn.OmitHeaders = []string{"X-Cdn"}
+	if issues := errorValidationIssues(validateConfiguration(&config)); len(issues) != 0 {
+		t.Fatalf("valid omitted headers were rejected: %#v", issues)
+	}
+
+	config.Proxy.Main.OmitHeaders = []string{"User-Agent", "", "Bad Header"}
+	config.Proxy.Api.OmitHeaders = []string{"X:Y"}
+	config.Proxy.Cdn.OmitHeaders = []string{"Good-Header"}
+	issues := errorValidationIssues(validateConfiguration(&config))
+	if len(issues) != 3 {
+		t.Fatalf("invalid omitted headers = %#v, want three errors", issues)
+	}
+	wantFields := []string{"Proxy.Main.OmitHeaders.1", "Proxy.Main.OmitHeaders.2", "Proxy.Api.OmitHeaders.0"}
+	for index, issue := range issues {
+		if issue.Field != wantFields[index] {
+			t.Fatalf("issue %d field = %q, want %q", index, issue.Field, wantFields[index])
+		}
 	}
 }
 

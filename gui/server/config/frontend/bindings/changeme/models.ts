@@ -68,6 +68,7 @@ export interface Configuration {
     "Safe": SafeConfig;
     "Authentication": string;
     "Internet": InternetConfiguration;
+    "Proxy": ProxyConfiguration;
     "Games": GamesConfiguration;
     "Announcement": AnnouncementConfig;
     "CustomFiles": CustomFilesConfiguration;
@@ -162,6 +163,24 @@ export interface ModsConfiguration {
     "UploadDir": string;
     "MaxUploadSize": string;
     "RequireAuthForRead": boolean;
+}
+
+/**
+ * ProxyConfiguration separates the omitted request headers by official service:
+ * the main game domain, the Age of Empires API and the CDN.
+ */
+export interface ProxyConfiguration {
+    "Main": ProxyServiceConfiguration;
+    "Api": ProxyServiceConfiguration;
+    "Cdn": ProxyServiceConfiguration;
+}
+
+/**
+ * ProxyServiceConfiguration lists the request headers removed from requests
+ * sent to one official service.
+ */
+export interface ProxyServiceConfiguration {
+    "OmitHeaders": string[] | null;
 }
 
 /**

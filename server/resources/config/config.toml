@@ -56,6 +56,26 @@ Enabled = true
 # which requires Internet.Enabled = true.
 IP = 'auto'
 
+# CONFIGURING REQUESTS TO THE OFFICIAL SERVICE
+# Each official service has its own list of request headers to remove. Empty
+# (default) keeps every header. For example, to hide this server's User-Agent:
+# OmitHeaders = ['User-Agent']
+
+[Proxy.Main]
+# Main game domain (aoe-api.reliclink.com, *.worldsedgelink.com): authentication
+# and background official sync requests.
+OmitHeaders = []
+
+[Proxy.Api]
+# Age of Empires API (api.ageofempires.com and api-dr.ageofempires.com):
+# forwarded requests when those routes are not answered locally.
+OmitHeaders = []
+
+[Proxy.Cdn]
+# Age of Empires CDN (cdn.ageofempires.com): forwarded requests other than the
+# local server status.
+OmitHeaders = []
+
 # The addresses the server listens on. Every enabled game is served on every
 # listener; the certificate mode is what changes, not the game. Only IPv4 is
 # supported; use a LAN address or 0.0.0.0 (all interfaces).

@@ -44,6 +44,12 @@ Note: For the full list see [minimum requirements for Go](https://go.dev/wiki/Mi
 
 * `*.playfabapi.com`: currently used in AoM for Arena of the Gods content.
 
+Requests sent to the official services can omit chosen request headers. The setting is separated by service, each with its own `OmitHeaders` list (empty by default):
+
+- `[Proxy.Main]`: main game domain, used by authentication and the background official sync.
+- `[Proxy.Api]`: Age of Empires API (`api.ageofempires.com` and `api-dr.ageofempires.com`).
+- `[Proxy.Cdn]`: Age of Empires CDN (`cdn.ageofempires.com`).
+
 ### Partially proxied
 
 - `api.ageofempires.com`: the mods API (`/api/v4/Mods/...`, `/api/v1/Mods/...` and `/Poll/...`) is served

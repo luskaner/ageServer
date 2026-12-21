@@ -68,6 +68,20 @@ type Internet struct {
 	IP      string
 }
 
+// Proxy configures requests this server sends to each official service.
+type Proxy struct {
+	Main ProxyTarget
+	Api  ProxyTarget
+	Cdn  ProxyTarget
+}
+
+// ProxyTarget configures one official service.
+type ProxyTarget struct {
+	// OmitHeaders lists request headers removed from the requests sent to this
+	// service. Empty keeps every header.
+	OmitHeaders []string
+}
+
 // CustomFiles configures the /api/MatchContent/ endpoints (multiplayer
 // savegame and replay upload/download). Sizes and the TTL are kept as strings
 // and validated once at startup, so a typo fails the boot instead of the first
@@ -146,6 +160,7 @@ type Configuration struct {
 	GeneratePlatformUserId bool
 	Authentication         string
 	Internet               Internet
+	Proxy                  Proxy
 	Announcement           Announcement
 	Hosts                  Hosts
 	Games                  Games

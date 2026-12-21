@@ -5,6 +5,7 @@ import (
 
 	"github.com/luskaner/ageServer/common"
 	"github.com/luskaner/ageServer/common/game"
+	i "github.com/luskaner/ageServer/server/internal"
 )
 
 type ApiAgeOfEmpires struct {
@@ -21,7 +22,7 @@ func (a *ApiAgeOfEmpires) Initialize(_ string) bool {
 }
 
 func (a *ApiAgeOfEmpires) InitializeRoutes(gameId string, next http.Handler) http.Handler {
-	a.Proxy = NewProxy(a.Name(), func(_ string, next http.Handler) http.Handler {
+	a.Proxy = NewProxy(a.Name(), i.ProxyServiceApi, func(_ string, next http.Handler) http.Handler {
 		// Without an explicit next handler (the normal host wiring), use the
 		// group mux: it carries the reverse proxy at "/" when there is internet
 		// and answers 404 without it, so the fallback is never nil. A caller

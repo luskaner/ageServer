@@ -25,6 +25,20 @@ type InternetConfiguration struct {
 	IP      string `toml:"IP" json:"IP"`
 }
 
+// ProxyServiceConfiguration lists the request headers removed from requests
+// sent to one official service.
+type ProxyServiceConfiguration struct {
+	OmitHeaders []string `toml:"OmitHeaders" json:"OmitHeaders"`
+}
+
+// ProxyConfiguration separates the omitted request headers by official service:
+// the main game domain, the Age of Empires API and the CDN.
+type ProxyConfiguration struct {
+	Main ProxyServiceConfiguration `toml:"Main" json:"Main"`
+	Api  ProxyServiceConfiguration `toml:"Api" json:"Api"`
+	Cdn  ProxyServiceConfiguration `toml:"Cdn" json:"Cdn"`
+}
+
 // HostsConfiguration is the global listener configuration: every listener
 // serves every enabled game, and the list only selects the certificate mode it
 // presents. The old per-game Hosts key survives in GameConfig so an existing
@@ -56,6 +70,7 @@ type Configuration struct {
 	Safe                   SafeConfig               `toml:"Safe" json:"Safe"`
 	Authentication         string                   `toml:"Authentication" json:"Authentication"`
 	Internet               InternetConfiguration    `toml:"Internet" json:"Internet"`
+	Proxy                  ProxyConfiguration       `toml:"Proxy" json:"Proxy"`
 	Games                  GamesConfiguration       `toml:"Games" json:"Games"`
 	Announcement           AnnouncementConfig       `toml:"Announcement" json:"Announcement"`
 	CustomFiles            CustomFilesConfiguration `toml:"CustomFiles" json:"CustomFiles"`

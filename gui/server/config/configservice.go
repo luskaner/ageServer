@@ -712,6 +712,9 @@ func configurationDocument(content []byte, configuration Configuration) ([]byte,
 		{"Safe", "PlatformUserIdExceptions", tomlArray(configuration.Safe.PlatformUserIdExceptions)},
 		{"Internet", "Enabled", strconv.FormatBool(configuration.Internet.Enabled)},
 		{"Internet", "IP", tomlString(configuration.Internet.IP)},
+		{"Proxy.Main", "OmitHeaders", tomlArray(configuration.Proxy.Main.OmitHeaders)},
+		{"Proxy.Api", "OmitHeaders", tomlArray(configuration.Proxy.Api.OmitHeaders)},
+		{"Proxy.Cdn", "OmitHeaders", tomlArray(configuration.Proxy.Cdn.OmitHeaders)},
 		{"Games", "Enabled", tomlArray(configuration.Games.Enabled)},
 		{"Hosts", "Modern", tomlArray(configuration.Hosts.Modern)},
 		{"Hosts", "Legacy", tomlArray(configuration.Hosts.Legacy)},
@@ -1066,6 +1069,9 @@ func isConfigurationField(section string, key string) bool {
 			return true
 		}
 	}
+	if section == "Proxy.Main" || section == "Proxy.Api" || section == "Proxy.Cdn" {
+		return key == "OmitHeaders"
+	}
 	if section == "Games" && key == "Enabled" {
 		return true
 	}
@@ -1133,6 +1139,11 @@ func serverDefaults() Configuration {
 		Internet: InternetConfiguration{
 			Enabled: true,
 			IP:      "auto",
+		},
+		Proxy: ProxyConfiguration{
+			Main: ProxyServiceConfiguration{OmitHeaders: []string{}},
+			Api:  ProxyServiceConfiguration{OmitHeaders: []string{}},
+			Cdn:  ProxyServiceConfiguration{OmitHeaders: []string{}},
 		},
 		Hosts: HostsConfiguration{
 			Modern: []string{"0.0.0.0"},
@@ -1433,6 +1444,7 @@ func validateConfiguration(config *Configuration) []ValidationError {
 			}
 		}
 	}
+	validationErrors = append(validationErrors, validateProxy(config)...)
 	validationErrors = append(validationErrors, validateCustomFiles(config)...)
 	validationErrors = append(validationErrors, validateReplays(config)...)
 	validationErrors = append(validationErrors, validateMods(config)...)
@@ -1468,6 +1480,52 @@ func errorValidationIssues(issues []ValidationError) []ValidationError {
 // frontend so that all validation rules live in Go rather than TypeScript.
 func (s *ConfigService) ValidateConfiguration(configuration Configuration) []ValidationError {
 	return validateConfiguration(&configuration)
+}
+
+// validHeaderName reports whether name is an HTTP header field name (an RFC
+// 9110 token). Empty names and names with spaces or separators are rejected.
+func validHeaderName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, r := range name {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+			continue
+		}
+		switch r {
+		case '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~':
+			continue
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// validateProxy checks that every omitted header of every service is a valid
+// header name.
+func validateProxy(config *Configuration) []ValidationError {
+	var validationErrors []ValidationError
+	services := []struct {
+		name    string
+		headers []string
+	}{
+		{"Main", config.Proxy.Main.OmitHeaders},
+		{"Api", config.Proxy.Api.OmitHeaders},
+		{"Cdn", config.Proxy.Cdn.OmitHeaders},
+	}
+	for _, service := range services {
+		for index, header := range service.headers {
+			trimmed := strings.TrimSpace(header)
+			if trimmed == "" || trimmed != header || !validHeaderName(trimmed) {
+				validationErrors = append(validationErrors, ValidationError{
+					Field:   fmt.Sprintf("Proxy.%s.OmitHeaders.%d", service.name, index),
+					Message: "Must be a valid HTTP header name, such as User-Agent",
+				})
+			}
+		}
+	}
+	return validationErrors
 }
 
 // validateCustomFiles checks the storage limits only while the endpoints are

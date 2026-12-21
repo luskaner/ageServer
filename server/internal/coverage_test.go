@@ -514,6 +514,55 @@ func (m *mockResponseWriter) WriteHeader(statusCode int)  { m.status = statusCod
 // errors
 // -------------------------------------------------------------------
 
+func TestOmitOfficialRequestHeaders(t *testing.T) {
+	old := ProxyOmitHeaders
+	ProxyOmitHeaders = ProxyOmitConfig{
+		Main: []string{"X-Main", ""},
+		Api:  []string{"X-Api", " user-agent ", "X-Missing"},
+		Cdn:  []string{"X-Cdn"},
+	}
+	t.Cleanup(func() { ProxyOmitHeaders = old })
+
+	cases := []struct {
+		service ProxyService
+		omit    string
+		keep    []string
+	}{
+		{ProxyServiceMain, "X-Main", []string{"X-Api", "X-Cdn"}},
+		{ProxyServiceApi, "X-Api", []string{"X-Main", "X-Cdn"}},
+		{ProxyServiceCdn, "X-Cdn", []string{"X-Main", "X-Api"}},
+	}
+	for _, tc := range cases {
+		header := http.Header{}
+		header.Set("X-Main", "main")
+		header.Set("X-Api", "api")
+		header.Set("X-Cdn", "cdn")
+		header.Set("User-Agent", "ageLANServer/1.0")
+		header.Set("X-Keep", "visible")
+		OmitOfficialRequestHeaders(header, tc.service)
+
+		if values := header.Values(tc.omit); len(values) != 0 {
+			t.Fatalf("%s: %s = %v, want omitted", tc.service, tc.omit, values)
+		}
+		for _, keep := range tc.keep {
+			if values := header.Values(keep); len(values) != 1 {
+				t.Fatalf("%s: %s = %v, want preserved", tc.service, keep, values)
+			}
+		}
+		values, ok := header["User-Agent"]
+		if tc.service == ProxyServiceApi {
+			if !ok || len(values) != 1 || values[0] != "" {
+				t.Fatalf("%s: User-Agent = %v (present %v), want present and empty", tc.service, values, ok)
+			}
+		} else if len(values) != 1 || values[0] != "ageLANServer/1.0" {
+			t.Fatalf("%s: User-Agent = %v, want preserved", tc.service, values)
+		}
+		if got := header.Get("X-Keep"); got != "visible" {
+			t.Fatalf("%s: X-Keep = %q, want visible", tc.service, got)
+		}
+	}
+}
+
 func TestErrorConstants(t *testing.T) {
 	// Just verify they are non-zero and distinct
 	seen := map[int]bool{}

@@ -1,6 +1,8 @@
 package internal
 
 import (
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/luskaner/ageServer/common"
@@ -32,6 +34,54 @@ var SafeConfigRuntime struct {
 
 var CanUseInternet bool
 var Authentication string
+
+// ProxyService identifies one official service that the server sends requests
+// to. Each service has its own omit list.
+type ProxyService string
+
+const (
+	ProxyServiceMain ProxyService = "main"
+	ProxyServiceApi  ProxyService = "api"
+	ProxyServiceCdn  ProxyService = "cdn"
+)
+
+// ProxyOmitConfig lists request headers removed from requests sent to each
+// official service. Set once at startup from [Proxy.Main], [Proxy.Api] and
+// [Proxy.Cdn].
+type ProxyOmitConfig struct {
+	Main []string
+	Api  []string
+	Cdn  []string
+}
+
+var ProxyOmitHeaders ProxyOmitConfig
+
+// OmitOfficialRequestHeaders removes the configured headers for one service
+// from an outbound request. User-Agent is set to an empty value instead of
+// deleted because net/http adds Go-http-client/1.1 when it is absent.
+func OmitOfficialRequestHeaders(h http.Header, service ProxyService) {
+	var configured []string
+	switch service {
+	case ProxyServiceMain:
+		configured = ProxyOmitHeaders.Main
+	case ProxyServiceApi:
+		configured = ProxyOmitHeaders.Api
+	case ProxyServiceCdn:
+		configured = ProxyOmitHeaders.Cdn
+	}
+	for _, raw := range configured {
+		name := strings.TrimSpace(raw)
+		if name == "" {
+			continue
+		}
+		canonical := http.CanonicalHeaderKey(name)
+		if canonical == "User-Agent" {
+			h["User-Agent"] = []string{""}
+			continue
+		}
+		h.Del(canonical)
+	}
+}
 
 // AutomatchAssumeQueue is the opt-in fallback for unknown matchTypes. Empty
 // keeps the strict "unknown pool does not match" rule; "rm-solo" enables the

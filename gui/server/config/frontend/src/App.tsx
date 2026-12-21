@@ -61,6 +61,11 @@ function toEditorConfig(config: Configuration): AppConfig {
         },
         Authentication: config.Authentication as AppConfig['Authentication'],
         Internet: config.Internet,
+        Proxy: {
+            Main: { OmitHeaders: config.Proxy?.Main?.OmitHeaders ?? [] },
+            Api: { OmitHeaders: config.Proxy?.Api?.OmitHeaders ?? [] },
+            Cdn: { OmitHeaders: config.Proxy?.Cdn?.OmitHeaders ?? [] },
+        },
         Hosts: {
             Modern: config.Hosts?.Modern ?? ['0.0.0.0'],
             Legacy: config.Hosts?.Legacy ?? [],

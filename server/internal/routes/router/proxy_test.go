@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -53,7 +54,7 @@ func TestNewProxyNoInternet(t *testing.T) {
 	stub := &stubResolver{}
 	withStubResolver(t, stub)
 
-	p := NewProxy("cdn.ageofempires.com", nil)
+	p := NewProxy("cdn.ageofempires.com", internal.ProxyServiceCdn, nil)
 	if p.proxy != nil {
 		t.Fatal("proxy should not be created without internet")
 	}
@@ -70,7 +71,7 @@ func TestNewProxyNoInternet(t *testing.T) {
 
 func TestNewProxyCheck(t *testing.T) {
 	withCanUseInternet(t, false)
-	p := NewProxy("cdn.ageofempires.com", nil)
+	p := NewProxy("cdn.ageofempires.com", internal.ProxyServiceCdn, nil)
 
 	cases := []struct {
 		host string
@@ -95,7 +96,7 @@ func TestNewProxyOfflineOnlyLocalRoutes(t *testing.T) {
 	withStubResolver(t, stub)
 
 	var p Proxy
-	p = NewProxy("cdn.ageofempires.com", func(_ string, _ http.Handler) http.Handler {
+	p = NewProxy("cdn.ageofempires.com", internal.ProxyServiceCdn, func(_ string, _ http.Handler) http.Handler {
 		p.group.HandleFunc("GET", "/local", func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
 		})
@@ -123,7 +124,7 @@ func TestNewProxyWithInternet(t *testing.T) {
 	stub := &stubResolver{ip: "1.2.3.4"}
 	withStubResolver(t, stub)
 
-	p := NewProxy("cdn.ageofempires.com", nil)
+	p := NewProxy("cdn.ageofempires.com", internal.ProxyServiceCdn, nil)
 	if p.proxy == nil {
 		t.Fatal("proxy should be created with internet")
 	}
@@ -150,12 +151,70 @@ func TestNewProxyWithInternet(t *testing.T) {
 	}
 }
 
+func TestNewProxyOmitsConfiguredHeadersPerService(t *testing.T) {
+	withCanUseInternet(t, true)
+	withStubResolver(t, &stubResolver{ip: "1.2.3.4"})
+	oldOmit := internal.ProxyOmitHeaders
+	internal.ProxyOmitHeaders = internal.ProxyOmitConfig{
+		Main: []string{"X-Main"},
+		Api:  []string{"X-Api"},
+		Cdn:  []string{"X-Cdn", "user-agent"},
+	}
+	t.Cleanup(func() { internal.ProxyOmitHeaders = oldOmit })
+
+	cases := []struct {
+		host       string
+		service    internal.ProxyService
+		wantOmit   string
+		wantKeep   []string
+		emptyAgent bool
+	}{
+		{"aoe-api.worldsedgelink.com", internal.ProxyServiceMain, "X-Main", []string{"X-Api", "X-Cdn"}, false},
+		{"api.ageofempires.com", internal.ProxyServiceApi, "X-Api", []string{"X-Main", "X-Cdn"}, false},
+		{"cdn.ageofempires.com", internal.ProxyServiceCdn, "X-Cdn", []string{"X-Main", "X-Api"}, true},
+	}
+	for _, tc := range cases {
+		p := NewProxy(tc.host, tc.service, nil)
+		if p.proxy == nil {
+			t.Fatalf("%s: proxy should be created with internet", tc.service)
+		}
+		in := httptest.NewRequest("GET", "http://"+tc.host+"/aoe/x", nil)
+		in.Header.Set("X-Main", "main")
+		in.Header.Set("X-Api", "api")
+		in.Header.Set("X-Cdn", "cdn")
+		in.Header.Set("User-Agent", "ageLANServer/1.0")
+		in.Header.Set("X-Keep", "visible")
+		pr := &httputil.ProxyRequest{In: in, Out: in.Clone(in.Context())}
+		p.proxy.Rewrite(pr)
+
+		if values := pr.Out.Header.Values(tc.wantOmit); len(values) != 0 {
+			t.Fatalf("%s: %s = %v, want omitted", tc.service, tc.wantOmit, values)
+		}
+		for _, keep := range tc.wantKeep {
+			if got := pr.Out.Header.Get(keep); got != strings.ToLower(strings.TrimPrefix(keep, "X-")) {
+				t.Fatalf("%s: %s = %q, want preserved", tc.service, keep, got)
+			}
+		}
+		values, ok := pr.Out.Header["User-Agent"]
+		if tc.emptyAgent {
+			if !ok || len(values) != 1 || values[0] != "" {
+				t.Fatalf("%s: User-Agent = %v (present %v), want present and empty to suppress Go's default", tc.service, values, ok)
+			}
+		} else if len(values) != 1 || values[0] != "ageLANServer/1.0" {
+			t.Fatalf("%s: User-Agent = %v, want preserved", tc.service, values)
+		}
+		if got := pr.Out.Header.Get("X-Keep"); got != "visible" {
+			t.Fatalf("%s: X-Keep = %q, want visible", tc.service, got)
+		}
+	}
+}
+
 func TestNewProxyWithInternetResolutionFails(t *testing.T) {
 	withCanUseInternet(t, true)
 	stub := &stubResolver{dnsErr: errors.New("no IP found")}
 	withStubResolver(t, stub)
 
-	p := NewProxy("nonexistent.example.com", nil)
+	p := NewProxy("nonexistent.example.com", internal.ProxyServiceCdn, nil)
 	if p.proxy != nil {
 		t.Fatal("proxy should stay nil when upstream resolution fails")
 	}

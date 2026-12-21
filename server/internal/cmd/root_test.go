@@ -419,6 +419,30 @@ func TestInitConfigDefaults(t *testing.T) {
 	if !cfg.Api.Enabled {
 		t.Fatal("Api.Enabled must default to true")
 	}
+	if len(cfg.Proxy.Main.OmitHeaders) != 0 || len(cfg.Proxy.Api.OmitHeaders) != 0 || len(cfg.Proxy.Cdn.OmitHeaders) != 0 {
+		t.Fatalf("Proxy = %+v, want empty defaults for every service", cfg.Proxy)
+	}
+}
+
+func TestInitConfigProxyOmitHeaders(t *testing.T) {
+	resetState(t)
+	cfgFile := filepath.Join(t.TempDir(), "config.toml")
+	content := "[Proxy.Main]\nOmitHeaders = ['X-Main']\n[Proxy.Api]\nOmitHeaders = ['User-Agent', 'X-Api']\n[Proxy.Cdn]\nOmitHeaders = ['X-Cdn']\n"
+	if err := os.WriteFile(cfgFile, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	values.CfgFile = cfgFile
+
+	cfg, _ := initConfig(pflag.NewFlagSet("test", pflag.ContinueOnError))
+	if len(cfg.Proxy.Main.OmitHeaders) != 1 || cfg.Proxy.Main.OmitHeaders[0] != "X-Main" {
+		t.Fatalf("Proxy.Main.OmitHeaders = %v, want [X-Main]", cfg.Proxy.Main.OmitHeaders)
+	}
+	if len(cfg.Proxy.Api.OmitHeaders) != 2 || cfg.Proxy.Api.OmitHeaders[0] != "User-Agent" || cfg.Proxy.Api.OmitHeaders[1] != "X-Api" {
+		t.Fatalf("Proxy.Api.OmitHeaders = %v, want [User-Agent X-Api]", cfg.Proxy.Api.OmitHeaders)
+	}
+	if len(cfg.Proxy.Cdn.OmitHeaders) != 1 || cfg.Proxy.Cdn.OmitHeaders[0] != "X-Cdn" {
+		t.Fatalf("Proxy.Cdn.OmitHeaders = %v, want [X-Cdn]", cfg.Proxy.Cdn.OmitHeaders)
+	}
 }
 
 // Turning the API tree off while the mods API that lives in it is on is a

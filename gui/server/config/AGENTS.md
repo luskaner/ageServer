@@ -51,6 +51,9 @@ The model in `models.go` mirrors `server/internal/config.go`. Do not invent keys
 | `[Sign] PlatformUserIdExceptions` | List of platform user ids excluded from signing. |
 | `[Internet] Enabled` | Allow DNS check, authentication and public IP lookup. |
 | `[Internet] IP` | `'auto'` or an IPv4 address. |
+| `[Proxy.Main] OmitHeaders` | Request header names removed from requests to the official main game domain (authentication and background sync). Empty by default. |
+| `[Proxy.Api] OmitHeaders` | Request header names removed from forwarded requests to the official Age of Empires API (`api.ageofempires.com`, `api-dr.ageofempires.com`). Empty by default. |
+| `[Proxy.Cdn] OmitHeaders` | Request header names removed from forwarded requests to the official CDN (`cdn.ageofempires.com`). Empty by default. |
 | `[Games] Enabled` | `age1`, `age2`, `age3`, `age4`, `athens`. |
 | `[Hosts] Modern/Legacy` | IPv4 addresses the server binds, shared by every enabled game. `Modern` presents the CA-signed leaf (AoE IV/AoM), `Legacy` the self-signed one (AoE I-III: DE); the editor calls them **Regular** and **Self-signed** certificates, while the keys keep their names. |
 | `[Games.<game>] Hosts` | **Deprecated.** Read only to migrate an old document; the editor removes it on save and validates it as a warning. |
@@ -213,7 +216,7 @@ settings must stay byte-identical.
 
 `serverDefaults()` replicates the defaults in `server/internal/cmd/root.go`:
 `Authentication = 'disabled'`, `Sign.Enabled = false`, `Internet.Enabled = true`,
-`Internet.IP = 'auto'`, `Announcement` enabled with port `31978` and group
+`Internet.IP = 'auto'`, `Proxy.Main.OmitHeaders = []`, `Proxy.Api.OmitHeaders = []`, `Proxy.Cdn.OmitHeaders = []`, `Announcement` enabled with port `31978` and group
 `239.31.97.8`, `CustomFiles` enabled with
 `resources/custom-files`/`32MB`/`256MB`/`12h`, `Mods` enabled with
 `resources/mods/mods.db`/`resources/mods/uploads`/`256MB` and
@@ -261,6 +264,7 @@ mirrors what the server would do at startup:
 - the embedded battle server accepts every key empty: `StartIfMissing` must be
   `true`, `false` or `required` when set, `IPv4` `auto` or an IPv4 address, the
   ports `0..65535` and `LogLevel` one of the six levels;
+- every `Proxy.Main`, `Proxy.Api` and `Proxy.Cdn` `OmitHeaders` entry is a valid HTTP header name (an RFC 9110 token);
 - announcement port/group, custom file sizes/duration (sizes accept
   `B/KB/MB/GB`, durations are Go durations), and replay sizes/duration with the
   same rules (`Expiry` may be `0` or negative to keep replays forever);

@@ -57,6 +57,7 @@ import { AutoManualCard } from '@ageserver/ui';
 import { LoadingOverlay } from '@ageserver/ui';
 import { PathPickerInput } from '@ageserver/ui';
 import { WINUI_NAV_ITEM_CLASS, WINUI_NAV_ITEM_CSS, WINUI_NAV_ITEM_STYLES } from '@ageserver/ui';
+import { OmittedHeadersCard, ProxyServiceKey } from './OmittedHeadersCard';
 import { PlatformUserIdExceptionsCard } from './PlatformUserIdExceptionsCard';
 import { CheckboxSettingCard } from '@ageserver/ui';
 import { SettingCard } from '@ageserver/ui';
@@ -87,6 +88,11 @@ function toServiceConfiguration(config: AppConfig): Configuration {
         Safe: { Enabled: config.Safe.Enabled, PlatformUserIdExceptions: config.Safe.PlatformUserIdExceptions },
         Authentication: config.Authentication,
         Internet: { Enabled: config.Internet.Enabled, IP: config.Internet.IP },
+        Proxy: {
+            Main: { OmitHeaders: config.Proxy?.Main?.OmitHeaders ?? [] },
+            Api: { OmitHeaders: config.Proxy?.Api?.OmitHeaders ?? [] },
+            Cdn: { OmitHeaders: config.Proxy?.Cdn?.OmitHeaders ?? [] },
+        },
         Hosts: { Modern: config.Hosts.Modern, Legacy: config.Hosts.Legacy },
         Games: {
             Enabled: config.Games.Enabled,
@@ -127,6 +133,25 @@ type StaticSectionKey =
     | 'sign'
     | 'safe';
 type SectionKey = StaticSectionKey | GameSectionKey;
+const PROXY_SERVICES: Array<{ key: ProxyServiceKey; title: string; description: string }> = [
+    {
+        key: 'Main',
+        title: 'Main domain',
+        description:
+            'Requests to the official game domain: authentication and background official sync. Leave empty to send every header.',
+    },
+    {
+        key: 'Api',
+        title: 'API',
+        description:
+            'Forwarded requests to api.ageofempires.com and api-dr.ageofempires.com. Leave empty to send every header.',
+    },
+    {
+        key: 'Cdn',
+        title: 'CDN',
+        description: 'Forwarded requests to cdn.ageofempires.com. Leave empty to send every header.',
+    },
+];
 const SECTION_LABELS: Record<StaticSectionKey, { title: string; subtitle: string }> = {
     general: { title: 'General', subtitle: 'Basic server configuration options.' },
     internet: { title: 'Internet', subtitle: 'Internet access and the address the server announces.' },
@@ -186,6 +211,7 @@ const AUTH_OPTIONS = [
         return 'general';
     }
     if (field.startsWith('Internet.')) return 'internet';
+    if (field.startsWith('Proxy.')) return 'internet';
     if (field === 'Hosts' || field.startsWith('Hosts.')) return 'hosts';
     if (field.startsWith('Announcement.')) return 'announcement';
     if (field.startsWith('CustomFiles.')) return 'api';
@@ -323,6 +349,7 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
     const config = form.values;
     const [authExpanded, authExpandedHandlers] = useDisclosure(false);
     const [multicastExpanded, multicastExpandedHandlers] = useDisclosure(false);
+    const [expandedProxyService, setExpandedProxyService] = useState<ProxyServiceKey | null>(null);
     const [exceptionsExpanded, exceptionsExpandedHandlers] = useDisclosure(false);
     const [safeExceptionsExpanded, safeExceptionsExpandedHandlers] = useDisclosure(false); // Multicast sits under the LAN announcement: switching the announcement off
     // takes the whole card away, so its details close instead of staying open
@@ -868,6 +895,32 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                             >
                                 {(manual) => <IPv4Input {...manual} />}
                             </AutoManualCard>
+                            <SectionHeading level="section" spaced>
+                                Omitted headers
+                            </SectionHeading>
+                            <Text size="sm" c="dimmed">
+                                Request headers removed from the requests the server sends to each official service. Leave
+                                empty to send every header.
+                            </Text>
+                            {PROXY_SERVICES.map((service) => (
+                                <OmittedHeadersCard
+                                    key={service.key}
+                                    service={service.key}
+                                    title={service.title}
+                                    description={service.description}
+                                    headers={config.Proxy?.[service.key]?.OmitHeaders ?? []}
+                                    errors={allErrors}
+                                    expanded={expandedProxyService === service.key}
+                                    disabled={!config.Internet.Enabled}
+                                    onToggle={() =>
+                                        setExpandedProxyService((current) =>
+                                            current === service.key ? null : service.key,
+                                        )
+                                    }
+                                    onChange={(headers) => form.setFieldValue(`Proxy.${service.key}.OmitHeaders`, headers)}
+                                    onCommit={requestValidation}
+                                />
+                            ))}
                         </Stack>
                     )}
                     {/* SECTION 3: LISTENERS */}

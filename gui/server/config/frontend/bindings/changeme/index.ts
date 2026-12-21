@@ -22,6 +22,8 @@ export type {
     HostsConfiguration,
     InternetConfiguration,
     ModsConfiguration,
+    ProxyConfiguration,
+    ProxyServiceConfiguration,
     ReplaysConfiguration,
     SafeConfig,
     SignConfig,

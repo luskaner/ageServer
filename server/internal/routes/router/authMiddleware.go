@@ -148,6 +148,7 @@ func AuthMiddleware(next http.HandlerFunc, gameId string, cached bool) http.Hand
 			return io.NopCloser(bytes.NewBuffer(bodyBytes)), nil
 		}
 		authReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		i.OmitOfficialRequestHeaders(authReq.Header, i.ProxyServiceMain)
 		authReq.Form = nil
 		jar, err := cookiejar.New(nil)
 		if err != nil {

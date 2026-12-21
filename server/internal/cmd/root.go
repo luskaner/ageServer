@@ -245,6 +245,11 @@ func runRoot(fs *pflag.FlagSet) (err error, exitCode int) {
 		return
 	}
 	internal.ApiEnabled = cfg.Api.Enabled
+	internal.ProxyOmitHeaders = internal.ProxyOmitConfig{
+		Main: cfg.Proxy.Main.OmitHeaders,
+		Api:  cfg.Proxy.Api.OmitHeaders,
+		Cdn:  cfg.Proxy.Cdn.OmitHeaders,
+	}
 	if !cfg.Api.Enabled && cfg.Mods.Enabled {
 		logger.Fail("Mods.Enabled is true but Api.Enabled is false: the mods API lives in the API tree that is turned off.")
 		exitCode = internal.ErrApiDisabledWithMods
@@ -608,6 +613,9 @@ func initConfig(fs *pflag.FlagSet) (*internal.Configuration, string) {
 		"Authentication":                "disabled",
 		"Internet.Enabled":              true,
 		"Internet.IP":                   "auto",
+		"Proxy.Main.OmitHeaders":        []string{},
+		"Proxy.Api.OmitHeaders":         []string{},
+		"Proxy.Cdn.OmitHeaders":         []string{},
 		"Announcement.Enabled":          true,
 		"Announcement.Multicast":        true,
 		"Announcement.MulticastGroup":   common.AnnounceMulticastGroup,

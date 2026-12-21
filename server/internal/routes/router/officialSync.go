@@ -74,6 +74,7 @@ func (c *officialClient) do(method, path string, query, form url.Values) (i.A, b
 	if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
+	i.OmitOfficialRequestHeaders(req.Header, i.ProxyServiceMain)
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return nil, false
@@ -119,6 +120,7 @@ func (c *officialClient) logout() {
 	}
 	req.Header.Set("User-Agent", common.UserAgent())
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	i.OmitOfficialRequestHeaders(req.Header, i.ProxyServiceMain)
 	req.ContentLength = int64(len(encoded))
 	resp, err := c.client.Do(req)
 	if err != nil {
