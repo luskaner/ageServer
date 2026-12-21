@@ -122,9 +122,86 @@ func TestGameHostHandsMatchContentToTheLibrary(t *testing.T) {
 	}
 }
 
+// TestModsEnabledServesLocallyForEveryClient pins that [Mods] Enabled=true
+// uses the embedded library even with internet and an official-looking request.
+func TestModsEnabledServesLocallyForEveryClient(t *testing.T) {
+	withMods(t)
+	oldInternet := i.CanUseInternet
+	i.CanUseInternet = true
+	t.Cleanup(func() { i.CanUseInternet = oldInternet })
+
+	upstream := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("upstream"))
+	})
+	handler := withAgeAPIServer(http.NotFoundHandler(), game.AoE2, upstream, true)
+	for _, header := range []string{"", "Steam1.0 " + modsSteamToken(76561198000000456)} {
+		request := httptest.NewRequest(http.MethodGet, "/api/v4/Mods/Games", nil)
+		if header != "" {
+			request.Header.Set("Authorization", header)
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		if got := recorder.Body.String(); got != "/api/v4/Mods/Games" {
+			t.Fatalf("Authorization %q reached %q, want the local mods API", header, got)
+		}
+	}
+}
+
+// TestModsDisabledProxiesModsToUpstream pins [Mods] Enabled=false: every mods
+// request, from official or emulated clients alike, goes to the upstream proxy.
+func TestModsDisabledProxiesModsToUpstream(t *testing.T) {
+	withMods(t)
+	i.ModsEnabled = false
+
+	upstream := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("upstream"))
+	})
+	handler := withAgeAPIServer(http.NotFoundHandler(), game.AoE2, upstream, true)
+	for _, path := range []string{"/api/v4/Mods/Games", "/api/v4/mods/Find/", "/api/v1/Mods/Detail/", "/Poll/list"} {
+		for _, ticket := range []string{"", modsSteamToken(76561198000000456)} {
+			request := httptest.NewRequest(http.MethodGet, path, nil)
+			if ticket != "" {
+				request.Header.Set("Authorization", "Steam1.0 "+ticket)
+			}
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+			if got := recorder.Body.String(); got != "upstream" {
+				t.Fatalf("%s with ticket %q reached %q, want upstream", path, ticket, got)
+			}
+		}
+	}
+}
+
+// TestModsDisabledWithoutUpstreamAnswers404 covers the offline fallback and
+// the case where the API host was built without a host handler.
+func TestModsDisabledWithoutUpstreamAnswers404(t *testing.T) {
+	withMods(t)
+	i.ModsEnabled = false
+	handler := withAgeAPIServer(nil, game.AoE2, nil, true)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v4/Mods/Games", nil))
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("code = %d, want 404 without an upstream", recorder.Code)
+	}
+}
+
+// TestApiHostModsDisabledWithoutInternetAnswers404 is the real API host
+// regression for the nil fallback that used to panic with [Mods] off.
+func TestApiHostModsDisabledWithoutInternetAnswers404(t *testing.T) {
+	withMods(t)
+	i.ModsEnabled = false
+	withCanUseInternet(t, false)
+	handler := NewAoe4ApiAgeOfEmpires().InitializeRoutes(game.AoE4, nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v4/Mods/Games", nil))
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("code = %d, want 404 without internet", recorder.Code)
+	}
+}
+
 // TestMatchContentStaysLocalWhenModsAreDisabled pins the decoupling: the
 // library is built for [CustomFiles] alone, so MatchContent keeps working
-// while the mods tree follows the proxy path again.
+// while the disabled mods tree falls back to the host proxy path (404 offline).
 func TestMatchContentStaysLocalWhenModsAreDisabled(t *testing.T) {
 	withMods(t)
 	i.ModsEnabled = false
@@ -159,10 +236,11 @@ func TestApiAgeOfEmpiresWithoutModsForwardsNothing(t *testing.T) {
 }
 
 // TestClientDispatchKeepsTheProxyForSelectedClients covers both branches of
-// the client condition: the selected client goes upstream, the rest stays local.
+// the MatchContent client condition: the selected client goes upstream, the
+// rest stays local.
 func TestClientDispatchKeepsTheProxyForSelectedClients(t *testing.T) {
-	old := proxyModsRequest
-	t.Cleanup(func() { proxyModsRequest = old })
+	old := proxyMatchContentRequest
+	t.Cleanup(func() { proxyMatchContentRequest = old })
 
 	upstream := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("upstream"))
@@ -171,7 +249,7 @@ func TestClientDispatchKeepsTheProxyForSelectedClients(t *testing.T) {
 		_, _ = w.Write([]byte("local"))
 	})
 
-	proxyModsRequest = func(string, *http.Request) bool { return true }
+	proxyMatchContentRequest = func(string, *http.Request) bool { return true }
 	recorder := httptest.NewRecorder()
 	clientDispatch(game.AoE2, local, upstream).ServeHTTP(recorder,
 		httptest.NewRequest(http.MethodGet, "/api/v4/Mods/Games", nil))
@@ -179,7 +257,7 @@ func TestClientDispatchKeepsTheProxyForSelectedClients(t *testing.T) {
 		t.Fatalf("selected client reached %q, want the upstream proxy", got)
 	}
 
-	proxyModsRequest = func(string, *http.Request) bool { return false }
+	proxyMatchContentRequest = func(string, *http.Request) bool { return false }
 	recorder = httptest.NewRecorder()
 	clientDispatch(game.AoE2, local, upstream).ServeHTTP(recorder,
 		httptest.NewRequest(http.MethodGet, "/api/v4/Mods/Games", nil))
@@ -191,9 +269,9 @@ func TestClientDispatchKeepsTheProxyForSelectedClients(t *testing.T) {
 // TestClientDispatchWithoutUpstreamAnswersLocally pins the offline fallback: a
 // selected client still gets a real answer when there is nothing to forward to.
 func TestClientDispatchWithoutUpstreamAnswersLocally(t *testing.T) {
-	old := proxyModsRequest
-	t.Cleanup(func() { proxyModsRequest = old })
-	proxyModsRequest = func(string, *http.Request) bool { return true }
+	old := proxyMatchContentRequest
+	t.Cleanup(func() { proxyMatchContentRequest = old })
+	proxyMatchContentRequest = func(string, *http.Request) bool { return true }
 
 	local := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("local"))

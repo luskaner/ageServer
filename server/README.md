@@ -46,10 +46,9 @@ Note: For the full list see [minimum requirements for Go](https://go.dev/wiki/Mi
 
 ### Partially proxied
 
-- `api.ageofempires.com`: except text moderation, the `MatchContent` endpoints (multiplayer savegame and
-  replay upload/download) and the mods API (`/api/v4/Mods/...`, `/api/v1/Mods/...` and `/Poll/...`), which this
-  server serves itself, so it works normally even without internet. An official client with internet still gets
-  the official service for those; see [Mods](#mods).
+- `api.ageofempires.com`: the mods API (`/api/v4/Mods/...`, `/api/v1/Mods/...` and `/Poll/...`) is served
+  locally when `[Mods] Enabled=true` and falls back to the official proxy when it is false; the `MatchContent`
+  endpoints follow the official-client condition; see [Mods](#mods) and [Custom files](#custom-files).
 - `cdn.ageofempires.com`: except server status so it always shows online.
 
 Note proxied domains only override part of the official functionality but retain the rest of it.
@@ -104,17 +103,16 @@ They are served by the embedded `ageAPIServer` library, the same instance that s
 `[CustomFiles]` section is handed to it at startup, and the endpoints are mounted on the Age of Empires hosts
 and on the game host. The library is built when either `[Mods] Enabled` or `[CustomFiles] Enabled` is on, so
 one section can be turned off without taking the other with it, and each one only turns on its own routes.
-On the Age of Empires hosts every request of every client follows the official-client condition of
-[Mods](#mods): an official client with internet keeps the official service, everything else gets the local
-answer the library owns:
+On the Age of Empires hosts every MatchContent request follows the official-client condition: an official
+client with internet keeps the official service, everything else gets the local answer the library owns:
 
 | `[CustomFiles] Enabled` | Official client with internet | Emulated client or no internet |
 |---|---|---|
 | on | Upstream proxy. | Local library. |
 | off | Upstream proxy. | The local library answers 404: it does not serve these endpoints. |
 
-With `[Mods]` disabled too, no library instance is built and the host handler sees the request:
-upstream proxy with internet on `api.ageofempires.com`, 404 without it. The game host was never
+When both `[Mods]` and `[CustomFiles]` are disabled, no library instance is built and the host handler sees
+the request: upstream proxy with internet on the API hosts, 404 without it. The game host was never
 proxied, so there the answer is always the local one.
 
 Files are stored under one folder (`resources/custom-files` by default, relative to the server directory;
@@ -147,30 +145,28 @@ mods by `gameTitleId`. The same instance serves the `/api/MatchContent/` endpoin
 
 | Key | Description |
 |---|---|
-| `Enabled` | Whether to serve the mods API. Off goes back to the host proxy: upstream with internet, 404 without it. |
+| `Enabled` | Whether to serve the mods API locally. On serves the embedded library for every client; off falls back to the host proxy: upstream with internet, 404 without it. |
 | `DBPath` | SQLite file. Defaults to `resources/mods/mods.db`, relative to the server directory; `auto` resolves there too. |
 | `UploadDir` | Archives and screenshots uploaded to `Publish`. Defaults to `resources/mods/uploads`, relative to the server directory; `auto` resolves there too. |
 | `MaxUploadSize` | Body cap of one mods request, which also raises the server-wide cap for those paths. |
 | `RequireAuthForRead` | Makes the endpoints the specification declares anonymous require credentials. |
 
-**Official clients keep the official service.** The upstream is selected only when the server has internet **and**
-the client is official, and the rule covers every tree of the Age of Empires hosts that the library serves:
-the mods API and `/api/MatchContent/` alike — an official client keeps the official savegame exchange too.
-`proxyModsRequest` (`internal/routes/router/mods.go`) treats a client as emulated when its
-`Steam1.0` ticket can be decoded — gbe_fork emits plaintext tickets — and as official otherwise; a real Steam
-ticket is opaque. A request without that header counts as official. Without internet there is nothing to forward
-to, so the local answer always wins.
+**Official-client condition for MatchContent.** The `Enabled` switch already decides the mods tree: on is
+always local, off is always the host proxy. `/api/MatchContent/` instead selects the upstream only when the
+server has internet **and** the client is official — an official client keeps the official savegame exchange,
+while everything else gets the local answer. Without internet there is nothing to forward to, so the local
+answer always wins. `proxyMatchContentRequest` (`internal/routes/router/mods.go`) treats a client as emulated
+when its `Steam1.0` ticket can be decoded — gbe_fork emits plaintext tickets — and as official otherwise; a
+real Steam ticket is opaque. A request without that header counts as official.
 
 **Known limitation.** The Steam ticket of a request is parsed, not verified: a ticket that carries no SteamID64 is
 traded for a stable hash of the token, so a client whose ticket rotates shows up as two users in `My` and
-`Subscribe`. A request without an `Authorization: Steam1.0` header cannot be told apart from an official client,
-so with internet it is always forwarded upstream; that includes a browser asking for
-`GET /api/v4/mods/image/{name}`, a client that authenticates with the `.AgeOfEmpiresServices` cookie instead of
-the ticket, and — since the condition also governs the savegame endpoints — a `/api/MatchContent/` request whose
-client did not send the ticket header. Confirm with a capture of each title that its MatchContent requests carry
-the `Steam1.0` header; until then, an emulated client with internet assumes the risk of being proxied upstream.
-Without internet the local answer wins. This is a LAN server: do not expose it to the internet
-expecting the mods API to be authenticated.
+`Subscribe`. A `/api/MatchContent/` request without an `Authorization: Steam1.0` header cannot be told apart
+from an official client, so with internet it is always forwarded upstream; that includes a request that
+authenticates with the `.AgeOfEmpiresServices` cookie instead of the ticket. Confirm with a capture of each title
+that its MatchContent requests carry the `Steam1.0` header; until then, an emulated client with internet assumes
+the risk of being proxied upstream. Without internet the local answer wins. This is a LAN server: do not expose
+it to the internet expecting the mods API to be authenticated.
 
 ### Cloud
 

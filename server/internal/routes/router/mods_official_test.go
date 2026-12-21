@@ -20,7 +20,7 @@ func modsSteamToken(steamID uint64) string {
 	return base64.StdEncoding.EncodeToString(data)
 }
 
-func TestProxyModsRequestDecodesSteamTicket(t *testing.T) {
+func TestProxyMatchContentRequestDecodesSteamTicket(t *testing.T) {
 	oldInternet := i.CanUseInternet
 	t.Cleanup(func() { i.CanUseInternet = oldInternet })
 
@@ -49,8 +49,8 @@ func TestProxyModsRequestDecodesSteamTicket(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			i.CanUseInternet = tc.internet
-			if got := proxyModsRequest("age2", request(tc.token)); got != tc.want {
-				t.Fatalf("proxyModsRequest = %v, want %v", got, tc.want)
+			if got := proxyMatchContentRequest("age2", request(tc.token)); got != tc.want {
+				t.Fatalf("proxyMatchContentRequest = %v, want %v", got, tc.want)
 			}
 		})
 	}

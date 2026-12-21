@@ -21,7 +21,16 @@ func (a *ApiAgeOfEmpires) Initialize(_ string) bool {
 }
 
 func (a *ApiAgeOfEmpires) InitializeRoutes(gameId string, next http.Handler) http.Handler {
-	a.Proxy = NewProxy(a.Name(), nil)
+	a.Proxy = NewProxy(a.Name(), func(_ string, next http.Handler) http.Handler {
+		// Without an explicit next handler (the normal host wiring), use the
+		// group mux: it carries the reverse proxy at "/" when there is internet
+		// and answers 404 without it, so the fallback is never nil. A caller
+		// that provides next keeps it while offline.
+		if next == nil || a.Proxy.Upstream() != nil {
+			return a.group.mux
+		}
+		return next
+	})
 	// The embedded library is mounted once, around the whole host handler, so
 	// every tree it owns (mods and MatchContent) is handled before the proxy
 	// fallback instead of being registered prefix by prefix. Its ops routes are

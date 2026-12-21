@@ -25,10 +25,12 @@ const matchContentRoot = "/api/MatchContent"
 // with the trailing slash optional) and the rest is left to the host handler,
 // which keeps the proxy fallback and the routes that were already local.
 //
-// Both trees the library owns follow the same client condition, because the
-// reason behind it does not change with the tree: an official client keeps the
-// official service (mods and savegame exchange alike), an emulated or offline
-// client gets the local answer. It is no accident that the game host passes no
+// The two trees follow different switches. The mods tree is local when
+// [Mods] Enabled is true, for every client; when it is false the request falls
+// back to the upstream proxy (or 404 without internet), never to the embedded
+// library. MatchContent follows the official-client condition instead: an
+// official client with internet keeps the official service, everything else
+// gets the local answer. It is no accident that the game host passes no
 // upstream: that host was never proxied, so every request it receives stays
 // local.
 //
@@ -37,17 +39,22 @@ const matchContentRoot = "/api/MatchContent"
 func withAgeAPIServer(host http.Handler, gameID string, upstream http.Handler, serveMods bool) http.Handler {
 	server := i.ModsAPI
 	if server == nil {
-		if !serveMods || i.ApiEnabled {
-			return host
-		}
-		// No library at all and the tree turned off: there is nothing to serve
-		// and nothing worth forwarding, so the paths stop at this server.
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if isModsPath(r.URL.Path) {
-				http.NotFound(w, r)
+			if !serveMods {
+				serveFallback(w, r, host, upstream)
 				return
 			}
-			host.ServeHTTP(w, r)
+			if isModsPath(r.URL.Path) {
+				if !i.ApiEnabled {
+					// Off means off: neither the embedded library nor the official
+					// service, which is what [Mods] Enabled=false alone still allows.
+					http.NotFound(w, r)
+					return
+				}
+				serveFallback(w, r, upstream, host)
+				return
+			}
+			serveFallback(w, r, host, upstream)
 		})
 	}
 	local := modsHandler(server.Handler())
@@ -64,14 +71,28 @@ func withAgeAPIServer(host http.Handler, gameID string, upstream http.Handler, s
 				return
 			}
 			if i.ModsEnabled {
-				byClient.ServeHTTP(w, r)
+				local.ServeHTTP(w, r)
 				return
 			}
-			host.ServeHTTP(w, r)
+			// Disabled: the official service answers when there is one; with no
+			// internet (or no resolved upstream) the path stays 404 here.
+			serveFallback(w, r, upstream, host)
 		default:
-			host.ServeHTTP(w, r)
+			serveFallback(w, r, host, upstream)
 		}
 	})
+}
+
+// serveFallback sends the request to the first non-nil handler and answers 404
+// when none exists. It keeps a missing host from panicking the API dispatch.
+func serveFallback(w http.ResponseWriter, r *http.Request, handlers ...http.Handler) {
+	for _, handler := range handlers {
+		if handler != nil {
+			handler.ServeHTTP(w, r)
+			return
+		}
+	}
+	http.NotFound(w, r)
 }
 
 // libraryOps maps the public ops paths of the Age of Empires hosts to the ops
@@ -106,7 +127,7 @@ func withLibraryOps(host http.Handler) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
-			host.ServeHTTP(w, r)
+			serveFallback(w, r, host)
 		})
 	}
 	server := i.ModsAPI
@@ -179,16 +200,16 @@ func hasPrefixFold(s, prefix string) bool {
 	return strings.EqualFold(s[:len(prefix)], prefix)
 }
 
-// proxyModsRequest selects the official service when the server has internet
-// and the client is official. A client is not official exactly when its
-// `Steam1.0` ticket can be decoded: gbe_fork emits plaintext auth tickets,
-// while a real Steam ticket is opaque. Every other request (no token, another
-// scheme, an opaque ticket) is treated as official and goes upstream. The rule
-// governs every tree the library serves, mods and MatchContent alike.
+// proxyMatchContentRequest selects the official service for MatchContent when
+// the server has internet and the client is official. A client is not official
+// exactly when its `Steam1.0` ticket can be decoded: gbe_fork emits plaintext
+// auth tickets, while a real Steam ticket is opaque. Every other request (no
+// token, another scheme, an opaque ticket) is treated as official and goes
+// upstream.
 //
 // It is a variable so a test can drive both branches and so the condition can
 // be replaced without touching the dispatch.
-var proxyModsRequest = func(_ string, r *http.Request) bool {
+var proxyMatchContentRequest = func(_ string, r *http.Request) bool {
 	if !i.CanUseInternet {
 		return false
 	}
@@ -209,16 +230,16 @@ func steamToken(r *http.Request) (string, bool) {
 	return token, found && token != ""
 }
 
-// clientDispatch decides per request between the local library and the
-// upstream proxy, for every tree the library serves. Without internet there is
-// nothing to forward to, so the local answer wins: a selected client gets a
-// real response instead of a 404.
+// clientDispatch decides per MatchContent request between the local library
+// and the upstream proxy. Without internet there is nothing to forward to, so
+// the local answer wins: a selected client gets a real response instead of a
+// 404.
 func clientDispatch(gameID string, local http.Handler, upstream http.Handler) http.Handler {
 	if upstream == nil {
 		return local
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if proxyModsRequest(gameID, r) {
+		if proxyMatchContentRequest(gameID, r) {
 			upstream.ServeHTTP(w, r)
 			return
 		}

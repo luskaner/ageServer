@@ -90,11 +90,13 @@ info:
     \ goes upstream unless it is one of the\n  paths answered on every host (`/test/root`,\
     \ `/cacert.pem/root`,\n  `/sigkey.der` and, on Windows, `POST /shutdown`) or one\
     \ of the two\n  local diagnostics of the API host (`/test/api`, `/cacert.pem/api`,\
-    \ both\n  never forwarded), and the mods and MatchContent trees\n  follow a client\
-    \ rule: a request with a decodable `Steam1.0` ticket\n  (what the emulated clients\
-    \ send) selects the local library, while no\n  ticket, another scheme or an opaque\
-    \ (genuine Steam) ticket is treated\n  as an official client and forwarded; without\
-    \ internet the local library\n  answers instead. `/textmoderation`, captured in\
+    \ both\n  never forwarded). The mods tree is local when `[Mods] Enabled` is true;\
+    \ when it is false it falls back to the upstream proxy, or 404 without\n  internet.\
+    \ The MatchContent tree follows a client\n  rule: a request with a decodable `Steam1.0` ticket\
+    \ (what the emulated clients\n  send) selects the local library, while no\
+    \ ticket, another scheme or an opaque\n  (genuine Steam) ticket is treated as\
+    \ an official client and forwarded; without\n  internet the local library answers\
+    \ instead. `/textmoderation`, captured in\
     \ `api_aoe2` and\n  `api_unknown`, is **not** intercepted: it follows this general\
     \ proxy\n  rule (upstream when the proxy exists, 404 otherwise).\n* `cdn.ageofempires.com`:\
     \ the two `*-server-status.json` placeholders are\n  local; every other path goes\

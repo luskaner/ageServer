@@ -109,15 +109,15 @@ MulticastGroup = '239.31.97.8'
 [CustomFiles]
 
 # Whether to enable the endpoints locally. On the Age of Empires hosts every
-# request follows the official-client condition of [Mods]: an official client
-# with internet is proxied upstream, everything else gets the local answer this
+# request follows the official-client condition: an official client with
+# internet is proxied upstream, everything else gets the local answer this
 # section controls, and without internet nothing is proxied:
 #   CustomFiles  official client + internet  emulated client / no internet
 #   on           upstream proxy              local library
 #   off          upstream proxy              local 404
 # The library is built when either this section or [Mods] is enabled; when both
 # are disabled there is no instance and the host handler answers the request
-# (upstream proxy on api.ageofempires.com with internet, 404 without it).
+# (upstream proxy on the API hosts with internet, 404 without it).
 Enabled = true
 
 # Folder where the files are stored, relative to the server directory. 'auto'
@@ -190,15 +190,10 @@ Enabled = true
 # from outside the LAN trusts whatever well-formed ticket a client sends.
 [Mods]
 
-# Whether to serve the mods API. When disabled the paths keep their previous
-# behaviour: the host proxy forwards them upstream when there is internet.
-# When enabled, the upstream is used only with internet and an official
-# client; otherwise the local answer wins. A client is official unless its
-# Steam1.0 ticket can be decoded (gbe_fork emits plaintext tickets while a
-# real Steam ticket is opaque). A request without that header is treated as
-# official, so with internet it is forwarded upstream. The same condition
-# governs the /api/MatchContent/ endpoints: an official client keeps the
-# official savegame exchange too.
+# Whether to serve the mods API. When enabled, this server serves the mods
+# API locally for every client with the embedded ageAPIServer library. When
+# disabled, the mods paths fall back to the host proxy: forwarded upstream
+# when there is internet, 404 without it.
 # The same instance serves the /api/MatchContent/ endpoints; their settings
 # are in [CustomFiles] and it is built when either section is enabled.
 Enabled = true
