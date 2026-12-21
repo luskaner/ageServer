@@ -289,6 +289,8 @@ operations:
     description: |
       Sent by `POST /game/party/reportMatch` to every player of the match, rated
       or not: the post-game screen waits for it before leaving "Retrieving…".
+      A single-player report whose only result is 3 (incomplete/abandoned) does
+      not emit it, matching the official service.
     messages:
       - $ref: '#/channels/notificationSocket/messages/gameResultNotification'
   pushAvatarStatsUpdated:

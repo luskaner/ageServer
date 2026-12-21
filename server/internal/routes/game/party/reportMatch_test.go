@@ -280,6 +280,28 @@ func TestGameResultNotificationMatchesOfficialShape(t *testing.T) {
 	}
 }
 
+func TestShouldSendResultNotification(t *testing.T) {
+	cases := []struct {
+		name    string
+		players []int32
+		results []int32
+		want    bool
+	}{
+		{name: "single-player win", players: []int32{1}, results: []int32{1}, want: true},
+		{name: "single-player loss", players: []int32{1}, results: []int32{0}, want: true},
+		{name: "single-player incomplete", players: []int32{1}, results: []int32{3}, want: false},
+		{name: "single-player without results", players: []int32{1}, want: true},
+		{name: "multiplayer incomplete", players: []int32{1, 2}, results: []int32{3, 3}, want: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shouldSendResultNotification(tc.players, tc.results); got != tc.want {
+				t.Fatalf("shouldSendResultNotification(%v, %v) = %t, want %t", tc.players, tc.results, got, tc.want)
+			}
+		})
+	}
+}
+
 // A match the local player lost has no winning team, so slot 4 must stay empty.
 // The official service sends [] there and the client then reads the match as a
 // defeat; with a populated slot 4 it reads a victory and reports a desync.

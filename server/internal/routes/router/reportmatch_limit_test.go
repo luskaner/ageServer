@@ -2,8 +2,10 @@ package router
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -54,6 +56,61 @@ func reportMatchResultCode(t *testing.T, rr *httptest.ResponseRecorder) float64 
 		t.Fatalf("result code = %#v", response[0])
 	}
 	return code
+}
+
+// A single-player report with result 3 (left/aborted match) must not push a
+// result notification: the client compares the submitted 3 with the loss it
+// derives from the empty winning-team list and reports a desync. Completed
+// reports keep receiving it. The official capture 214605253, results=[3],
+// does not emit the notification either.
+func TestReportMatchNotificationSkipsIncompleteSinglePlayer(t *testing.T) {
+	g := newTestGame(t, game.AoE4)
+	h := gameHandler(game.AoE4)
+	sid := createSession(t, g)
+	sess, ok := g.Sessions().GetById(sid)
+	if !ok {
+		t.Fatal("session not found")
+	}
+	profileID := sess.GetUserId()
+
+	report := func(matchID int64, result int) {
+		t.Helper()
+		form := fmt.Sprintf(
+			"match_id=%d&profile_ids=[%d]&results=[%d]&teamIDs=[0]&race_ids=[1]&xpGained=[0]",
+			matchID, profileID, result,
+		)
+		rr := doRequest(h, "POST", "/game/party/reportMatch", g, sid, form, nil)
+		if code := reportMatchResultCode(t, rr); code != 0 {
+			t.Fatalf("result code = %v, want 0", code)
+		}
+	}
+	queuedActions := func() []string {
+		t.Helper()
+		sess.AddMessage(i.A{0, "TestSentinel", profileID, i.A{}})
+		_, messages := sess.WaitForMessages(0)
+		actions := make([]string, 0, len(messages))
+		for _, message := range messages {
+			if len(message) < 2 {
+				t.Fatalf("queued message = %#v, want at least two fields", message)
+			}
+			action, _ := message[1].(string)
+			actions = append(actions, action)
+		}
+		return actions
+	}
+	hasAction := func(actions []string, want string) bool {
+		return slices.Contains(actions, want)
+	}
+
+	report(1920000300, 3)
+	if actions := queuedActions(); hasAction(actions, "GameResultNotificationMessage") {
+		t.Fatalf("incomplete single-player report queued actions %v, want no result notification", actions)
+	}
+
+	report(1920000301, 0)
+	if actions := queuedActions(); !hasAction(actions, "GameResultNotificationMessage") {
+		t.Fatalf("completed report queued actions %v, want a result notification", actions)
+	}
 }
 
 // The Age titles support 8 players and Age of Mythology: Retold supports 12.

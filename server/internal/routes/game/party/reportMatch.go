@@ -41,6 +41,12 @@ type reportMatchRequest struct {
 
 const maxReportCountersSize = 1 << 20
 
+// reportResultIncomplete is the result code the client sends when a match is
+// left or aborted before a final outcome. The client logs "skipping because
+// the result is not the final match result" for it instead of showing the
+// post-game results.
+const reportResultIncomplete int32 = 3
+
 const (
 	// maxReportPlayersAoE is the largest party in an Age of Empires match.
 	maxReportPlayersAoE = 8
@@ -218,6 +224,18 @@ func reportListsWithinLimit(limit int, profileIDs, results, teams, races, xpGain
 		len(xpGained) <= limit
 }
 
+// shouldSendResultNotification reports whether the players should receive the
+// GameResultNotificationMessage for a report. The official service does not
+// send it for a single-player report whose only result is incomplete (capture
+// match 214605253, results=[3]): the client compares that 3 with the loss it
+// derives from the empty winning-team list and logs "Reporting Desync", which
+// opens the "Error loading match results" dialog. Multiplayer incomplete
+// reports (for example [3,3]) still get the notification without winning
+// teams, as in the official captures.
+func shouldSendResultNotification(players, results []int32) bool {
+	return !(len(players) == 1 && len(results) == 1 && results[0] == reportResultIncomplete)
+}
+
 func ReportMatch(w http.ResponseWriter, r *http.Request) {
 	var req reportMatchRequest
 	if err := i.Bind(r, &req); err != nil {
@@ -343,13 +361,17 @@ func ReportMatch(w http.ResponseWriter, r *http.Request) {
 		rated,
 		strings.Join(updates, " "),
 	)
-	// The official service always answers a report with the result notification,
-	// rated or not: the post-game screen waits for it and stays on "Retrieving…"
-	// until it arrives. An unrated match simply carries the default rating.
-	notification := gameResultNotification(models.G(r).Title(), result, ratings, statGroupIDs)
-	for _, profile := range result.Players {
-		if session, found := models.G(r).Sessions().GetByUserId(profile); found {
-			wss.SendOrStoreMessage(session, "GameResultNotificationMessage", notification)
+	// The official service answers every completed report with the result
+	// notification, rated or not: the post-game screen waits for it and stays on
+	// "Retrieving…" until it arrives. An unrated match simply carries the
+	// default rating. A single-player incomplete report is not a completed
+	// match and is not notified.
+	if shouldSendResultNotification(result.Players, result.Results) {
+		notification := gameResultNotification(models.G(r).Title(), result, ratings, statGroupIDs)
+		for _, profile := range result.Players {
+			if session, found := models.G(r).Sessions().GetByUserId(profile); found {
+				wss.SendOrStoreMessage(session, "GameResultNotificationMessage", notification)
+			}
 		}
 	}
 	replays := replayDescriptorsFor(r, req.MatchID, reportMatchReplayKinds(models.G(r).Title()), false)
