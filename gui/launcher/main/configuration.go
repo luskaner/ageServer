@@ -87,8 +87,8 @@ func configurationEnvironment(environment []string) []string {
 	filtered := make([]string, 0, len(environment))
 	for _, entry := range environment {
 		name := entry
-		if index := strings.IndexByte(entry, '='); index >= 0 {
-			name = entry[:index]
+		if before, _, ok := strings.Cut(entry, "="); ok {
+			name = before
 		}
 		if name == "WAILS_MCP" || name == "WAILS_MCP_PORT" {
 			continue

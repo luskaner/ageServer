@@ -538,10 +538,7 @@ func ListenAnnouncedServers(ctx context.Context, multicastGroups mapset.Set[neti
 				if remaining <= 0 {
 					return
 				}
-				readTimeout := time.Second
-				if remaining < readTimeout {
-					readTimeout = remaining
-				}
+				readTimeout := min(remaining, time.Second)
 				if err := conn.SetReadDeadline(time.Now().Add(readTimeout)); err != nil {
 					return
 				}

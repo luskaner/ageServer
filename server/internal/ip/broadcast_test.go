@@ -47,7 +47,7 @@ func broadcastTestDirectedBroadcast(t *testing.T, ipNet *net.IPNet) net.IP {
 		t.Fatalf("%s is not an IPv4 network", ipNet)
 	}
 	broadcast := make(net.IP, net.IPv4len)
-	for idx := 0; idx < net.IPv4len; idx++ {
+	for idx := range net.IPv4len {
 		broadcast[idx] = ip4[idx] | ^ipNet.Mask[idx]
 	}
 	return broadcast
@@ -385,7 +385,7 @@ func broadcastTestSurfacesWriteError() bool {
 	}
 	defer func() { _ = conn.Close() }()
 	_ = dead.Close()
-	for attempt := 0; attempt < 5; attempt++ {
+	for range 5 {
 		time.Sleep(40 * time.Millisecond)
 		if _, err := conn.Write([]byte("probe")); err != nil {
 			return true

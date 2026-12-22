@@ -27,7 +27,7 @@ func directedBroadcastIPv4(ip net.IP, mask net.IPMask) net.IP {
 		return nil
 	}
 	broadcast := make(net.IP, net.IPv4len)
-	for idx := 0; idx < net.IPv4len; idx++ {
+	for idx := range net.IPv4len {
 		broadcast[idx] = ip4[idx] | ^mask[idx]
 	}
 	return broadcast
