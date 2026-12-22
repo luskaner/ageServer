@@ -110,13 +110,29 @@ Enabled = []
 # See the complete information in BattleServers.md
 [Announcement]
 
-# Whether to respond discovery queries in LAN. When disabled, the launcher will not automatically detect it.
+# Whether to answer the launchers' discovery queries and to announce this
+# server on the LAN. When enabled, the server does both:
+#   1. Responds to the discovery queries the launchers send, on the [Hosts]
+#      addresses and, when Multicast is true, on the multicast group below.
+#   2. Announces itself periodically, every 10 seconds, by directed broadcast
+#      on EVERY running interface, independently of [Hosts].
+# The emission does not depend on [Hosts]: a loopback-only server
+# (Modern = ['127.0.0.1']) with Enabled = true still broadcasts its presence
+# and instance id on the LAN, which is new information on a network where
+# [Hosts] is not reachable from it. The instance id is public data, not a
+# secret. When disabled, the launcher will not automatically detect the server.
 Enabled = true
-# Whether to respond discovery queries in the Multicast address.
+# Whether to use the multicast group below both to respond to the discovery
+# queries (the listener joins the group) and to emit the announcements (they
+# are also sent to the group). When false the group set stays empty: queries
+# are only answered on the [Hosts] addresses and the announcements are only
+# emitted by directed broadcast.
 Multicast = true
-# Port to announce to. If changed, the launchers will need to specify the port in Server.AnnouncePorts
+# Port used both to answer the discovery queries and to emit the announcements.
+# If changed, the launchers will need to specify the port in Server.AnnouncePorts
 Port = 31978
-# Multicast group to respond to (IPv4 only).
+# Multicast group used both to respond to queries and to emit announcements
+# (IPv4 only); with Multicast = false it is not used at all.
 # If changed, the launchers will need to specify the address in Server.AnnounceMulticastGroups.
 MulticastGroup = '239.31.97.8'
 

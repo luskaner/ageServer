@@ -48,6 +48,7 @@ jobs:
       matrix:
         module:
           - common
+          - launcher-common
           - server
     defaults:
       run:

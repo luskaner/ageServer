@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	mapset "github.com/deckarep/golang-set/v3"
 	"github.com/luskaner/ageServer/common"
@@ -18,6 +19,7 @@ import (
 	gameExecutor "github.com/luskaner/ageServer/common/game/executor"
 	"github.com/luskaner/ageServer/launcher-common/launcher"
 	"github.com/luskaner/ageServer/launcher-common/launcher/ops"
+	"github.com/luskaner/ageServer/launcher-common/launcher/server"
 	"github.com/luskaner/ageServer/launcher-common/launcher/session"
 	"github.com/spf13/pflag"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -206,6 +208,13 @@ type RunService struct {
 	cancel      context.CancelFunc
 	done        chan struct{}
 	lastOutcome StartOutcome
+	// searchWg registers every goroutine of the launch's server search, so the
+	// answer that starts this run's own server can wait for the passes to
+	// return before the server starts. It is a pointer — a WaitGroup must never
+	// be copied — created with the service and recreated by every Start: each
+	// launch waits on its own group, and a pass that outlives its launch
+	// reports Done on the group it captured, never on the next launch's.
+	searchWg *sync.WaitGroup
 	// reverting covers the revert a failed launch is answered with, so a click on
 	// Launch while it runs never races the helper it starts.
 	reverting bool
@@ -229,6 +238,10 @@ func newRunService(version string, cliArgs []string, startup UIState) *RunServic
 		report:  &windowReporter{},
 		hub:     &promptHub{},
 		startup: startup,
+		// The callers that drive resolveServerBeforeRun directly never pass
+		// through Start, so the group of the first launch exists here already:
+		// without it they would Add on a nil group.
+		searchWg: &sync.WaitGroup{},
 	}
 }
 
@@ -370,6 +383,9 @@ func (s *RunService) Start(gameID string, opts RunOptions) StartOutcome {
 	s.lastOutcome = StartOutcome{}
 	done := make(chan struct{})
 	s.done = done
+	// Every launch searches on a wait group of its own: a pass that outlives
+	// its launch must never report Done on the group of the next one.
+	s.searchWg = &sync.WaitGroup{}
 	s.mu.Unlock()
 
 	launched := false
@@ -526,10 +542,19 @@ func locateGame(gameID string, cfg *launcher.Configuration) (string, bool) {
 	return executer.String(), true
 }
 
-// searchServers is one round of discovery, reporting the rounds it goes through.
+// searchFn is one pass of discovery under the context of the question it
+// answers: the signature of ops.SearchServersWithProgress.
+type searchFn func(context.Context, string, mapset.Set[netip.Addr], mapset.Set[uint16], server.Progress) []launcher.ServerCandidate
+
+// searchServers is one pass of discovery, reporting the rounds it goes through.
 // It is a variable so a test can answer it without searching a network it does
-// not have.
-var searchServers = ops.SearchServersWithProgress
+// not have. Its context is the one of the question the pass is answering: the
+// answer cancels it, and a pass inside the announce window of the fallback
+// returns with it instead of outliving the question. Each question captures it
+// once, in resolveServerBeforeRun, and hands it to its loop: the tests swap the
+// variable when a question ends, and a loop that read it per pass could read it
+// concurrently with that swap.
+var searchServers searchFn = ops.SearchServersWithProgress
 
 // announceSets turns the configured announcement into what a search takes: the
 // same pair session.Run builds for its own discovery.
@@ -703,9 +728,14 @@ func (p *searchProgress) stop() {
 // person looks at it: a server that starts after the window opened still becomes
 // a row. Nothing here ends the question except the configuration that says a
 // single server needs no asking; a Stop, an answer or the close of the window
-// ends it from the other side, and the round in flight is allowed to finish
-// unused.
-func (s *RunService) searchServersWhileAsking(pending *pendingPrompt, gameID string, cfg *launcher.Configuration, groups mapset.Set[netip.Addr], ports mapset.Set[uint16], progress *searchProgress) {
+// ends it from the other side. Every pass runs under the context of the question
+// it is answering, so the round in flight when the answer arrives — above all
+// one inside the announce window of the fallback — is canceled and returns
+// instead of finishing unused. The discovery itself arrives captured, not read
+// from the variable per pass: the variable is swappable by a test, and the read
+// of the question that captured it is ordered before the answer the test waits
+// for, where a read inside this loop could be concurrent with the swap.
+func (s *RunService) searchServersWhileAsking(ctx context.Context, search searchFn, pending *pendingPrompt, gameID string, cfg *launcher.Configuration, groups mapset.Set[netip.Addr], ports mapset.Set[uint16], progress *searchProgress) {
 	known := map[string]*knownServer{}
 	said := ""
 	// The bar of this phase is the search's effort, not a share of the launch:
@@ -714,7 +744,7 @@ func (s *RunService) searchServersWhileAsking(pending *pendingPrompt, gameID str
 	// the taskbar show one bar at a time.
 	for !pending.stopped() {
 		progress.beginPass()
-		servers := mergeServers(known, searchServers(gameID, groups, ports, progress.set))
+		servers := mergeServers(known, search(ctx, gameID, groups, ports, progress.set))
 		if pending.stopped() {
 			return
 		}
@@ -731,6 +761,33 @@ func (s *RunService) searchServersWhileAsking(pending *pendingPrompt, gameID str
 			}
 			return
 		}
+	}
+}
+
+// ownServerSearchWaitBound is how long the answer that starts this run's own
+// server waits for the passes of the launch's search to return. Two seconds
+// cover the tail of a pass that heard the cancelation — the announce window of
+// the fallback closes in about one — and a pass that ignores it cannot hold
+// the launch forever.
+const ownServerSearchWaitBound = 2 * time.Second
+
+// waitForSearchPasses blocks until every pass the launch registered on wg has
+// returned, or ownServerSearchWaitBound elapses, whichever comes first. The wait
+// is a courtesy, not an invariant: the port the own server will bind is not held
+// by a pass in its query or its post-processing, so an expired wait costs
+// nothing but the moment.
+func waitForSearchPasses(wg *sync.WaitGroup) {
+	if wg == nil {
+		return
+	}
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		wg.Wait()
+	}()
+	select {
+	case <-drained:
+	case <-time.After(ownServerSearchWaitBound):
 	}
 }
 
@@ -764,6 +821,13 @@ func foundSentence(servers []launcher.ServerCandidate) string {
 // holds still while the dialog is read. A false answer ends the question, which is
 // what a Stop or a closing window looks like.
 func (s *RunService) resolveServerBeforeRun(gameID string, cfg *launcher.Configuration, opts RunOptions, opened func() bool) (RunOptions, bool, StartOutcome) {
+	// Every call searches under a context of its own, canceled on every way out
+	// of this function — the answer to the question, a question that never
+	// opened, a dialog that was not acknowledged — so a pass in flight never
+	// outlives the question it was answering.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
 	// Only an effective "discover" attempt has a question. "Use the configured
 	// server" and "start my own" do not discover.
 	if cfg.Server.Start != launcher.ModeAuto {
@@ -804,14 +868,41 @@ func (s *RunService) resolveServerBeforeRun(gameID string, cfg *launcher.Configu
 		return opts, true, StartOutcome{Canceled: true, Message: "Canceled: no server was selected."}
 	}
 	progress := &searchProgress{}
-	go s.searchServersWhileAsking(pending, gameID, cfg, groups, ports, progress)
+	// The discovery of this question is captured here, in the goroutine that
+	// waits for its answer, and handed to the loop: the read of the swappable
+	// variable is then ordered before the answer this function returns — and
+	// before the done of the launch — so the swap a test does when the question
+	// ends can never be concurrent with it.
+	search := searchServers
+	// The passes of the search are registered on the wait group of this launch,
+	// captured in a local before the go: a Start that recreates the field while
+	// a pass of an earlier launch is still in flight must not move that pass's
+	// Done onto the new group.
+	s.mu.Lock()
+	wg := s.searchWg
+	s.mu.Unlock()
+	wg.Go(func() {
+		s.searchServersWhileAsking(ctx, search, pending, gameID, cfg, groups, ports, progress)
+	})
 	answer := <-pending.answer
+	// The answer ends the question, and with it the search of this question:
+	// the pass in flight sees the cancelation and returns. The defer above
+	// covers every other way out of this function.
+	cancel()
 	// The phase is over: the search stops reporting and the bar goes with it.
 	// The run that follows reports its own if it has one.
 	progress.stop()
 	emitSpinner(searchingLabel, "stop")
 	switch {
 	case answer.Action == actionOwnServer:
+		// Starting this run's own server is the one answer that waits for the
+		// search: the passes of the launch — this question's and any earlier
+		// question's of the same launch — get a moment to return, so the own
+		// server does not start while a pass is still inside the announce
+		// window of the fallback. The wait is bounded and a courtesy: a pass
+		// that ignores the cancelation cannot hold the launch, and no port
+		// invariant depends on it.
+		waitForSearchPasses(wg)
 		opts.ServerStart = launcher.ModeTrue
 		opts.ServerStop = ""
 		opts.ServerHost = ""

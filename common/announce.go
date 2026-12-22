@@ -1,5 +1,7 @@
 package common
 
+import "time"
+
 const AnnouncePort = 31978
 
 // AnnouncePath is the announcement probe the server answers on every host of a
@@ -15,6 +17,18 @@ const ApiTestPath = "test"
 
 const AnnounceMulticastGroup = "239.31.97.8"
 const AnnounceHeader = Name
+
+// AnnounceIdLength is the length in bytes of the textual server id (a UUID in
+// its text form) that follows AnnounceHeader in an announcement payload.
+const AnnounceIdLength = 36
+
+// AnnounceBroadcastEvery is the period between two announcements emitted by a
+// server.
+const AnnounceBroadcastEvery = 10 * time.Second
+
+// AnnounceListenWindow is how long a listener waits for announcements.
+const AnnounceListenWindow = 15 * time.Second
+
 const IdHeader = "X-Id"
 const VersionHeader = "X-Version"
 

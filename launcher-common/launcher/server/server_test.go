@@ -3,10 +3,14 @@
 package server
 
 import (
+	"context"
 	"net"
+	"net/netip"
 	"sync"
 	"testing"
 	"time"
+
+	mapset "github.com/deckarep/golang-set/v3"
 
 	"github.com/luskaner/ageServer/common"
 	"github.com/luskaner/ageServer/common/uuid"
@@ -146,4 +150,33 @@ func TestReportIsRaceFreeAndCountsFoundServers(t *testing.T) {
 // and it must not cost anything.
 func TestReportWithoutCallbackIsANoOp(t *testing.T) {
 	report(nil, map[uuid.UUID]*AnnounceMessage{}, &sync.Mutex{}, 1, announceRounds)
+}
+
+// The old discovery method is a fallback: a 'server' that answers the query is
+// already found, so the launcher must not open the announce listener on top of it.
+func TestDiscoverServersFindsTheResponderAndDoesNotListen(t *testing.T) {
+	// Only loopback: the query then asks the responder directly instead of
+	// spraying every interface of the machine, which keeps the test fast and
+	// independent of the network the machine is on.
+	useLoopbackOnlyResolver(t)
+	const responderID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	responder := startMockResponder(t, responderID)
+	targetPort := uint16(responder.LocalAddr().(*net.UDPAddr).Port)
+	forbidden := forbidTheFallbackListener(t)
+
+	servers := map[uuid.UUID]*AnnounceMessage{}
+	DiscoverServers(
+		context.Background(),
+		mapset.NewThreadUnsafeSet[netip.Addr](),
+		mapset.NewThreadUnsafeSet[uint16](targetPort),
+		servers,
+		nil,
+	)
+
+	if forbidden.Load() {
+		t.Fatal("the announce listener ran although the query already found a server")
+	}
+	if _, ok := announcedIPs(t, servers, responderID); !ok {
+		t.Fatalf("servers = %d, want the responder %s among them", len(servers), responderID)
+	}
 }

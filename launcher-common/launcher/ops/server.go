@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -168,17 +169,27 @@ func candidates(procServers []*processedServer) []launcher.ServerCandidate {
 // is drawing it, and a window that keeps searching while it asks calls this in a
 // loop, where a spinner per round would be noise. DiscoverServersAndSelectBestIpAddr
 // is the same search followed by a question, for a frontend that asks once.
-func SearchServers(gameTitle string, multicastGroups mapset.Set[netip.Addr], targetPorts mapset.Set[uint16]) []launcher.ServerCandidate {
-	return SearchServersWithProgress(gameTitle, multicastGroups, targetPorts, nil)
+//
+// The context is the one of the caller's question: once it is canceled the
+// discovery gives up — the query finishes its round and the fallback does not
+// open its announce window — so a pass still in flight when the question is
+// answered returns instead of outliving it.
+func SearchServers(ctx context.Context, gameTitle string, multicastGroups mapset.Set[netip.Addr], targetPorts mapset.Set[uint16]) []launcher.ServerCandidate {
+	return SearchServersWithProgress(ctx, gameTitle, multicastGroups, targetPorts, nil)
 }
 
 // SearchServersWithProgress is SearchServers with its rounds reported as they
 // happen, so a window that searches while it asks can draw the bar of that
 // phase. progress may be called from several goroutines at once; nil disables
 // it, which is what SearchServers passes.
-func SearchServersWithProgress(gameTitle string, multicastGroups mapset.Set[netip.Addr], targetPorts mapset.Set[uint16], progress server.Progress) []launcher.ServerCandidate {
+//
+// The discovery is server.DiscoverServers: the query first and, only when
+// nobody answered and the context is still live, the announce window of the
+// fallback. The fallback reports no progress of its own, so the bar stays at
+// its last query tick while the window is open.
+func SearchServersWithProgress(ctx context.Context, gameTitle string, multicastGroups mapset.Set[netip.Addr], targetPorts mapset.Set[uint16], progress server.Progress) []launcher.ServerCandidate {
 	servers := make(map[uuid.UUID]*server.AnnounceMessage)
-	server.QueryServersWithProgress(multicastGroups, targetPorts, servers, progress)
+	server.DiscoverServers(ctx, multicastGroups, targetPorts, servers, progress)
 	if len(servers) == 0 {
 		return nil
 	}
@@ -194,7 +205,12 @@ func DiscoverServersAndSelectBestIpAddr(r launcher.Reporter, stdin io.Reader, ga
 	// the window is in the background.
 	search := launcher.ActivePresenter().Start("Looking for servers...")
 	bar := launcher.ActivePresenter().BeginProgress()
-	server.QueryServersWithProgress(multicastGroups, targetPorts, servers, func(round, rounds, found int) {
+	// This route has no cancelable context — session.Run only looks at the
+	// canceled flag between phases — so the discovery runs to its end, query
+	// and announce window of the fallback alike, and the bar is done after
+	// both. The fallback reports no ticks of its own, so the bar holds its
+	// last query value while the window is open.
+	server.DiscoverServers(context.Background(), multicastGroups, targetPorts, servers, func(round, rounds, found int) {
 		// Percentages, not fractions: the indicator has one scale and it is 0 to
 		// 100. A round of zero would divide by zero, and it never happens, but the
 		// clamp is the difference between a bar and a panic.

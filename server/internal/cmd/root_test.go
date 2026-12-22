@@ -4,16 +4,25 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	mapset "github.com/deckarep/golang-set/v3"
 	"github.com/luskaner/ageServer/common"
 	commonCmd "github.com/luskaner/ageServer/common/cmd"
 	"github.com/luskaner/ageServer/common/cmd/server"
 	"github.com/luskaner/ageServer/common/fileLock"
 	commonLogger "github.com/luskaner/ageServer/common/logger"
 	"github.com/luskaner/ageServer/server/internal"
+	"github.com/luskaner/ageServer/server/internal/ip"
+	"github.com/luskaner/ageServer/server/internal/logger"
 	"github.com/spf13/pflag"
 )
 
@@ -36,6 +45,13 @@ func resetState(t *testing.T) {
 	oldCertPairFolder := certificatePairFolderFn
 	oldSign := internal.SignConfigRuntime.Enabled
 	oldInitGame := initializeGameFn
+	// Every announcement seam is saved here even though only some tests replace
+	// it: a leaked stub would make a later test see another test's wiring.
+	oldQueryConnections := queryConnectionsFn
+	oldListenQueryConnections := listenQueryConnectionsFn
+	oldBroadcastConnections := broadcastConnectionsFn
+	oldEmitAnnouncements := emitAnnouncementsFn
+	oldLoggerWarn := loggerWarnFn
 	t.Cleanup(func() {
 		fileLockNewFn = oldNewPid
 		fileLockLockFn = oldLock
@@ -54,6 +70,11 @@ func resetState(t *testing.T) {
 		certificatePairFolderFn = oldCertPairFolder
 		internal.SignConfigRuntime.Enabled = oldSign
 		initializeGameFn = oldInitGame
+		queryConnectionsFn = oldQueryConnections
+		listenQueryConnectionsFn = oldListenQueryConnections
+		broadcastConnectionsFn = oldBroadcastConnections
+		emitAnnouncementsFn = oldEmitAnnouncements
+		loggerWarnFn = oldLoggerWarn
 	})
 	commonLogger.FileLogger = nil
 	values = &server.Values{
@@ -481,4 +502,318 @@ func TestRunRootApiDisabledWithoutModsBoots(t *testing.T) {
 	if code == internal.ErrApiDisabledWithMods {
 		t.Fatal("a tree that is off with no mods API must not be a conflict")
 	}
+}
+
+// announceConfig is the default test configuration with the [Announcement]
+// section the caller asks for. A multicast group is only required when
+// Multicast is on: the startup validation aborts with ErrMulticastGroup before
+// the wiring otherwise, so the tests that want to reach the wiring fill it in.
+// The embedded battle server is pinned off (the --startBsIfMissing flag is not
+// consumed by runRoot(nil), so the per-game value is what decides) because
+// otherwise startup stops at the battle server before the game phase.
+func announceConfig(enabled, multicast bool, group string, port int) func(*pflag.FlagSet) (*internal.Configuration, string) {
+	return func(*pflag.FlagSet) (*internal.Configuration, string) {
+		return &internal.Configuration{
+			Log: false, Internet: internal.Internet{Enabled: true}, Authentication: "disabled",
+			Games: internal.Games{
+				Enabled: []string{"age1"},
+				Age1: internal.Game{
+					Hosts:                []string{"127.0.0.1"},
+					EmbeddedBattleServer: internal.EmbeddedBattleServer{StartIfMissing: "false"},
+				},
+			},
+			Announcement: internal.Announcement{Enabled: enabled, Multicast: multicast, MulticastGroup: group, Port: port},
+		}, ""
+	}
+}
+
+// broadcastCall is one recorded call to the broadcast seam.
+type broadcastCall struct {
+	groups mapset.Set[netip.Addr]
+	port   int
+}
+
+// emitCall is one recorded call to the emission seam. The emission runs in a
+// goroutine, so every test reads it from a channel instead of a variable: that
+// keeps the race detector quiet and fails, rather than hangs, when the wiring
+// never ran.
+type emitCall struct {
+	conns []*net.UDPConn
+	every time.Duration
+}
+
+// recvSeam reads one recorded seam call, failing the test instead of blocking
+// when startup never reached the seam it names.
+func recvSeam[T any](t *testing.T, calls <-chan T, what string) T {
+	t.Helper()
+	select {
+	case call := <-calls:
+		return call
+	case <-time.After(5 * time.Second):
+		var zero T
+		t.Fatalf("startup never called %s", what)
+		return zero
+	}
+}
+
+// noSeamCall asserts that a seam stays unused. It waits before concluding
+// instead of checking the channel length: a wrongly started goroutine records
+// itself on its own schedule, so an immediate check could miss it.
+func noSeamCall[T any](t *testing.T, calls <-chan T, what string) {
+	t.Helper()
+	select {
+	case call := <-calls:
+		t.Fatalf("%s was called: %+v", what, call)
+	case <-time.After(500 * time.Millisecond):
+	}
+}
+
+// The announcement seams default to the real implementations, so a run that
+// does not stub them reaches the ip package instead of a placeholder. Function
+// values are only comparable to nil, hence the pointer comparison.
+func TestAnnouncementSeamsDefaultToTheRealImplementations(t *testing.T) {
+	resetState(t)
+	if got, want := reflect.ValueOf(broadcastConnectionsFn).Pointer(), reflect.ValueOf(ip.BroadcastConnections).Pointer(); got != want {
+		t.Fatal("broadcastConnectionsFn does not default to ip.BroadcastConnections")
+	}
+	if got, want := reflect.ValueOf(emitAnnouncementsFn).Pointer(), reflect.ValueOf(ip.EmitAnnouncements).Pointer(); got != want {
+		t.Fatal("emitAnnouncementsFn does not default to ip.EmitAnnouncements")
+	}
+	if got, want := reflect.ValueOf(loggerWarnFn).Pointer(), reflect.ValueOf(logger.Warn).Pointer(); got != want {
+		t.Fatal("loggerWarnFn does not default to logger.Warn")
+	}
+	if got, want := reflect.ValueOf(queryConnectionsFn).Pointer(), reflect.ValueOf(ip.QueryConnections).Pointer(); got != want {
+		t.Fatal("queryConnectionsFn does not default to ip.QueryConnections")
+	}
+	if got, want := reflect.ValueOf(listenQueryConnectionsFn).Pointer(), reflect.ValueOf(ip.ListenQueryConnections).Pointer(); got != want {
+		t.Fatal("listenQueryConnectionsFn does not default to ip.ListenQueryConnections")
+	}
+}
+
+// The emission sockets are dialed during startup, before the game phase, so a
+// broadcast that cannot be prepared has to stop the boot through the exit code
+// the listen side already uses instead of leaving the run without emitters.
+func TestRunRootAnnouncementEmitErrorFailsBoot(t *testing.T) {
+	resetState(t)
+	certificatePairFolderFn = func(string) string { return t.TempDir() }
+	initConfigFn = announceConfig(true, true, common.AnnounceMulticastGroup, 45873)
+	broadcastConnectionsFn = func(mapset.Set[netip.Addr], int) (error, []*net.UDPConn) {
+		return errors.New("cannot dial the broadcast addresses"), nil
+	}
+	emits := make(chan emitCall, 1)
+	emitAnnouncementsFn = func(conns []*net.UDPConn, every time.Duration) {
+		emits <- emitCall{conns: conns, every: every}
+	}
+	values.Id = "00000000-0000-0000-0000-000000000000"
+	_, code := runRoot(nil)
+	if code != internal.ErrAnnounce {
+		t.Fatalf("code=%d, want %d (ErrAnnounce)", code, internal.ErrAnnounce)
+	}
+	noSeamCall(t, emits, "the emission seam after the broadcast failed")
+}
+
+// Announcements on means the server emits: the wiring hands the group set it
+// built for the responder to the broadcast seam and passes the configured port
+// through, then starts the emission with the shared period. The run then fails
+// at the game phase, which is how this test pins the ordering: with the wiring
+// after the game phase neither seam would ever have run.
+func TestRunRootAnnouncementEmitsOnStartup(t *testing.T) {
+	resetState(t)
+	certificatePairFolderFn = func(string) string { return t.TempDir() }
+	const port = 45874
+	initConfigFn = announceConfig(true, true, common.AnnounceMulticastGroup, port)
+	// A loopback socket the test owns, so the emission stub is handed a real
+	// conn and the startup teardown can be checked to have closed it.
+	sink, listenErr := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	if listenErr != nil {
+		t.Fatalf("listen on loopback: %s", listenErr)
+	}
+	t.Cleanup(func() { _ = sink.Close() })
+	conn, dialErr := net.DialUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)}, sink.LocalAddr().(*net.UDPAddr))
+	if dialErr != nil {
+		t.Fatalf("dial the loopback sink: %s", dialErr)
+	}
+	broadcasts := make(chan broadcastCall, 1)
+	broadcastConnectionsFn = func(groups mapset.Set[netip.Addr], p int) (error, []*net.UDPConn) {
+		broadcasts <- broadcastCall{groups: groups, port: p}
+		return nil, []*net.UDPConn{conn}
+	}
+	emits := make(chan emitCall, 1)
+	emitAnnouncementsFn = func(conns []*net.UDPConn, every time.Duration) {
+		emits <- emitCall{conns: conns, every: every}
+	}
+	values.Id = "00000000-0000-0000-0000-000000000000"
+	_, code := runRoot(nil)
+	if code != internal.ErrGame {
+		t.Fatalf("code=%d, want %d (ErrGame): the wiring has to run before the game phase", code, internal.ErrGame)
+	}
+	broadcast := recvSeam(t, broadcasts, "the broadcast seam with announcements enabled")
+	if broadcast.port != port {
+		t.Fatalf("broadcast port = %d, want the configured %d", broadcast.port, port)
+	}
+	groups := broadcast.groups.ToSlice()
+	wantGroup := netip.MustParseAddr(common.AnnounceMulticastGroup)
+	if len(groups) != 1 || groups[0] != wantGroup {
+		t.Fatalf("broadcast groups = %v, want exactly [%s]", groups, wantGroup)
+	}
+	emit := recvSeam(t, emits, "the emission seam")
+	if emit.every != common.AnnounceBroadcastEvery {
+		t.Fatalf("emission period = %v, want %v", emit.every, common.AnnounceBroadcastEvery)
+	}
+	if len(emit.conns) != 1 || emit.conns[0] != conn {
+		t.Fatalf("emission conns = %v, want exactly the broadcast conn", emit.conns)
+	}
+	// The emission conns belong to the startup teardown, not to the announce
+	// responder: after the run returns nothing else could have closed this one.
+	if _, writeErr := conn.Write([]byte("probe")); !errors.Is(writeErr, net.ErrClosed) {
+		t.Fatalf("the emission conn outlived the run (write error = %v): it is not in the teardown list", writeErr)
+	}
+}
+
+// The emission loops until its conns are closed, so startup must run it on its
+// own goroutine: a synchronous call would hang the boot at the wiring instead
+// of reaching the rest of it. The stub blocks until the end of the test, which
+// only a run that does not wait for it can survive.
+func TestRunRootAnnouncementEmissionDoesNotBlockStartup(t *testing.T) {
+	resetState(t)
+	certificatePairFolderFn = func(string) string { return t.TempDir() }
+	initConfigFn = announceConfig(true, true, common.AnnounceMulticastGroup, 45878)
+	sink, listenErr := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	if listenErr != nil {
+		t.Fatalf("listen on loopback: %s", listenErr)
+	}
+	t.Cleanup(func() { _ = sink.Close() })
+	conn, dialErr := net.DialUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)}, sink.LocalAddr().(*net.UDPAddr))
+	if dialErr != nil {
+		t.Fatalf("dial the loopback sink: %s", dialErr)
+	}
+	broadcastConnectionsFn = func(mapset.Set[netip.Addr], int) (error, []*net.UDPConn) {
+		return nil, []*net.UDPConn{conn}
+	}
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseEmit := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseEmit)
+	emitAnnouncementsFn = func([]*net.UDPConn, time.Duration) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+	}
+	values.Id = "00000000-0000-0000-0000-000000000000"
+	done := make(chan int, 1)
+	go func() {
+		_, runCode := runRoot(nil)
+		done <- runCode
+	}()
+	select {
+	case code := <-done:
+		if code != internal.ErrGame {
+			t.Fatalf("code=%d, want %d (ErrGame)", code, internal.ErrGame)
+		}
+	case <-time.After(5 * time.Second):
+		// Let the run finish so the goroutine does not outlive the test.
+		releaseEmit()
+		t.Fatal("startup waited for the emission instead of running it on its own goroutine")
+	}
+	recvSeam(t, started, "the emission goroutine")
+}
+
+// Without multicast the announcement still goes out, over the directed
+// broadcasts only, so the seam has to receive an empty group set rather than
+// the configured group.
+func TestRunRootAnnouncementEmitsWithoutMulticast(t *testing.T) {
+	resetState(t)
+	certificatePairFolderFn = func(string) string { return t.TempDir() }
+	const port = 45875
+	initConfigFn = announceConfig(true, false, "", port)
+	broadcasts := make(chan broadcastCall, 1)
+	broadcastConnectionsFn = func(groups mapset.Set[netip.Addr], p int) (error, []*net.UDPConn) {
+		broadcasts <- broadcastCall{groups: groups, port: p}
+		return nil, nil
+	}
+	emitAnnouncementsFn = func([]*net.UDPConn, time.Duration) {}
+	warns := make(chan string, 4)
+	loggerWarnFn = func(format string, a ...any) { warns <- fmt.Sprintf(format, a...) }
+	values.Id = "00000000-0000-0000-0000-000000000000"
+	_, code := runRoot(nil)
+	if code != internal.ErrGame {
+		t.Fatalf("code=%d, want %d (ErrGame)", code, internal.ErrGame)
+	}
+	broadcast := recvSeam(t, broadcasts, "the broadcast seam with Multicast off")
+	if !broadcast.groups.IsEmpty() {
+		t.Fatalf("broadcast groups = %v, want none with Multicast off", broadcast.groups.ToSlice())
+	}
+	if broadcast.port != port {
+		t.Fatalf("broadcast port = %d, want the configured %d", broadcast.port, port)
+	}
+}
+
+// Nothing is broadcast, nothing listens and nothing warns about interfaces when
+// the [Announcement] section is off: the run ends on the game phase like any
+// other run without announcements. Multicast is left on with a valid group so
+// only Enabled can keep the seams silent.
+func TestRunRootAnnouncementDisabledSkipsEmission(t *testing.T) {
+	resetState(t)
+	certificatePairFolderFn = func(string) string { return t.TempDir() }
+	initConfigFn = announceConfig(false, true, common.AnnounceMulticastGroup, 45876)
+	broadcastConnectionsFn = func(mapset.Set[netip.Addr], int) (error, []*net.UDPConn) {
+		t.Errorf("broadcast seam called with [Announcement] Enabled = false")
+		return nil, nil
+	}
+	emits := make(chan emitCall, 1)
+	emitAnnouncementsFn = func(conns []*net.UDPConn, every time.Duration) {
+		emits <- emitCall{conns: conns, every: every}
+	}
+	queryConnectionsFn = func(netip.Addr, mapset.Set[netip.Addr], int) (error, []*net.UDPConn) {
+		t.Errorf("query seam called with [Announcement] Enabled = false")
+		return nil, nil
+	}
+	listenQueryConnectionsFn = func([]*net.UDPConn) {
+		t.Errorf("listen-query seam called with [Announcement] Enabled = false")
+	}
+	warns := make(chan string, 4)
+	loggerWarnFn = func(format string, a ...any) { warns <- fmt.Sprintf(format, a...) }
+	values.Id = "00000000-0000-0000-0000-000000000000"
+	_, code := runRoot(nil)
+	if code != internal.ErrGame {
+		t.Fatalf("code=%d, want %d (ErrGame)", code, internal.ErrGame)
+	}
+	noSeamCall(t, emits, "the emission seam with [Announcement] Enabled = false")
+	noSeamCall(t, warns, "the missing-interfaces warning with [Announcement] Enabled = false")
+}
+
+// An empty broadcast leaves the server with no interface to announce on. That
+// is not a boot failure, but it is not silent either: the emission must not be
+// started with nothing to write on, and the run has to say so exactly once.
+func TestRunRootAnnouncementNoInterfacesWarns(t *testing.T) {
+	resetState(t)
+	certificatePairFolderFn = func(string) string { return t.TempDir() }
+	initConfigFn = announceConfig(true, true, common.AnnounceMulticastGroup, 45877)
+	broadcastConnectionsFn = func(mapset.Set[netip.Addr], int) (error, []*net.UDPConn) {
+		return nil, nil
+	}
+	emits := make(chan emitCall, 1)
+	emitAnnouncementsFn = func(conns []*net.UDPConn, every time.Duration) {
+		emits <- emitCall{conns: conns, every: every}
+	}
+	warns := make(chan string, 4)
+	loggerWarnFn = func(format string, a ...any) { warns <- fmt.Sprintf(format, a...) }
+	values.Id = "00000000-0000-0000-0000-000000000000"
+	_, code := runRoot(nil)
+	if code != internal.ErrGame {
+		t.Fatalf("code=%d, want %d (ErrGame)", code, internal.ErrGame)
+	}
+	noSeamCall(t, emits, "the emission seam with no connections to emit on")
+	msg := recvSeam(t, warns, "the warning about the missing announce interfaces")
+	if strings.TrimSpace(msg) == "" {
+		t.Fatal("the warning about the missing announce interfaces is empty")
+	}
+	lower := strings.ToLower(msg)
+	if !strings.Contains(lower, "announc") && !strings.Contains(lower, "interface") {
+		t.Fatalf("the warning does not say there is nothing to announce on: %q", msg)
+	}
+	noSeamCall(t, warns, "a second warning about the missing announce interfaces")
 }

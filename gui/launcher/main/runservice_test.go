@@ -773,7 +773,9 @@ func blockedLaunch(t *testing.T) (*RunService, <-chan StartOutcome) {
 	writeFile(t, filepath.Join("resources", "config.toml"), "Log = false\n")
 
 	previous := searchServers
-	searchServers = func(string, mapset.Set[netip.Addr], mapset.Set[uint16], server.Progress) []launcher.ServerCandidate {
+	// The context of the question is the first argument of a pass: this search
+	// ignores it, because the question is where this launch waits.
+	searchServers = func(_ context.Context, _ string, _ mapset.Set[netip.Addr], _ mapset.Set[uint16], _ server.Progress) []launcher.ServerCandidate {
 		// An empty LAN: the question is where the launch waits, and it waits
 		// while the search keeps finding nothing.
 		return nil
@@ -892,7 +894,7 @@ func stubSearch(t *testing.T, round func(call int) []launcher.ServerCandidate) *
 	t.Helper()
 	var calls atomic.Int32
 	previous := searchServers
-	searchServers = func(string, mapset.Set[netip.Addr], mapset.Set[uint16], server.Progress) []launcher.ServerCandidate {
+	searchServers = func(_ context.Context, _ string, _ mapset.Set[netip.Addr], _ mapset.Set[uint16], _ server.Progress) []launcher.ServerCandidate {
 		call := int(calls.Add(1))
 		// A round takes seconds in the real thing; a test needs the loop to hand
 		// over between rounds, not to burn a core while it waits.
@@ -901,6 +903,103 @@ func stubSearch(t *testing.T, round func(call int) []launcher.ServerCandidate) *
 	}
 	t.Cleanup(func() { searchServers = previous })
 	return &calls
+}
+
+// serverResolution is what one call of resolveServerBeforeRun came back with.
+type serverResolution struct {
+	opts     RunOptions
+	canceled bool
+}
+
+// ownServerNote is the sentence the server page carries when the answer to the
+// question was to start this run's own server. The wait before that answer is
+// what the tests below are about, and they read the sentence as its proof.
+const ownServerNote = "No server answered the search, so this run starts its own."
+
+// ctxSearch is the discovery replaced for one test, keeping the context of the
+// question every pass searched under and how many of them are in flight.
+//
+// A pass now searches under the context of the question it is answering: the
+// launch cancels that context when the question is answered, and it waits for the
+// passes of the launch before it starts a server of its own. A test needs both
+// halves — the context each pass was given, and whether it had returned.
+type ctxSearch struct {
+	calls    atomic.Int32
+	inFlight atomic.Int32
+	mu       sync.Mutex
+	seen     []context.Context
+}
+
+// stubSearchContext replaces the discovery for one test with a function that sees
+// the number of the question its pass belongs to and the context of that
+// question, so a test can hold a pass in flight or count the ones of a launch.
+func stubSearchContext(t *testing.T, run func(question int, ctx context.Context) []launcher.ServerCandidate) *ctxSearch {
+	t.Helper()
+	stub := &ctxSearch{}
+	previous := searchServers
+	searchServers = func(ctx context.Context, _ string, _ mapset.Set[netip.Addr], _ mapset.Set[uint16], _ server.Progress) []launcher.ServerCandidate {
+		stub.calls.Add(1)
+		stub.inFlight.Add(1)
+		defer stub.inFlight.Add(-1)
+		return run(stub.question(ctx), ctx)
+	}
+	t.Cleanup(func() {
+		// A pass that outlived its question reads the variable this stub put
+		// there, so the ones still running are waited for before the real
+		// discovery goes back: swapping it under a live goroutine would be a data
+		// race the detector is right about.
+		deadline := time.Now().Add(5 * time.Second)
+		for stub.inFlight.Load() != 0 && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		searchServers = previous
+	})
+	return stub
+}
+
+// question is the number of the question a pass belongs to, in the order the
+// questions searched: the launch creates one context per question, so the context
+// a pass was given names its question.
+func (s *ctxSearch) question(ctx context.Context) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for index, seen := range s.seen {
+		if seen == ctx {
+			return index + 1
+		}
+	}
+	s.seen = append(s.seen, ctx)
+	return len(s.seen)
+}
+
+// contexts is the context of every question that searched, in the order the
+// questions started.
+func (s *ctxSearch) contexts() []context.Context {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]context.Context(nil), s.seen...)
+}
+
+// waitGroupDrained reports whether wg's count is back at zero, which is the only
+// state it can be left in once every pass of a launch has reported itself done:
+// Wait returns then and only then, so a leaked Add or a Done on somebody else's
+// count shows up here instead of hanging a launch. A count driven below zero
+// panics inside that wait, which is the other half of what the tests assert.
+func waitGroupDrained(wg *sync.WaitGroup) bool {
+	if wg == nil {
+		return false
+	}
+	drained := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(drained)
+	}()
+	select {
+	case <-drained:
+		return true
+	case <-time.After(5 * time.Second):
+		return false
+	}
 }
 
 // recordRequests collects the questions the window would have been shown.
@@ -1464,6 +1563,428 @@ func TestTheSearchHostIsNotAHostToConnectTo(t *testing.T) {
 	for _, flag := range []string{"serverStart", "serverStop"} {
 		if got, err := pinned.GetString(flag); err != nil || got != launcher.ModeFalse {
 			t.Errorf("%s = %q, %v, want %q for a pinned host", flag, got, err, launcher.ModeFalse)
+		}
+	}
+}
+
+// launchAsking starts a launch that stops on the missing-server question, with
+// whatever discovery the test stubbed: it is the part of a launch that happens
+// before the run's own goroutine, which is where the search and its wait live. The
+// cleanup cancels the launch and waits for it to end, so a failing assertion never
+// leaves one behind.
+func launchAsking(t *testing.T) (*RunService, <-chan StartOutcome) {
+	t.Helper()
+	dir := t.TempDir()
+	chdir(t, dir)
+	writeFile(t, filepath.Join("resources", "config.toml"), "Log = false\n")
+
+	// The launch finds the game before it asks about the server, and a test
+	// machine has no game installed: the question only exists if the game is
+	// there, so the search is answered here.
+	previousLocate := locateGameFn
+	locateGameFn = func(string, *launcher.Configuration) (string, bool) { return "Steam", true }
+	t.Cleanup(func() { locateGameFn = previousLocate })
+
+	service := newRunService("test", nil, UIState{Kind: "ready"})
+	outcomes := make(chan StartOutcome, 1)
+	go func() { outcomes <- service.Start("age2", RunOptions{}) }()
+	t.Cleanup(func() {
+		service.cancelRunning()
+		select {
+		case <-service.doneChan():
+		case <-time.After(5 * time.Second):
+			t.Error("the launch did not end after being canceled")
+		}
+	})
+	waitFor(t, "the missing-server question", func() bool { return service.hub.pendingID() != "" })
+	return service, outcomes
+}
+
+// TestOwnServerWaitsForTheSearchPassToReturn is the wait before this run's own
+// server. Answering the question with "start my own server" cancels the context
+// the search of that question runs under, and the sentence the server page keeps
+// is written only once the pass that was still searching has returned: without the
+// wait the launch would start a server while the search behind the answer was
+// still in its fallback window.
+func TestOwnServerWaitsForTheSearchPassToReturn(t *testing.T) {
+	// What a pass still has to do after its question is answered: the round in
+	// flight ends on its own, and it takes a moment to do it.
+	const fallback = 150 * time.Millisecond
+	passes := stubSearchContext(t, func(_ int, ctx context.Context) []launcher.ServerCandidate {
+		<-ctx.Done()
+		time.Sleep(fallback)
+		return nil
+	})
+	requests := recordRequests(t)
+
+	service := newRunService("test", nil, UIState{Kind: "ready"})
+	cfg := &launcher.Configuration{Server: launcher.Server{Start: launcher.ModeAuto}}
+	// The sentence of the answer is a note of the launch's steps, and an empty
+	// tracker ignores it: without the plan the assertion below could never hold.
+	trackedSteps.reset(planLaunchSteps("age2", cfg))
+	t.Cleanup(func() { trackedSteps.reset(nil) })
+
+	answers := make(chan serverResolution, 1)
+	go func() {
+		opts, canceled, _ := service.resolveServerBeforeRun("age2", cfg, RunOptions{}, nil)
+		answers <- serverResolution{opts: opts, canceled: canceled}
+	}()
+	waitFor(t, "the server question", func() bool { return len(requests()) > 0 })
+	waitFor(t, "the search", func() bool { return passes.calls.Load() > 0 })
+
+	answeredAt := time.Now()
+	reqs := requests()
+	lastRequest := reqs[len(reqs)-1]
+	if result := service.hub.answer(lastRequest.ID, Answer{Action: actionOwnServer}); !result.Accepted {
+		t.Fatalf("the answer asking for this run's own server was refused: %+v", result)
+	}
+	// The answer to the question cancels the context of that question, which is
+	// what lets the pass in flight end on its own instead of outliving the launch.
+	contexts := passes.contexts()
+	if len(contexts) != 1 {
+		t.Fatalf("the question searched under %d contexts, want one", len(contexts))
+	}
+	if contexts[0] == nil {
+		t.Fatal("the search was given no context to run under")
+	}
+	waitFor(t, "the canceled search", func() bool { return contexts[0].Err() != nil })
+
+	got := <-answers
+	if got.canceled {
+		t.Fatal("the launch was canceled by an answer that asked for its own server")
+	}
+	if got.opts.ServerStart != launcher.ModeTrue {
+		t.Fatalf("options = %+v, want this run's own server", got.opts)
+	}
+	if elapsed := time.Since(answeredAt); elapsed < fallback {
+		t.Fatalf("the answer came back after %s, before the pass of the search had returned (%s)", elapsed, fallback)
+	}
+	// Nothing was still searching when this run's own server was decided.
+	if still := passes.inFlight.Load(); still != 0 {
+		t.Fatalf("%d pass(es) of the search were still in flight when this run's own server was decided", still)
+	}
+	if note := noteOf(trackedSteps.steps, "server"); note != ownServerNote {
+		t.Fatalf("server note = %q, want %q", note, ownServerNote)
+	}
+}
+
+// TestOwnServerWaitIsBoundedWhenTheSearchIgnoresTheAnswer is the other half of the
+// same wait: a pass that ignores the cancelation of its question cannot hold the
+// launch forever. The wait expires, the launch goes on with a server of its own,
+// and nothing panics.
+func TestOwnServerWaitIsBoundedWhenTheSearchIgnoresTheAnswer(t *testing.T) {
+	gate := make(chan struct{})
+	var once sync.Once
+	openGate := func() { once.Do(func() { close(gate) }) }
+	// Opening the gate before the stub takes the variable away is what keeps the
+	// pass from outliving the test that made it.
+	defer openGate()
+
+	passes := stubSearchContext(t, func(_ int, _ context.Context) []launcher.ServerCandidate {
+		// A pass that ignores the cancelation of its question: the wait before
+		// this run's own server still has to end.
+		<-gate
+		return nil
+	})
+	requests := recordRequests(t)
+
+	service := newRunService("test", nil, UIState{Kind: "ready"})
+	cfg := &launcher.Configuration{Server: launcher.Server{Start: launcher.ModeAuto}}
+	trackedSteps.reset(planLaunchSteps("age2", cfg))
+	t.Cleanup(func() { trackedSteps.reset(nil) })
+
+	answers := make(chan serverResolution, 1)
+	go func() {
+		opts, canceled, _ := service.resolveServerBeforeRun("age2", cfg, RunOptions{}, nil)
+		answers <- serverResolution{opts: opts, canceled: canceled}
+	}()
+	waitFor(t, "the server question", func() bool { return len(requests()) > 0 })
+	waitFor(t, "the search", func() bool { return passes.calls.Load() > 0 })
+
+	answeredAt := time.Now()
+	reqs := requests()
+	lastRequest := reqs[len(reqs)-1]
+	if result := service.hub.answer(lastRequest.ID, Answer{Action: actionOwnServer}); !result.Accepted {
+		t.Fatalf("the answer asking for this run's own server was refused: %+v", result)
+	}
+	var got serverResolution
+	select {
+	case got = <-answers:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the wait before this run's own server never ended: it has no bound")
+	}
+	// Two seconds is the bound: the decision cannot come before the wait could
+	// expire, and it cannot hang on a pass that never returns either.
+	if elapsed := time.Since(answeredAt); elapsed < 1500*time.Millisecond {
+		t.Fatalf("this run's own server was decided after %s, before the wait for the search could expire", elapsed)
+	} else if elapsed > 5*time.Second {
+		t.Fatalf("the wait before this run's own server took %s, want it bounded", elapsed)
+	}
+	if got.canceled {
+		t.Fatal("the launch was canceled by an answer that asked for its own server")
+	}
+	if got.opts.ServerStart != launcher.ModeTrue {
+		t.Fatalf("options = %+v, want this run's own server", got.opts)
+	}
+	if note := noteOf(trackedSteps.steps, "server"); note != ownServerNote {
+		t.Fatalf("server note = %q, want %q", note, ownServerNote)
+	}
+	// The expired wait touched nothing: the pass is where it was.
+	if passes.inFlight.Load() == 0 {
+		t.Fatal("the test needs the pass of the search still in flight when the wait expired")
+	}
+	openGate()
+}
+
+// TestRetryWaitsForEveryPassOfTheLaunch is the retry of a failed server choice:
+// the question asked again belongs to the same launch, so the wait that covers
+// this run's own server covers the passes of the previous question too — the one
+// still in the fallback window of its search when the second answer arrives. Each
+// answer cancels the context of its own question, and the sentence of the own
+// server is written only once every pass of the launch has returned.
+//
+// The retry itself lives in perform, after a session this machine does not have:
+// the test drives the two questions it asks, with the configuration it asks them
+// about (serverStart=auto, singleAutoSelect off), which is the part of the retry
+// the wait belongs to.
+func TestRetryWaitsForEveryPassOfTheLaunch(t *testing.T) {
+	gate := make(chan struct{})
+	var once sync.Once
+	openGate := func() { once.Do(func() { close(gate) }) }
+	defer openGate()
+
+	var rowServed atomic.Bool
+	passes := stubSearchContext(t, func(question int, ctx context.Context) []launcher.ServerCandidate {
+		if question == 1 && rowServed.CompareAndSwap(false, true) {
+			// The row the first question is answered with.
+			return []launcher.ServerCandidate{{Ip: "192.168.1.5", LatencyMs: 4}}
+		}
+		// Every other pass outlives the answer to its question: the first one
+		// waits for the gate, which is the fallback window a retry has to wait
+		// for, and the second one ends with the answer to it.
+		<-ctx.Done()
+		if question == 1 {
+			<-gate
+		}
+		return nil
+	})
+	requests := recordRequests(t)
+
+	service := newRunService("test", nil, UIState{Kind: "ready"})
+	cfg := &launcher.Configuration{Server: launcher.Server{Start: launcher.ModeAuto}}
+	trackedSteps.reset(planLaunchSteps("age2", cfg))
+	t.Cleanup(func() { trackedSteps.reset(nil) })
+
+	// The first question: a server of the table that this run then fails to use.
+	first := make(chan serverResolution, 1)
+	go func() {
+		opts, canceled, _ := service.resolveServerBeforeRun("age2", cfg, RunOptions{}, nil)
+		first <- serverResolution{opts: opts, canceled: canceled}
+	}()
+	waitFor(t, "the first question", func() bool { return len(requests()) > 0 })
+	firstID := requests()[0].ID
+	waitFor(t, "a server on the table", func() bool {
+		tableReqs := requests()
+		return len(tableReqs[len(tableReqs)-1].Servers) > 0
+	})
+	answerReqs := requests()
+	lastTable := answerReqs[len(answerReqs)-1]
+	if result := service.hub.answer(lastTable.ID, Answer{Key: "192.168.1.5"}); !result.Accepted {
+		t.Fatalf("the answer naming a row was refused: %+v", result)
+	}
+	gotFirst := <-first
+	if gotFirst.canceled {
+		t.Fatal("the first question was canceled by an answer that picked a server")
+	}
+	if gotFirst.opts.ServerHost != "192.168.1.5" {
+		t.Fatalf("first answer = %+v, want the server of the row", gotFirst.opts)
+	}
+
+	// The retry: the question again, about the server as the configuration left it.
+	askCfg := *cfg
+	askCfg.Server.SingleAutoSelect = false
+	second := make(chan serverResolution, 1)
+	go func() {
+		opts, canceled, _ := service.resolveServerBeforeRun("age2", &askCfg, gotFirst.opts, nil)
+		second <- serverResolution{opts: opts, canceled: canceled}
+	}()
+	waitFor(t, "the second question", func() bool {
+		for _, request := range requests() {
+			if request.ID != firstID {
+				return true
+			}
+		}
+		return false
+	})
+	questionReqs := requests()
+	secondID := questionReqs[len(questionReqs)-1].ID
+	waitFor(t, "the second search", func() bool { return len(passes.contexts()) >= 2 })
+	if result := service.hub.answer(secondID, Answer{Action: actionOwnServer}); !result.Accepted {
+		t.Fatalf("the answer asking for this run's own server was refused: %+v", result)
+	}
+
+	// The pass of the previous question is still in its fallback window, so this
+	// run's own server may not be decided yet: the wait covers the passes of the
+	// launch, not the ones of the question being answered.
+	select {
+	case <-second:
+		t.Fatal("this run's own server was decided while a pass of the previous question was still searching")
+	case <-time.After(200 * time.Millisecond):
+	}
+	contexts := passes.contexts()
+	if len(contexts) < 2 {
+		t.Fatalf("the launch searched under %d contexts, want one per question", len(contexts))
+	}
+	for index, ctx := range contexts {
+		if err := ctx.Err(); err == nil {
+			t.Errorf("the context of question %d was not canceled by the answer to it", index+1)
+		}
+	}
+	if contexts[0] == contexts[1] {
+		t.Error("both questions searched under the same context, want one of its own each")
+	}
+
+	openGate()
+	select {
+	case got := <-second:
+		if got.canceled {
+			t.Fatal("the retry was canceled by an answer that asked for its own server")
+		}
+		if got.opts.ServerStart != launcher.ModeTrue {
+			t.Fatalf("retry options = %+v, want this run's own server", got.opts)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the wait before this run's own server never ended after the previous pass returned")
+	}
+	if still := passes.inFlight.Load(); still != 0 {
+		t.Fatalf("%d pass(es) of the search were still in flight when the retry decided this run's own server", still)
+	}
+	if note := noteOf(trackedSteps.steps, "server"); note != ownServerNote {
+		t.Fatalf("server note = %q, want %q", note, ownServerNote)
+	}
+}
+
+// TestAStaleSearchNeverTouchesTheNextLaunchsWaitGroup is the wait group a launch
+// keeps for the passes of its search: it is the launch's, it is created with the
+// service and made again by every Start, and each pass reports back to the group
+// it captured when it was started.
+//
+// A pass that ignores the cancelation that ended its launch is what proves it: the
+// new launch starts, searches on its own group, and only the return of the old pass
+// could move a count it must never touch. A Done on the new group would drive it
+// below zero — a panic in the sync package — and a leaked Add would leave the group
+// a launch waits on hanging.
+func TestAStaleSearchNeverTouchesTheNextLaunchsWaitGroup(t *testing.T) {
+	gate := make(chan struct{})
+	var once sync.Once
+	openGate := func() { once.Do(func() { close(gate) }) }
+	defer openGate()
+
+	var staleReturned atomic.Bool
+	passes := stubSearchContext(t, func(question int, _ context.Context) []launcher.ServerCandidate {
+		if question == 1 {
+			// The pass of the first launch ignores the cancelation that ended that
+			// launch: it outlives it.
+			<-gate
+			staleReturned.Store(true)
+			return nil
+		}
+		// The passes of the next launch are ordinary ones.
+		time.Sleep(2 * time.Millisecond)
+		return nil
+	})
+
+	service, outcomes := launchAsking(t)
+	waitFor(t, "the pass of the launch", func() bool { return passes.calls.Load() > 0 })
+	first := service.searchWg
+	if first == nil {
+		t.Fatal("the launch kept no wait group for the passes of its search")
+	}
+	// A launch in progress is refused, which is the state the search of the next
+	// one has to be safe under.
+	if again := service.Start("age2", RunOptions{}); again.OK || again.ExitCode != common.ErrPidLock {
+		t.Fatalf("a second launch while one is in progress = %+v, want the pid-lock refusal", again)
+	}
+
+	// The launch ends with its question abandoned, while its pass stays in flight.
+	service.cancelRunning()
+	select {
+	case got := <-outcomes:
+		if !got.Canceled {
+			t.Fatalf("outcome = %+v, want a cancelation", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the launch did not end after being canceled")
+	}
+	select {
+	case <-service.doneChan():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the canceled launch did not release the window-close waiter")
+	}
+	if staleReturned.Load() {
+		t.Fatal("the pass of the canceled launch ended with it, and the test needs one that outlives its launch")
+	}
+
+	// Only now, with that launch over, does a new one start and search.
+	next := make(chan StartOutcome, 1)
+	go func() { next <- service.Start("age2", RunOptions{}) }()
+	waitFor(t, "the new launch's question", func() bool { return service.hub.pendingID() != "" })
+	waitFor(t, "a pass of the new launch", func() bool { return passes.calls.Load() > 1 })
+	second := service.searchWg
+	if second == nil {
+		t.Fatal("the new launch kept no wait group for the passes of its search")
+	}
+	if second == first {
+		t.Fatal("the new launch reused the wait group of the previous one, so a pass of that one would land its Done on it")
+	}
+
+	// The old pass returns while the new launch is searching: its Done belongs to
+	// the group it captured.
+	openGate()
+	waitFor(t, "the previous launch's pass", func() bool { return staleReturned.Load() })
+
+	service.cancelRunning()
+	select {
+	case got := <-next:
+		if !got.Canceled {
+			t.Fatalf("the new launch's outcome = %+v, want a cancelation", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the new launch did not end after being canceled")
+	}
+	select {
+	case <-service.doneChan():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the new launch did not release the window-close waiter")
+	}
+	waitFor(t, "the passes of the search", func() bool { return passes.inFlight.Load() == 0 })
+	if !waitGroupDrained(first) {
+		t.Fatal("the wait group of the canceled launch never ended: a pass added to it and never reported back")
+	}
+	if !waitGroupDrained(second) {
+		t.Fatal("the wait group of the new launch did not end balanced: a pass of the previous launch moved its count")
+	}
+}
+
+// TestSearchLabelAndPercentAreUnchanged is the visible state the window paints for
+// the search: giving its passes a context changes no sentence and no fraction. The
+// page and the taskbar read both, and the steps match the label as the phrase of
+// the phase, so a new string here would move a page instead of the run.
+func TestSearchLabelAndPercentAreUnchanged(t *testing.T) {
+	if searchingLabel != "Looking for servers..." {
+		t.Fatalf("searchingLabel = %q, want the sentence the window and the steps know", searchingLabel)
+	}
+	cases := []struct {
+		pass, round, rounds int
+		want                int
+	}{
+		{1, 1, 3, 25},
+		{1, 3, 3, 50},
+		{2, 3, 3, 67},
+	}
+	for _, c := range cases {
+		if got := searchPercent(c.pass, c.round, c.rounds); got != c.want {
+			t.Errorf("searchPercent(%d, %d, %d) = %d, want %d", c.pass, c.round, c.rounds, got, c.want)
 		}
 	}
 }

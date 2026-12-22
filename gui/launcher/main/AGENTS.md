@@ -243,9 +243,16 @@ dialog installed (`session.Configure` + `launcher.SetDialog`).
 The search does not stop to ask. `resolveServerBeforeRun` opens the question with
 an empty list and then searches in a loop under it, so the page is one question
 whose table grows: a server that starts after the window opened still becomes a
-row. Each pass is `ops.SearchServersWithProgress` — the announcement of
-`ops.DiscoverServersAndSelectBestIpAddr` without its narration or its picker —
-and `mergeServers` keeps the newest measurement of each server, named by the id it
+row. Each pass is `ops.SearchServersWithProgress` under the context of the
+question it is answering — the announcement of
+`ops.DiscoverServersAndSelectBestIpAddr` without its narration or its picker — and
+the answer cancels that context, so a pass still in flight returns instead of
+outliving the question. A pass that finds nobody opens the announce window of the
+fallback (`server.DiscoverServers` falls back to `ListenAnnouncedServers`: the
+launcher binds the target ports, joins the multicast groups and collects the
+announces servers broadcast on their own initiative), and the loop keeps searching
+under the question while it listens — the search does not stop to ask.
+`mergeServers` keeps the newest measurement of each server, named by the id it
 announces, dropping one only after two rounds in a row miss it, so a lost datagram
 does not flicker a row out and a server with several interfaces stays one row. The
 address a row shows is picked with the machine's own network first (the one its
@@ -261,7 +268,13 @@ what orders the servers, because it is what decides between two of the same LAN.
 repeats until answered, not the fraction of one pass, so each pass continues the bar
 where the last one stopped and it never walks back; `searchProgress` closes the gate
 when the question is answered so a pass that outlives it cannot paint over the run
-that follows. No page draws that fraction any more: every step in progress, the
+that follows. The passes of a launch are registered on the launch's own `searchWg`
+(a `*sync.WaitGroup`, created with the service and recreated by every `Start`, and
+captured in a local by each launch so a stale pass never reports Done on the next
+launch's group); the one answer that starts this run's own server waits for the
+passes of the launch to return — bounded at two seconds, a courtesy no port
+invariant depends on — before the step's note is written, and no other answer
+waits. No page draws that fraction any more: every step in progress, the
 `server` one included, shows a spinner, and the server page draws it inside the
 question above the list the search grows.
 

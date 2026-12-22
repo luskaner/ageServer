@@ -39,6 +39,9 @@ var (
 	signingKeyPairCheckFn    = models.CheckSigningKeyPair
 	queryConnectionsFn       = ip.QueryConnections
 	listenQueryConnectionsFn = ip.ListenQueryConnections
+	broadcastConnectionsFn   = ip.BroadcastConnections
+	emitAnnouncementsFn      = ip.EmitAnnouncements
+	loggerWarnFn             = logger.Warn
 	newHTTPServerFn          = func(addr string, handler http.Handler) *http.Server {
 		return &http.Server{Addr: addr, Handler: handler}
 	}

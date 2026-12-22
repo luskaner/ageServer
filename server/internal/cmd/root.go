@@ -235,6 +235,27 @@ func runRoot(fs *pflag.FlagSet) (err error, exitCode int) {
 		multicastGroups.Add(multicastIP)
 	}
 	announcePort := cfg.Announcement.Port
+	// The emission sockets are dialed here, before the game phase, so a
+	// broadcast that cannot be prepared stops the boot instead of leaving the
+	// run without emitters. They belong to the startup teardown (closables),
+	// not to the announce responder's udpConns, which is declared further down.
+	if announceEnabled {
+		broadcastErr, emitConns := broadcastConnectionsFn(multicastGroups, announcePort)
+		if broadcastErr != nil {
+			logger.Fail("Failed to prepare the announcement broadcast connections")
+			logger.Fault("%s", broadcastErr.Error())
+			exitCode = internal.ErrAnnounce
+			return
+		}
+		for _, c := range emitConns {
+			closables = append(closables, c)
+		}
+		if len(emitConns) > 0 {
+			go emitAnnouncementsFn(emitConns, common.AnnounceBroadcastEvery)
+		} else {
+			loggerWarnFn("No interface to announce on: the announcement emission is not started")
+		}
+	}
 	internal.AnnounceMessageData = make(map[string]common.AnnounceMessageData002, gameSet.Cardinality())
 	internal.GeneratePlatformUserId = cfg.GeneratePlatformUserId
 	internal.SignConfigRuntime.Enabled = cfg.Sign.Enabled

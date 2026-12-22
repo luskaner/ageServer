@@ -58,18 +58,24 @@ func QueryConnections(ipAddr netip.Addr, multicastGroups mapset.Set[netip.Addr],
 	return
 }
 
-func ListenQueryConnections(connections []*net.UDPConn) {
+// announcementData is the payload the responder and the announcer both write:
+// the announce header followed by the textual server id.
+func announcementData() []byte {
 	var buf bytes.Buffer
 	buf.Write([]byte(common.AnnounceHeader))
 	idBuffer, _ := i.Id.MarshalText()
 	buf.Write(idBuffer)
-	write := buf.Bytes()
+	return buf.Bytes()
+}
+
+func ListenQueryConnections(connections []*net.UDPConn) {
+	write := announcementData()
 	for _, conn := range connections {
 		go func(conn *net.UDPConn) {
 			defer func(conn *net.UDPConn) {
 				_ = conn.Close()
 			}(conn)
-			packetBuffer := make([]byte, len(common.AnnounceHeader))
+			packetBuffer := make([]byte, len(common.AnnounceHeader)+common.AnnounceIdLength)
 			for {
 				n, clientAddr, err := conn.ReadFromUDP(packetBuffer)
 				if err != nil {
@@ -78,7 +84,11 @@ func ListenQueryConnections(connections []*net.UDPConn) {
 					}
 					continue
 				}
-				if n < len(common.AnnounceHeader) || string(packetBuffer[:n]) != common.AnnounceHeader {
+				// Only the bare header is answered: a datagram that already
+				// carries an id is another server's announcement and must not
+				// be answered, or servers on the same host would answer each
+				// other.
+				if n != len(common.AnnounceHeader) || string(packetBuffer[:n]) != common.AnnounceHeader {
 					continue
 				}
 				_, _ = conn.WriteToUDP(write, clientAddr)

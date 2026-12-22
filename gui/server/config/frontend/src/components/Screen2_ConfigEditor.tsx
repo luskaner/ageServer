@@ -159,7 +159,7 @@ const SECTION_LABELS: Record<StaticSectionKey, { title: string; subtitle: string
         title: 'Listeners',
         subtitle: 'Addresses the server binds and the certificate each one presents.',
     },
-    announcement: { title: 'Announcement', subtitle: 'Configure LAN discovery and announcement settings.' },
+    announcement: { title: 'Announcement', subtitle: 'Configure LAN discovery: query responses and periodic broadcast announcements.' },
     api: { title: 'API', subtitle: 'Match content storage and the mods API served by this server.' },
     replays: { title: 'Replays', subtitle: 'Uploads of the replays the game records after a match.' },
     sign: { title: 'Sign', subtitle: 'Configure catalogue signing and platform user exceptions.' },
@@ -1011,7 +1011,7 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                             <CheckboxSettingCard
                                 icon={<IconBroadcast size={20} stroke={1.6} />}
                                 title="Multicast announcements"
-                                description="Respond to discovery queries at the multicast address."
+                                description="Respond to discovery queries and periodic broadcasts at the multicast address."
                                 error={allErrors['Announcement.MulticastGroup']}
                                 ariaLabel="Multicast"
                                 {...toggleProps('Announcement.Multicast')} // Multicast announcements are one way of announcing:

@@ -1,6 +1,8 @@
 package server
 
 import (
+	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"slices"
@@ -401,6 +403,205 @@ func report(progress Progress, servers map[uuid.UUID]*AnnounceMessage, lock *syn
 	found := len(servers)
 	lock.Unlock()
 	progress(round, rounds, found)
+}
+
+// announceListenWindow is how long the announce listener waits for 'server's to
+// announce themselves. A variable so a test can shorten or lengthen the window.
+var announceListenWindow = common.AnnounceListenWindow
+
+// announcedServersLimit caps how many distinct ids one listen window collects.
+// A variable so a test can lower the cap.
+var announcedServersLimit = 16
+
+// announcedIpsPerServerLimit caps how many source addresses one id keeps. A
+// variable so a test can lower the cap.
+var announcedIpsPerServerLimit = 4
+
+// listenUDPFn is the bind seam of the announce listener: tests replace it to
+// inject a failing bind or to act in the middle of the bind loop.
+var listenUDPFn = net.ListenUDP
+
+// listenAnnouncedServersFn is the fallback seam of DiscoverServers: tests
+// replace it to prove the listener is or is not reached.
+var listenAnnouncedServersFn = ListenAnnouncedServers
+
+// DiscoverServers fills servers with every 'server' on the network: first by
+// querying (QueryServersWithProgress, which reports progress) and, only when
+// the query found nobody and the caller has not given up, by listening for the
+// announces 'server's broadcast on their own initiative. The query does not
+// know the context and is over (wg.Wait()) before the listener starts, so the
+// two never share a mutex.
+func DiscoverServers(ctx context.Context, multicastGroups mapset.Set[netip.Addr], targetPorts mapset.Set[uint16], servers map[uuid.UUID]*AnnounceMessage, progress Progress) {
+	QueryServersWithProgress(multicastGroups, targetPorts, servers, progress)
+	if len(servers) == 0 && ctx.Err() == nil {
+		listenAnnouncedServersFn(ctx, multicastGroups, targetPorts, servers)
+	}
+}
+
+// ListenAnnouncedServers is the old discovery method, kept as a fallback for
+// when the query finds nobody: instead of asking, the launcher binds every
+// target port on 0.0.0.0, joins the multicast groups and collects every id that
+// announces itself during announceListenWindow. It reports no progress: the
+// query own ticks are the only ones DiscoverServers produces.
+//
+// The surface this assumes is accepted knowingly:
+//
+//   - The ports are fixed and well known, bound on 0.0.0.0, and every datagram
+//     is taken at face value: the source is never verified. Legitimate announces
+//     arrive by broadcast or multicast, which do not cross routers, but nothing
+//     stops off-LAN unicast with a spoofable source IP from pointing the later
+//     HTTPS probes at arbitrary addresses.
+//   - The id in the payload authenticates nothing: it is self-proclaimed, and
+//     the /test/root probe returns the same self-proclaimed id, so an attacker
+//     on the LAN serving it appears as a selectable server. That is pre-existing
+//     with the query, not something the listener introduces.
+//   - announcedServersLimit and announcedIpsPerServerLimit bound what one window
+//     collects (memory and the size of the later probe list), not who may send:
+//     there is no per-source rate limit, so under a flood every datagram still
+//     costs a parse and a locked map lookup. The residual CPU is bounded by the
+//     window and by the caps; a per-window datagram counter is future hardening.
+//
+// Explicit debt, valued and deferred: filtering the source IPs to the local
+// subnets would close the off-LAN spoofed-unicast vector without losing LAN
+// coverage (it would not stop supplanting by an attacker already on the LAN,
+// whose source is local anyway). It stays tracked as follow-up hardening,
+// together with the per-window datagram counter.
+func ListenAnnouncedServers(ctx context.Context, multicastGroups mapset.Set[netip.Addr], targetPorts mapset.Set[uint16], servers map[uuid.UUID]*AnnounceMessage) {
+	var lock sync.Mutex
+	var conns []*net.UDPConn
+	var wg sync.WaitGroup
+	capReached := make(chan struct{})
+	var capOnce sync.Once
+
+	// Registered first so it runs last (LIFO): the connections close first,
+	// which unblocks every reader, and only then does wg.Wait() collect them.
+	defer wg.Wait()
+	// The closure captures the conns variable, not a copy, so connections bound
+	// after this defer was registered are closed too: every way out closes what
+	// was bound.
+	defer func() {
+		for _, conn := range conns {
+			_ = conn.Close()
+		}
+	}()
+
+	windowEnd := time.Now().Add(announceListenWindow)
+
+	for port := range targetPorts.Iter() {
+		if ctx.Err() != nil {
+			// The caller gave up mid-loop: bind no more. What is already bound
+			// is closed by the defer.
+			return
+		}
+		conn, err := listenUDPFn("udp4", &net.UDPAddr{IP: net.IPv4zero, Port: int(port)})
+		if err != nil {
+			// A port that cannot be bound is skipped silently, as the query does.
+			continue
+		}
+		conns = append(conns, conn)
+		if multicastGroups.IsEmpty() {
+			continue
+		}
+		interfaces, err := common.RunningNetworkInterfaces()
+		if err != nil {
+			// No interface list means no groups, silently.
+			continue
+		}
+		packetConn := ipv4.NewPacketConn(conn)
+		for group := range multicastGroups.Iter() {
+			groupAddr := &net.UDPAddr{IP: group.AsSlice(), Port: int(port)}
+			for iff := range interfaces {
+				if iff.Flags&net.FlagMulticast == 0 {
+					continue
+				}
+				// A group that cannot be joined is skipped silently.
+				_ = packetConn.JoinGroup(iff, groupAddr)
+			}
+		}
+	}
+
+	if len(conns) == 0 {
+		// Nothing bound means nothing to wait for: do not spend the window.
+		return
+	}
+
+	for _, conn := range conns {
+		wg.Go(func() {
+			packetBuffer := make([]byte, len(common.AnnounceHeader)+AnnounceIdLength)
+			for {
+				// Under a flood the read deadline never expires, so only this
+				// check (and the deferred close) can end the goroutine early.
+				if ctx.Err() != nil {
+					return
+				}
+				remaining := time.Until(windowEnd)
+				if remaining <= 0 {
+					return
+				}
+				readTimeout := time.Second
+				if remaining < readTimeout {
+					readTimeout = remaining
+				}
+				if err := conn.SetReadDeadline(time.Now().Add(readTimeout)); err != nil {
+					return
+				}
+				n, addr, err := conn.ReadFromUDP(packetBuffer)
+				if err != nil {
+					if errors.Is(err, net.ErrClosed) {
+						// The deferred close ended the listener.
+						return
+					}
+					if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+						// A timeout only ends this iteration: the loop re-arms the
+						// deadline and exits once the window is over.
+						continue
+					}
+					return
+				}
+				if n < len(common.AnnounceHeader)+AnnounceIdLength {
+					continue
+				}
+				if string(packetBuffer[:len(common.AnnounceHeader)]) != common.AnnounceHeader {
+					continue
+				}
+				parsedId, err := uuid.Parse(string(packetBuffer[len(common.AnnounceHeader):n]))
+				if err != nil {
+					continue
+				}
+				func() {
+					lock.Lock()
+					defer lock.Unlock()
+					srv, ok := servers[parsedId]
+					if !ok {
+						// The cap check and the insertion share this critical
+						// section, so the map can never grow past the cap.
+						if len(servers) >= announcedServersLimit {
+							capOnce.Do(func() { close(capReached) })
+							return
+						}
+						srv = &AnnounceMessage{
+							IpAddrs: mapset.NewThreadUnsafeSet[netip.Addr](),
+						}
+						servers[parsedId] = srv
+					}
+					if srv.IpAddrs.Cardinality() < announcedIpsPerServerLimit {
+						srv.IpAddrs.Add(common.NetIPToNetIPAddr(addr.IP))
+					}
+				}()
+			}
+		})
+	}
+
+	// Wait for the window to end, for the id cap to be reached or for the caller
+	// to give up; a duration of zero or less is already expired. Any of the three
+	// ends the listener: the deferred close shuts every socket (the cap
+	// propagates to all of them, not just the one that reached it) and wg.Wait()
+	// collects the readers.
+	select {
+	case <-time.After(time.Until(windowEnd)):
+	case <-capReached:
+	case <-ctx.Done():
+	}
 }
 
 func calculateBroadcastIPv4(ip net.IP, mask net.IPMask) net.IP {
