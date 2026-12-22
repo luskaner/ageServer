@@ -34,14 +34,22 @@ func directedBroadcastIPv4(ip net.IP, mask net.IPMask) net.IP {
 }
 
 // BroadcastConnections returns one connected UDP socket per (interface IPv4,
-// destination) pair of every running interface: the directed broadcast of the
-// interface address (ip | ^mask) plus one per multicast group. The loopback
-// interface is treated like any other and no interface flag is required.
+// destination) pair of every running interface: with directed=true the directed
+// broadcast of the interface address (ip | ^mask) plus one per multicast group;
+// with directed=false only the multicast group pairs, and no directed broadcast
+// conn is ever created. The loopback interface is treated like any other and no
+// interface flag is required.
+//
+// With directed=false and an empty group set there is nothing to dial, so it
+// returns nil, nil without enumerating the interfaces.
 //
 // It keeps QueryConnections' convention: the error comes first and the groups
 // before the port. Only the interface enumeration failure is returned as err;
 // a pair that cannot be dialed is logged and skipped.
-func BroadcastConnections(multicastGroups mapset.Set[netip.Addr], port int) (err error, conns []*net.UDPConn) {
+func BroadcastConnections(multicastGroups mapset.Set[netip.Addr], port int, directed bool) (err error, conns []*net.UDPConn) {
+	if !directed && multicastGroups.IsEmpty() {
+		return nil, nil
+	}
 	var interfaces map[*net.Interface][]*net.IPNet
 	interfaces, err = common.RunningNetworkInterfaces()
 	if err != nil {
@@ -53,12 +61,14 @@ func BroadcastConnections(multicastGroups mapset.Set[netip.Addr], port int) (err
 			if ip == nil {
 				continue
 			}
-			if broadcast := directedBroadcastIPv4(ip, ipNet.Mask); broadcast != nil {
-				conn, dialErr := net.DialUDP("udp4", &net.UDPAddr{IP: ip}, &net.UDPAddr{IP: broadcast, Port: port})
-				if dialErr != nil {
-					commonLogger.Printf("Failed to dial the directed broadcast %s from %s on interface %s: %s\n", broadcast, ip, iff.Name, dialErr)
-				} else {
-					conns = append(conns, conn)
+			if directed {
+				if broadcast := directedBroadcastIPv4(ip, ipNet.Mask); broadcast != nil {
+					conn, dialErr := net.DialUDP("udp4", &net.UDPAddr{IP: ip}, &net.UDPAddr{IP: broadcast, Port: port})
+					if dialErr != nil {
+						commonLogger.Printf("Failed to dial the directed broadcast %s from %s on interface %s: %s\n", broadcast, ip, iff.Name, dialErr)
+					} else {
+						conns = append(conns, conn)
+					}
 				}
 			}
 			for multicastGroup := range multicastGroups.Iter() {

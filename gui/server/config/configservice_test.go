@@ -501,7 +501,10 @@ func TestValidateConfigurationPrivilegedPortWarnsWithoutBlocking(t *testing.T) {
 		Authentication: "disabled",
 		Hosts:          HostsConfiguration{Modern: []string{"127.0.0.1"}, Legacy: []string{"127.0.0.2"}},
 		Games:          GamesConfiguration{Enabled: []string{"age2"}},
-		Announcement:   AnnouncementConfig{Enabled: true, Port: 80},
+		// Broadcast stays on so the only rule under test is the port one: with
+		// both emissions off the announcement also warns (see
+		// TestValidateConfigurationAnnouncementBroadcastIsConditional).
+		Announcement: AnnouncementConfig{Enabled: true, Broadcast: true, Port: 80},
 	}
 	issues := validateConfiguration(&config)
 	if len(issues) != 1 || issues[0].Field != "Announcement.Port" || issues[0].Severity != severityWarning {
@@ -532,7 +535,11 @@ func TestValidateConfigurationMulticastIsConditional(t *testing.T) {
 		Hosts:          HostsConfiguration{Modern: []string{"127.0.0.1"}, Legacy: []string{"127.0.0.2"}},
 		Games:          GamesConfiguration{Enabled: []string{"age2"}},
 		Announcement: AnnouncementConfig{
-			Enabled:        true,
+			Enabled: true,
+			// Broadcast stays on so that turning multicast off below leaves one
+			// emission enabled: the rule under test is the multicast one, and
+			// with both emissions off the announcement also warns.
+			Broadcast:      true,
 			Multicast:      true,
 			Port:           31978,
 			MulticastGroup: "192.168.1.1",

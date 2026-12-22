@@ -719,6 +719,7 @@ func configurationDocument(content []byte, configuration Configuration) ([]byte,
 		{"Hosts", "Modern", tomlArray(configuration.Hosts.Modern)},
 		{"Hosts", "Legacy", tomlArray(configuration.Hosts.Legacy)},
 		{"Announcement", "Enabled", strconv.FormatBool(configuration.Announcement.Enabled)},
+		{"Announcement", "Broadcast", strconv.FormatBool(configuration.Announcement.Broadcast)},
 		{"Announcement", "Multicast", strconv.FormatBool(configuration.Announcement.Multicast)},
 		{"Announcement", "Port", strconv.Itoa(configuration.Announcement.Port)},
 		{"Announcement", "MulticastGroup", tomlString(configuration.Announcement.MulticastGroup)},
@@ -1083,7 +1084,7 @@ func isConfigurationField(section string, key string) bool {
 	}
 	if section == "Announcement" {
 		switch key {
-		case "Enabled", "Multicast", "Port", "MulticastGroup":
+		case "Enabled", "Broadcast", "Multicast", "Port", "MulticastGroup":
 			return true
 		}
 	}
@@ -1164,6 +1165,7 @@ func serverDefaults() Configuration {
 		},
 		Announcement: AnnouncementConfig{
 			Enabled:        true,
+			Broadcast:      true,
 			Multicast:      true,
 			Port:           31978,
 			MulticastGroup: "239.31.97.8",
@@ -1430,6 +1432,16 @@ func validateConfiguration(config *Configuration) []ValidationError {
 				Message: "Must be an IPv4 multicast address",
 			})
 		}
+	}
+	// With neither emission left the server answers queries but announces
+	// nothing periodically: a valid choice, so it only warns instead of
+	// blocking saving.
+	if config.Announcement.Enabled && !config.Announcement.Broadcast && !config.Announcement.Multicast {
+		validationErrors = append(validationErrors, ValidationError{
+			Field:    "Announcement.Broadcast",
+			Message:  "No periodic emission: both directed broadcast and multicast are off (the server still answers discovery queries)",
+			Severity: severityWarning,
+		})
 	}
 
 	// The address is only used to reach the Internet, so it is out of play

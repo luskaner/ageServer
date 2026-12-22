@@ -3,6 +3,7 @@
 
 export interface AnnouncementConfig {
     "Enabled": boolean;
+    "Broadcast": boolean;
     "Multicast": boolean;
     "Port": number;
     "MulticastGroup": string;

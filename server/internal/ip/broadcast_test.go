@@ -150,7 +150,9 @@ func TestBroadcastConnectionsReturnsOneConnectedSocketPerPair(t *testing.T) {
 		}
 	}
 
-	err, conns := BroadcastConnections(groups, port)
+	// directed=true keeps the semantics this test was written for: the directed
+	// broadcast pair of the interface address plus one per group.
+	err, conns := BroadcastConnections(groups, port, true)
 	if err != nil {
 		t.Fatalf("BroadcastConnections failed: %v", err)
 	}
@@ -237,7 +239,7 @@ func TestBroadcastConnectionsCoversEveryInterfaceIPv4(t *testing.T) {
 		wantTargets[net.JoinHostPort(group.String(), portText)] = true
 	}
 
-	err, conns := BroadcastConnections(groups, port)
+	err, conns := BroadcastConnections(groups, port, true)
 	if err != nil {
 		t.Fatalf("BroadcastConnections failed: %v", err)
 	}
@@ -266,7 +268,7 @@ func TestBroadcastConnectionsResolverError(t *testing.T) {
 	restore := common.SetResolver(&mockResolverIP{err: net.ErrClosed})
 	defer restore()
 
-	err, conns := BroadcastConnections(mapset.NewThreadUnsafeSet[netip.Addr](), 0)
+	err, conns := BroadcastConnections(mapset.NewThreadUnsafeSet[netip.Addr](), 0, true)
 	if err == nil {
 		t.Fatalf("BroadcastConnections returned %d conns and no error with a failing resolver", len(conns))
 	}
@@ -316,7 +318,7 @@ func TestEmitAnnouncementsLoopbackEndToEnd(t *testing.T) {
 	defer func() { _ = receiver.Close() }()
 	port := receiver.LocalAddr().(*net.UDPAddr).Port
 
-	err, conns := BroadcastConnections(mapset.NewThreadUnsafeSet[netip.Addr](), port)
+	err, conns := BroadcastConnections(mapset.NewThreadUnsafeSet[netip.Addr](), port, true)
 	if err != nil {
 		t.Fatalf("BroadcastConnections failed: %v", err)
 	}
@@ -504,7 +506,7 @@ func TestBroadcastConnectionsUsesGivenPort(t *testing.T) {
 		t.Skip("host cannot dial the directed broadcast pair")
 	}
 
-	err, conns := BroadcastConnections(mapset.NewThreadUnsafeSet[netip.Addr](), port)
+	err, conns := BroadcastConnections(mapset.NewThreadUnsafeSet[netip.Addr](), port, true)
 	if err != nil {
 		t.Fatalf("BroadcastConnections failed: %v", err)
 	}
@@ -526,11 +528,95 @@ func TestBroadcastConnectionsUsesGivenPort(t *testing.T) {
 	}
 }
 
+// broadcastTestCountingResolver wraps the package mock resolver so a test can
+// prove that the interface enumeration never happened. It is defined here, on
+// top of mockResolverIP (query_test.go), instead of adding a knob to it.
+type broadcastTestCountingResolver struct {
+	*mockResolverIP
+	enumerated bool
+}
+
+func (r *broadcastTestCountingResolver) RunningNetworkInterfaces() (map[*net.Interface][]*net.IPNet, error) {
+	r.enumerated = true
+	return r.mockResolverIP.RunningNetworkInterfaces()
+}
+
+// Criterion (broadcast.go): with directed=false and no multicast group there is
+// nothing to announce on, so BroadcastConnections returns nil, nil without even
+// enumerating the interfaces. The resolver fails the enumeration and counts the
+// call, so an implementation that still walks the interfaces is caught twice:
+// by the counting flag and by the error it would propagate.
+func TestBroadcastConnectionsDirectedOffWithoutGroupsDoesNotEnumerate(t *testing.T) {
+	counting := &broadcastTestCountingResolver{mockResolverIP: &mockResolverIP{err: net.ErrClosed}}
+	restore := common.SetResolver(counting)
+	defer restore()
+
+	err, conns := BroadcastConnections(mapset.NewThreadUnsafeSet[netip.Addr](), 0, false)
+	if err != nil {
+		t.Fatalf("BroadcastConnections(directed=false, no groups) err = %v, want nil: there is nothing to dial", err)
+	}
+	if conns != nil {
+		t.Fatalf("BroadcastConnections(directed=false, no groups) = %d conns, want nil", len(conns))
+	}
+	if counting.enumerated {
+		t.Fatal("BroadcastConnections(directed=false, no groups) enumerated the network interfaces: with no destination to dial there is nothing to enumerate")
+	}
+}
+
+// Criterion (broadcast.go): with directed=false only the multicast group sockets
+// are created, so no conn is ever connected to a directed broadcast address.
+func TestBroadcastConnectionsDirectedOffKeepsOnlyGroupConns(t *testing.T) {
+	localIP := localTestIPv4(t).To4()
+	if localIP == nil {
+		t.Skip("host has no IPv4 address")
+	}
+	ifNet := &net.IPNet{IP: localIP, Mask: net.CIDRMask(24, 32)}
+	iface := &net.Interface{Index: 1, Name: "broadcast-test0", Flags: net.FlagUp}
+	restore := common.SetResolver(&mockResolverIP{
+		interfaces: map[*net.Interface][]*net.IPNet{iface: {ifNet}},
+	})
+	defer restore()
+
+	port := broadcastTestFreeUDPPort(t)
+	portText := strconv.Itoa(port)
+	group := netip.MustParseAddr("239.0.0.3")
+	groups := mapset.NewThreadUnsafeSet[netip.Addr](group)
+	directed := broadcastTestDirectedBroadcast(t, ifNet)
+	if !broadcastTestCanDial(localIP, group.AsSlice(), port) {
+		t.Skipf("host cannot dial %s -> %s:%d (no route); the group pairing is not observable here", localIP, group.AsSlice(), port)
+	}
+
+	err, conns := BroadcastConnections(groups, port, false)
+	if err != nil {
+		t.Fatalf("BroadcastConnections failed: %v", err)
+	}
+	defer broadcastTestCloseAll(conns)
+
+	// One conn per group and interface address, and none for the directed
+	// broadcast of the interface address.
+	if want := groups.Cardinality(); len(conns) != want {
+		t.Fatalf("BroadcastConnections(directed=false) returned %d conns, want %d (only the group sockets); got targets %v",
+			len(conns), want, broadcastTestSortedKeys(broadcastTestTargets(t, conns)))
+	}
+	wantTargets := map[string]bool{net.JoinHostPort(group.String(), portText): true}
+	gotTargets := broadcastTestTargets(t, conns)
+	if len(gotTargets) != len(wantTargets) {
+		t.Fatalf("conn targets = %v, want only %v", broadcastTestSortedKeys(gotTargets), broadcastTestSortedKeys(wantTargets))
+	}
+	if !gotTargets[net.JoinHostPort(group.String(), portText)] {
+		t.Fatalf("missing the multicast group pair %s; got %v", group, broadcastTestSortedKeys(gotTargets))
+	}
+	if gotTargets[net.JoinHostPort(directed.String(), portText)] {
+		t.Fatalf("a conn is connected to the directed broadcast %s with directed=false: got %v", directed, broadcastTestSortedKeys(gotTargets))
+	}
+}
+
 // Compile-time guard: the tests above rely on the exact signature of the new
 // emitter and broadcaster, so a convention change is caught here instead of
-// silently skipping coverage.
+// silently skipping coverage. The trailing `directed` parameter is part of the
+// contract: root.go passes Announcement.Broadcast there.
 var _ = func() {
-	var broadcaster func(mapset.Set[netip.Addr], int) (error, []*net.UDPConn) = BroadcastConnections
+	var broadcaster func(mapset.Set[netip.Addr], int, bool) (error, []*net.UDPConn) = BroadcastConnections
 	var emitter func([]*net.UDPConn, time.Duration) = EmitAnnouncements
 	_ = broadcaster
 	_ = emitter

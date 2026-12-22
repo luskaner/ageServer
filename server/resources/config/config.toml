@@ -114,19 +114,32 @@ Enabled = []
 # server on the LAN. When enabled, the server does both:
 #   1. Responds to the discovery queries the launchers send, on the [Hosts]
 #      addresses and, when Multicast is true, on the multicast group below.
-#   2. Announces itself periodically, every 10 seconds, by directed broadcast
-#      on EVERY running interface, independently of [Hosts].
+#   2. Announces itself periodically, every 10 seconds, on the destinations
+#      the keys below leave enabled: by directed broadcast on EVERY running
+#      interface when Broadcast is true, and to the multicast group when
+#      Multicast is true, independently of [Hosts].
 # The emission does not depend on [Hosts]: a loopback-only server
-# (Modern = ['127.0.0.1']) with Enabled = true still broadcasts its presence
-# and instance id on the LAN, which is new information on a network where
-# [Hosts] is not reachable from it. The instance id is public data, not a
-# secret. When disabled, the launcher will not automatically detect the server.
+# (Modern = ['127.0.0.1']) with Enabled = true and some emission key on still
+# broadcasts its presence and instance id on the LAN, which is new information
+# on a network where [Hosts] is not reachable from it. The instance id is
+# public data, not a secret. When disabled, the launcher will not
+# automatically detect the server.
 Enabled = true
+# Whether to emit the periodic announcements by directed broadcast on EVERY
+# running interface (the ip | ^mask address of each interface). This key gates
+# ONLY that emission: it does not affect the answer to the discovery queries
+# (the responder stays active while Enabled is true) nor the emission to the
+# multicast group, which Multicast gates on its own. The default true keeps
+# the 2.1.0 behaviour for anyone updating. With Enabled = true, Broadcast = false
+# and Multicast = false there is no periodic emission at all, and the
+# responder still answers the launchers' queries.
+Broadcast = true
 # Whether to use the multicast group below both to respond to the discovery
 # queries (the listener joins the group) and to emit the announcements (they
 # are also sent to the group). When false the group set stays empty: queries
 # are only answered on the [Hosts] addresses and the announcements are only
-# emitted by directed broadcast.
+# emitted by directed broadcast, and only when Broadcast is true (with
+# Broadcast = false too, nothing is emitted periodically).
 Multicast = true
 # Port used both to answer the discovery queries and to emit the announcements.
 # If changed, the launchers will need to specify the port in Server.AnnouncePorts

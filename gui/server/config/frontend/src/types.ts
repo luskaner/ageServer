@@ -49,6 +49,7 @@ export interface GamesConfig {
 
 export interface AnnouncementConfig {
   Enabled: boolean;
+  Broadcast: boolean;
   Multicast: boolean;
   Port: number;
   MulticastGroup: string;
@@ -174,6 +175,7 @@ export function fieldLabel(field: string): string {
   if (field === 'Proxy.Api.OmitHeaders' || field.startsWith('Proxy.Api.OmitHeaders.')) return 'API omitted headers';
   if (field === 'Proxy.Cdn.OmitHeaders' || field.startsWith('Proxy.Cdn.OmitHeaders.')) return 'CDN omitted headers';
   if (field === 'Announcement.Port') return 'Announcement port';
+  if (field === 'Announcement.Broadcast') return 'Directed broadcast announcements';
   if (field === 'Announcement.MulticastGroup') return 'Multicast group';
   if (field === 'CustomFiles.Enabled') return 'Custom files';
   if (field === 'CustomFiles.Folder') return 'Custom files folder';

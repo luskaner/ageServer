@@ -22,6 +22,7 @@ type Values struct {
 	Announce               string
 	AnnouncePort           int
 	AnnounceMulticast      string
+	AnnounceBroadcast      string
 	AnnounceMulticastGroup string
 	StartBsIfMissing       string
 	// GameConfig is an explicit per-game config file, only valid when exactly
@@ -44,6 +45,7 @@ func SingleFlagSet(version string, configPaths []string, runFn func(*pflag.FlagS
 	flags.StringVarP(&values.Announce, "announce", "a", "true", "Respond to discove 'server' in LAN. Disabling this will not allow launchers to discover it and will require specifying the host")
 	flags.IntVarP(&values.AnnouncePort, "announcePort", "p", common.AnnouncePort, "Port to respond to discovery requests. If changed, the 'launcher's will need to specify the port in Server.AnnouncePorts")
 	flags.StringVarP(&values.AnnounceMulticast, "announceMulticast", "m", "true", "Whether to respond to discovery queries using Multicast.")
+	flags.StringVarP(&values.AnnounceBroadcast, "announceBroadcast", "b", "true", "Whether to emit periodic announcements using directed Broadcast.")
 	flags.StringVarP(&values.AnnounceMulticastGroup, "announceMulticastGroup", "i", common.AnnounceMulticastGroup, "Multicast address to respond to discovery queries if 'announce' is enabled.")
 	flags.BoolVar(&values.Log, "log", false, "Whether to log more info to a file. Enable it for errors.")
 	flags.BoolVar(&values.Flatlog, "flatLog", false, "Whether to log in a flat structure in --logRoot. Only applicable if --log is passed.")

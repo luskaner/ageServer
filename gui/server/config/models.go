@@ -123,6 +123,7 @@ type BattleServerConfig struct {
 
 type AnnouncementConfig struct {
 	Enabled        bool   `toml:"Enabled" json:"Enabled"`
+	Broadcast      bool   `toml:"Broadcast" json:"Broadcast"`
 	Multicast      bool   `toml:"Multicast" json:"Multicast"`
 	Port           int    `toml:"Port" json:"Port"`
 	MulticastGroup string `toml:"MulticastGroup" json:"MulticastGroup"`

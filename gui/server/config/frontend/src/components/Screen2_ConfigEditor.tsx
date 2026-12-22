@@ -23,6 +23,7 @@ import { useDebouncedValue, useDisclosure, useMediaQuery } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications';
 import {
     IconAlertTriangle,
+    IconAntenna,
     IconApi,
     IconBroadcast,
     IconChevronDown,
@@ -1006,6 +1007,18 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                                         w={140}
                                     />
                                 }
+                            />
+                            <SectionHeading spaced>Directed broadcast</SectionHeading>
+                            <CheckboxSettingCard
+                                icon={<IconAntenna size={20} stroke={1.6} />}
+                                title="Broadcast announcements"
+                                description="Emit periodic announcements by directed broadcast on every running interface."
+                                warning={allWarnings['Announcement.Broadcast']}
+                                ariaLabel="Broadcast"
+                                {...toggleProps('Announcement.Broadcast')} // Directed broadcast is one way of
+                                // announcing: without the plain announcement there is
+                                // nothing to send over it.
+                                disabled={!config.Announcement.Enabled}
                             />
                             <SectionHeading spaced>Multicast</SectionHeading>
                             <CheckboxSettingCard

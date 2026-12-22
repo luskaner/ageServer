@@ -239,8 +239,12 @@ func runRoot(fs *pflag.FlagSet) (err error, exitCode int) {
 	// broadcast that cannot be prepared stops the boot instead of leaving the
 	// run without emitters. They belong to the startup teardown (closables),
 	// not to the announce responder's udpConns, which is declared further down.
-	if announceEnabled {
-		broadcastErr, emitConns := broadcastConnectionsFn(multicastGroups, announcePort)
+	// The emission only exists when something is left to emit on: with
+	// Broadcast off and an empty group set (Multicast off) there is no periodic
+	// emission at all, which is a configuration choice and not a failure, so
+	// the seam is not called and no warning is logged.
+	if announceEnabled && (cfg.Announcement.Broadcast || !multicastGroups.IsEmpty()) {
+		broadcastErr, emitConns := broadcastConnectionsFn(multicastGroups, announcePort, cfg.Announcement.Broadcast)
 		if broadcastErr != nil {
 			logger.Fail("Failed to prepare the announcement broadcast connections")
 			logger.Fault("%s", broadcastErr.Error())
@@ -638,6 +642,7 @@ func initConfig(fs *pflag.FlagSet) (*internal.Configuration, string) {
 		"Proxy.Api.OmitHeaders":         []string{},
 		"Proxy.Cdn.OmitHeaders":         []string{},
 		"Announcement.Enabled":          true,
+		"Announcement.Broadcast":        true,
 		"Announcement.Multicast":        true,
 		"Announcement.MulticastGroup":   common.AnnounceMulticastGroup,
 		"Announcement.Port":             common.AnnouncePort,
@@ -671,6 +676,7 @@ func initConfig(fs *pflag.FlagSet) (*internal.Configuration, string) {
 		"internet":               "Internet.Enabled",
 		"externalIPAddress":      "Internet.IP",
 		"announce":               "Announcement.Enabled",
+		"announceBroadcast":      "Announcement.Broadcast",
 		"announceMulticast":      "Announcement.Multicast",
 		"announceMulticastGroup": "Announcement.MulticastGroup",
 		"announcePort":           "Announcement.Port",

@@ -59,7 +59,7 @@ The model in `models.go` mirrors `server/internal/config.go`. Do not invent keys
 | `[Games.<game>] Hosts` | **Deprecated.** Read only to migrate an old document; the editor removes it on save and validates it as a warning. |
 | `config.<game>.toml` | Optional per-game document next to `config.toml`: `[[Game.BattleServers]]` and `[Game.EmbeddedBattleServer]`. It is opened and saved as a document of its own, never together with `config.toml`. |
 | `[[Games.<game>.BattleServers]]` | One table per battle server. See below. |
-| `[Announcement]` | `Enabled`, `Multicast`, `Port`, `MulticastGroup`. |
+| `[Announcement]` | `Enabled`, `Broadcast`, `Multicast`, `Port`, `MulticastGroup`. `Broadcast` (bool, default `true`) gates only the periodic emission by directed broadcast on every running interface; it does not affect the query responder or the multicast emission, which stays gated by `Multicast`. |
 | `[CustomFiles]` | `Enabled`, `Folder`, `MaxFileSize`, `MaxTotalSize`, `Expiry`. These are the `/api/MatchContent/` endpoints; `Folder` defaults to `resources/custom-files`, relative to the server directory. |
 | `[Mods]` | `Enabled`, `DBPath`, `UploadDir`, `MaxUploadSize`, `RequireAuthForRead`. The same library instance serves `/api/MatchContent/`, configured by `[CustomFiles]`; `DBPath` and `UploadDir` default under `resources/mods`. |
 | `[Api]` | `Enabled`, the master switch of the Age of Empires API tree. Off, those paths answer 404 here instead of the embedded library or the official service. It cannot be off while `[Mods] Enabled` is true. |
@@ -216,7 +216,7 @@ settings must stay byte-identical.
 
 `serverDefaults()` replicates the defaults in `server/internal/cmd/root.go`:
 `Authentication = 'disabled'`, `Sign.Enabled = false`, `Internet.Enabled = true`,
-`Internet.IP = 'auto'`, `Proxy.Main.OmitHeaders = []`, `Proxy.Api.OmitHeaders = []`, `Proxy.Cdn.OmitHeaders = []`, `Announcement` enabled with port `31978` and group
+`Internet.IP = 'auto'`, `Proxy.Main.OmitHeaders = []`, `Proxy.Api.OmitHeaders = []`, `Proxy.Cdn.OmitHeaders = []`, `Announcement` enabled with broadcast and multicast on, port `31978` and group
 `239.31.97.8`, `CustomFiles` enabled with
 `resources/custom-files`/`32MB`/`256MB`/`12h`, `Mods` enabled with
 `resources/mods/mods.db`/`resources/mods/uploads`/`256MB` and

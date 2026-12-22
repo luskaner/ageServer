@@ -505,13 +505,23 @@ func TestRunRootApiDisabledWithoutModsBoots(t *testing.T) {
 }
 
 // announceConfig is the default test configuration with the [Announcement]
-// section the caller asks for. A multicast group is only required when
-// Multicast is on: the startup validation aborts with ErrMulticastGroup before
-// the wiring otherwise, so the tests that want to reach the wiring fill it in.
-// The embedded battle server is pinned off (the --startBsIfMissing flag is not
-// consumed by runRoot(nil), so the per-game value is what decides) because
-// otherwise startup stops at the battle server before the game phase.
+// section the caller asks for, with Broadcast left at the value 2.1.0 shipped
+// as the default (true): that keeps the emission gate of every test written
+// before the key existed on the path it covers (directed broadcast on, plus the
+// group when Multicast is on). announceConfigBroadcast is the variant that
+// turns Broadcast off.
 func announceConfig(enabled, multicast bool, group string, port int) func(*pflag.FlagSet) (*internal.Configuration, string) {
+	return announceConfigBroadcast(enabled, true, multicast, group, port)
+}
+
+// announceConfigBroadcast is announceConfig with [Announcement] Broadcast
+// spelled out. A multicast group is only required when Multicast is on: the
+// startup validation aborts with ErrMulticastGroup before the wiring otherwise,
+// so the tests that want to reach the wiring fill it in. The embedded battle
+// server is pinned off (the --startBsIfMissing flag is not consumed by
+// runRoot(nil), so the per-game value is what decides) because otherwise startup
+// stops at the battle server before the game phase.
+func announceConfigBroadcast(enabled, broadcast, multicast bool, group string, port int) func(*pflag.FlagSet) (*internal.Configuration, string) {
 	return func(*pflag.FlagSet) (*internal.Configuration, string) {
 		return &internal.Configuration{
 			Log: false, Internet: internal.Internet{Enabled: true}, Authentication: "disabled",
@@ -522,15 +532,24 @@ func announceConfig(enabled, multicast bool, group string, port int) func(*pflag
 					EmbeddedBattleServer: internal.EmbeddedBattleServer{StartIfMissing: "false"},
 				},
 			},
-			Announcement: internal.Announcement{Enabled: enabled, Multicast: multicast, MulticastGroup: group, Port: port},
+			Announcement: internal.Announcement{
+				Enabled:        enabled,
+				Broadcast:      broadcast,
+				Multicast:      multicast,
+				MulticastGroup: group,
+				Port:           port,
+			},
 		}, ""
 	}
 }
 
-// broadcastCall is one recorded call to the broadcast seam.
+// broadcastCall is one recorded call to the broadcast seam. directed is the
+// Announcement.Broadcast value the wiring passed, which decides whether the
+// seam dials the directed broadcast pairs at all.
 type broadcastCall struct {
-	groups mapset.Set[netip.Addr]
-	port   int
+	groups   mapset.Set[netip.Addr]
+	port     int
+	directed bool
 }
 
 // emitCall is one recorded call to the emission seam. The emission runs in a
@@ -597,7 +616,7 @@ func TestRunRootAnnouncementEmitErrorFailsBoot(t *testing.T) {
 	resetState(t)
 	certificatePairFolderFn = func(string) string { return t.TempDir() }
 	initConfigFn = announceConfig(true, true, common.AnnounceMulticastGroup, 45873)
-	broadcastConnectionsFn = func(mapset.Set[netip.Addr], int) (error, []*net.UDPConn) {
+	broadcastConnectionsFn = func(mapset.Set[netip.Addr], int, bool) (error, []*net.UDPConn) {
 		return errors.New("cannot dial the broadcast addresses"), nil
 	}
 	emits := make(chan emitCall, 1)
@@ -634,8 +653,8 @@ func TestRunRootAnnouncementEmitsOnStartup(t *testing.T) {
 		t.Fatalf("dial the loopback sink: %s", dialErr)
 	}
 	broadcasts := make(chan broadcastCall, 1)
-	broadcastConnectionsFn = func(groups mapset.Set[netip.Addr], p int) (error, []*net.UDPConn) {
-		broadcasts <- broadcastCall{groups: groups, port: p}
+	broadcastConnectionsFn = func(groups mapset.Set[netip.Addr], p int, directed bool) (error, []*net.UDPConn) {
+		broadcasts <- broadcastCall{groups: groups, port: p, directed: directed}
 		return nil, []*net.UDPConn{conn}
 	}
 	emits := make(chan emitCall, 1)
@@ -650,6 +669,10 @@ func TestRunRootAnnouncementEmitsOnStartup(t *testing.T) {
 	broadcast := recvSeam(t, broadcasts, "the broadcast seam with announcements enabled")
 	if broadcast.port != port {
 		t.Fatalf("broadcast port = %d, want the configured %d", broadcast.port, port)
+	}
+	// Case (a): Enabled and Broadcast on, so the directed pairs are dialed.
+	if !broadcast.directed {
+		t.Fatal("broadcast directed = false, want true with Announcement.Broadcast on")
 	}
 	groups := broadcast.groups.ToSlice()
 	wantGroup := netip.MustParseAddr(common.AnnounceMulticastGroup)
@@ -687,7 +710,7 @@ func TestRunRootAnnouncementEmissionDoesNotBlockStartup(t *testing.T) {
 	if dialErr != nil {
 		t.Fatalf("dial the loopback sink: %s", dialErr)
 	}
-	broadcastConnectionsFn = func(mapset.Set[netip.Addr], int) (error, []*net.UDPConn) {
+	broadcastConnectionsFn = func(mapset.Set[netip.Addr], int, bool) (error, []*net.UDPConn) {
 		return nil, []*net.UDPConn{conn}
 	}
 	started := make(chan struct{}, 1)
@@ -730,8 +753,8 @@ func TestRunRootAnnouncementEmitsWithoutMulticast(t *testing.T) {
 	const port = 45875
 	initConfigFn = announceConfig(true, false, "", port)
 	broadcasts := make(chan broadcastCall, 1)
-	broadcastConnectionsFn = func(groups mapset.Set[netip.Addr], p int) (error, []*net.UDPConn) {
-		broadcasts <- broadcastCall{groups: groups, port: p}
+	broadcastConnectionsFn = func(groups mapset.Set[netip.Addr], p int, directed bool) (error, []*net.UDPConn) {
+		broadcasts <- broadcastCall{groups: groups, port: p, directed: directed}
 		return nil, nil
 	}
 	emitAnnouncementsFn = func([]*net.UDPConn, time.Duration) {}
@@ -743,6 +766,9 @@ func TestRunRootAnnouncementEmitsWithoutMulticast(t *testing.T) {
 		t.Fatalf("code=%d, want %d (ErrGame)", code, internal.ErrGame)
 	}
 	broadcast := recvSeam(t, broadcasts, "the broadcast seam with Multicast off")
+	if !broadcast.directed {
+		t.Fatal("broadcast directed = false, want true with Announcement.Broadcast on")
+	}
 	if !broadcast.groups.IsEmpty() {
 		t.Fatalf("broadcast groups = %v, want none with Multicast off", broadcast.groups.ToSlice())
 	}
@@ -759,7 +785,7 @@ func TestRunRootAnnouncementDisabledSkipsEmission(t *testing.T) {
 	resetState(t)
 	certificatePairFolderFn = func(string) string { return t.TempDir() }
 	initConfigFn = announceConfig(false, true, common.AnnounceMulticastGroup, 45876)
-	broadcastConnectionsFn = func(mapset.Set[netip.Addr], int) (error, []*net.UDPConn) {
+	broadcastConnectionsFn = func(mapset.Set[netip.Addr], int, bool) (error, []*net.UDPConn) {
 		t.Errorf("broadcast seam called with [Announcement] Enabled = false")
 		return nil, nil
 	}
@@ -792,7 +818,7 @@ func TestRunRootAnnouncementNoInterfacesWarns(t *testing.T) {
 	resetState(t)
 	certificatePairFolderFn = func(string) string { return t.TempDir() }
 	initConfigFn = announceConfig(true, true, common.AnnounceMulticastGroup, 45877)
-	broadcastConnectionsFn = func(mapset.Set[netip.Addr], int) (error, []*net.UDPConn) {
+	broadcastConnectionsFn = func(mapset.Set[netip.Addr], int, bool) (error, []*net.UDPConn) {
 		return nil, nil
 	}
 	emits := make(chan emitCall, 1)
@@ -816,4 +842,145 @@ func TestRunRootAnnouncementNoInterfacesWarns(t *testing.T) {
 		t.Fatalf("the warning does not say there is nothing to announce on: %q", msg)
 	}
 	noSeamCall(t, warns, "a second warning about the missing announce interfaces")
+}
+
+// Case (b) of the emission gate: with Announcement.Broadcast off but Multicast
+// on, the periodic announcement still goes out, over the multicast group alone.
+// The seam is told not to dial the directed broadcast pairs (directed=false) and
+// keeps receiving the same group set the responder uses, and the emission is
+// started with the conns the seam returned.
+func TestRunRootAnnouncementBroadcastOffMulticastOnEmitsOnGroupOnly(t *testing.T) {
+	resetState(t)
+	certificatePairFolderFn = func(string) string { return t.TempDir() }
+	const port = 45879
+	initConfigFn = announceConfigBroadcast(true, false, true, common.AnnounceMulticastGroup, port)
+	sink, listenErr := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	if listenErr != nil {
+		t.Fatalf("listen on loopback: %s", listenErr)
+	}
+	t.Cleanup(func() { _ = sink.Close() })
+	conn, dialErr := net.DialUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)}, sink.LocalAddr().(*net.UDPAddr))
+	if dialErr != nil {
+		t.Fatalf("dial the loopback sink: %s", dialErr)
+	}
+	broadcasts := make(chan broadcastCall, 1)
+	broadcastConnectionsFn = func(groups mapset.Set[netip.Addr], p int, directed bool) (error, []*net.UDPConn) {
+		broadcasts <- broadcastCall{groups: groups, port: p, directed: directed}
+		return nil, []*net.UDPConn{conn}
+	}
+	emits := make(chan emitCall, 1)
+	emitAnnouncementsFn = func(conns []*net.UDPConn, every time.Duration) {
+		emits <- emitCall{conns: conns, every: every}
+	}
+	warns := make(chan string, 4)
+	loggerWarnFn = func(format string, a ...any) { warns <- fmt.Sprintf(format, a...) }
+	values.Id = "00000000-0000-0000-0000-000000000000"
+	_, code := runRoot(nil)
+	if code != internal.ErrGame {
+		t.Fatalf("code=%d, want %d (ErrGame): the wiring has to run before the game phase", code, internal.ErrGame)
+	}
+	broadcast := recvSeam(t, broadcasts, "the broadcast seam with Broadcast off and Multicast on")
+	if broadcast.directed {
+		t.Fatal("broadcast directed = true, want false with Announcement.Broadcast off")
+	}
+	if broadcast.port != port {
+		t.Fatalf("broadcast port = %d, want the configured %d", broadcast.port, port)
+	}
+	groups := broadcast.groups.ToSlice()
+	wantGroup := netip.MustParseAddr(common.AnnounceMulticastGroup)
+	if len(groups) != 1 || groups[0] != wantGroup {
+		t.Fatalf("broadcast groups = %v, want exactly [%s]", groups, wantGroup)
+	}
+	emit := recvSeam(t, emits, "the emission seam with Broadcast off and Multicast on")
+	if emit.every != common.AnnounceBroadcastEvery {
+		t.Fatalf("emission period = %v, want %v", emit.every, common.AnnounceBroadcastEvery)
+	}
+	if len(emit.conns) != 1 || emit.conns[0] != conn {
+		t.Fatalf("emission conns = %v, want exactly the group conn", emit.conns)
+	}
+	noSeamCall(t, warns, "the missing-interfaces warning with Broadcast off and Multicast on")
+	noSeamCall(t, broadcasts, "a second call to the broadcast seam")
+}
+
+// Case (c) of the emission gate: an announcement section that is on with both
+// Broadcast and Multicast off has nothing left to emit periodically. That is a
+// configuration decision, so the seam is never dialed and the run stays silent:
+// neither the emission nor the missing-interfaces warning may appear.
+func TestRunRootAnnouncementBroadcastOffMulticastOffSkipsEmission(t *testing.T) {
+	resetState(t)
+	certificatePairFolderFn = func(string) string { return t.TempDir() }
+	initConfigFn = announceConfigBroadcast(true, false, false, "", 45880)
+	broadcasts := make(chan broadcastCall, 1)
+	broadcastConnectionsFn = func(groups mapset.Set[netip.Addr], p int, directed bool) (error, []*net.UDPConn) {
+		broadcasts <- broadcastCall{groups: groups, port: p, directed: directed}
+		return nil, nil
+	}
+	emits := make(chan emitCall, 1)
+	emitAnnouncementsFn = func(conns []*net.UDPConn, every time.Duration) {
+		emits <- emitCall{conns: conns, every: every}
+	}
+	warns := make(chan string, 4)
+	loggerWarnFn = func(format string, a ...any) { warns <- fmt.Sprintf(format, a...) }
+	values.Id = "00000000-0000-0000-0000-000000000000"
+	_, code := runRoot(nil)
+	if code != internal.ErrGame {
+		t.Fatalf("code=%d, want %d (ErrGame): the gate must not stop the boot", code, internal.ErrGame)
+	}
+	noSeamCall(t, broadcasts, "the broadcast seam with Broadcast and Multicast off")
+	noSeamCall(t, emits, "the emission seam with Broadcast and Multicast off")
+	noSeamCall(t, warns, "the missing-interfaces warning with Broadcast and Multicast off")
+}
+
+// Criterion (config.go + root.go initConfig): [Announcement] Broadcast decodes
+// into Configuration.Announcement.Broadcast, the koanf default keeps it on for
+// documents that do not mention it (the 2.1.0 behaviour), and the flag of the
+// previous task (--announceBroadcast) is bound to the same key, so the file and
+// the flag are one switch.
+func TestInitConfigAnnounceBroadcast(t *testing.T) {
+	// initWithDocument writes content to a config.toml, points the run at it and
+	// returns the flag set to hand to initConfig.
+	initWithDocument := func(t *testing.T, content string) *pflag.FlagSet {
+		t.Helper()
+		cfgFile := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(cfgFile, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		values.CfgFile = cfgFile
+		return pflag.NewFlagSet("test", pflag.ContinueOnError)
+	}
+
+	t.Run("document turning it off", func(t *testing.T) {
+		resetState(t)
+		cfg, _ := initConfig(initWithDocument(t, "[Announcement]\nBroadcast = false\n"))
+		if cfg.Announcement.Broadcast {
+			t.Fatal("Announcement.Broadcast = true, want false from the config document")
+		}
+	})
+
+	t.Run("default is on", func(t *testing.T) {
+		resetState(t)
+		cfg, _ := initConfig(initWithDocument(t, "# no [Announcement] section: the defaults decide\n"))
+		if !cfg.Announcement.Broadcast {
+			t.Fatal("Announcement.Broadcast = false, want the true default so an update keeps the previous behaviour")
+		}
+	})
+
+	t.Run("flag off wins", func(t *testing.T) {
+		resetState(t)
+		fs := initWithDocument(t, "# no [Announcement] section: only the flag changes anything\n")
+		// The real server flag set, so the binding is checked against the flag
+		// the binary actually declares (--announceBroadcast, -b).
+		_, singleFs := server.SingleFlagSet("test", nil, func(*pflag.FlagSet) (error, int) { return nil, 0 })
+		fs = singleFs.Fs()
+		if fs.Lookup("announceBroadcast") == nil {
+			t.Fatal("the server flag set does not declare --announceBroadcast")
+		}
+		if err := fs.Set("announceBroadcast", "false"); err != nil {
+			t.Fatalf("set --announceBroadcast=false: %v", err)
+		}
+		cfg, _ := initConfig(fs)
+		if cfg.Announcement.Broadcast {
+			t.Fatal("Announcement.Broadcast = true with --announceBroadcast=false: the flag is not bound to Announcement.Broadcast")
+		}
+	})
 }

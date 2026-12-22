@@ -6,6 +6,7 @@ import (
 
 type Announcement struct {
 	Enabled        bool
+	Broadcast      bool
 	Multicast      bool
 	MulticastGroup string
 	Port           int
