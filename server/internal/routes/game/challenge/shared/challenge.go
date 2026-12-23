@@ -22,3 +22,40 @@ func GetChallengeProgressData(user models.User) i.A {
 	})
 	return result
 }
+
+// MatchStartRemoteProgressCap bounds how many challenge progress records of a
+// remote peer the AoE IV MatchStartMessage carries when three or more players
+// start a match together (issue #719).
+//
+// ageServer unlocks every challenge of the catalog for every profile, so an
+// AoE IV profile holds one progress record per definition of challenges.json
+// (1,063 records) instead of the few hundred records an official profile
+// accumulates (83-300 records, measured on official captures). Encoded, one
+// list takes about 40-46 KB depending on whether the records are served as
+// completed or pending. The start message embeds the list of every player for
+// every recipient, so it grows by that amount per additional player: 2 players
+// stay near 96 KB and start, but 3 players reach about 143 KB and every client
+// stalls on "Assigning teams" until the match times out. The official service
+// never sends a start message that large (its biggest captured one, an
+// 8-player match, is 92,466 bytes), which points at a client-side limit
+// somewhere between the working 96 KB and the failing 143 KB.
+//
+// The cap keeps the recipient's own list complete and trims only the remote
+// lists, which stay inside the range the official service sends (83-300
+// records). With the cap an 8-player start message stays near 81 KB, below
+// every size known to work. Stored progress and the challenge read endpoints
+// are not affected: only the match start message is trimmed.
+const MatchStartRemoteProgressCap = 96
+
+// CapChallengeProgressData returns data trimmed to at most max records, the
+// first ones in list order. Lists already within the bound are returned
+// unchanged, and a non-positive max disables the trim. The result never shares
+// its backing array with the input.
+func CapChallengeProgressData(data i.A, max int) i.A {
+	if max <= 0 || len(data) <= max {
+		return data
+	}
+	trimmed := make(i.A, max)
+	copy(trimmed, data[:max])
+	return trimmed
+}

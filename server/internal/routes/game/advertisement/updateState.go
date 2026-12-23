@@ -70,7 +70,8 @@ func UpdateState(w http.ResponseWriter, r *http.Request) {
 			challengeProgress = append(challengeProgress, i.A{userIdSingleStr, challengeShared.GetChallengeProgressData(user)})
 			sessions = append(sessions, sess)
 		}
-		for _, session := range sessions {
+		for index, session := range sessions {
+			progress := matchStartProgress(gameTitle, index, challengeProgress)
 			wss.SendOrStoreMessage(
 				session,
 				"MatchStartMessage",
@@ -80,7 +81,7 @@ func UpdateState(w http.ResponseWriter, r *http.Request) {
 					advStartTime,
 					userIdStr,
 					advEncoded,
-					challengeProgress,
+					progress,
 				},
 			)
 		}
