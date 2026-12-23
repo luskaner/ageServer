@@ -236,6 +236,34 @@ func shouldSendResultNotification(players, results []int32) bool {
 	return !(len(players) == 1 && len(results) == 1 && results[0] == reportResultIncomplete)
 }
 
+// isIncompleteReport reports whether every result of a report is the
+// "not final" code the client sends when the match is left or aborted.
+func isIncompleteReport(results []int32) bool {
+	if len(results) == 0 {
+		return false
+	}
+	for _, result := range results {
+		if result != reportResultIncomplete {
+			return false
+		}
+	}
+	return true
+}
+
+// hasFinalResult reports whether the stored per-player results describe a
+// finished match. Pending rows carry -1 and aborted reports carry 3.
+func hasFinalResult(results []int32) bool {
+	if len(results) == 0 {
+		return false
+	}
+	for _, result := range results {
+		if result == -1 || result == reportResultIncomplete {
+			return false
+		}
+	}
+	return true
+}
+
 func ReportMatch(w http.ResponseWriter, r *http.Request) {
 	var req reportMatchRequest
 	if err := i.Bind(r, &req); err != nil {
@@ -314,6 +342,22 @@ func ReportMatch(w http.ResponseWriter, r *http.Request) {
 		}
 		// A pending match only has a ladder when its queue was rated.
 		result.Rated = pending.LeaderboardID > 0
+	}
+	// A client that desyncs after the result was stored sends a late
+	// incomplete report ([3,3]) for the same match. Applying it would overwrite
+	// the stored results and the notification would then carry no winning team,
+	// which makes the client log "Reporting Desync". Keep the final result that
+	// is already stored and accept the report without a notification.
+	if isIncompleteReport(result.Results) && history.HasMatch(req.MatchID) {
+		if stored, ok := history.GetMatchWithPlayers(req.MatchID); ok && hasFinalResult(stored.Results) {
+			logger.Printf(
+				"party.reportMatch: match=%d ignored late incomplete report results=%v; stored results=%v kept\n",
+				req.MatchID, result.Results, stored.Results,
+			)
+			replays := replayDescriptorsFor(r, req.MatchID, reportMatchReplayKinds(models.G(r).Title()), false)
+			i.JSON(&w, reportMatchResponse(0, replays))
+			return
+		}
 	}
 	ratings, rated := history.ApplyResult(result)
 	if !history.HasMatch(req.MatchID) {

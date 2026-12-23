@@ -113,6 +113,86 @@ func TestReportMatchNotificationSkipsIncompleteSinglePlayer(t *testing.T) {
 	}
 }
 
+// A late incomplete report (all results 3) that arrives after a final result
+// was stored must keep the stored result and must not send another result
+// notification. The official service answers it with code 0.
+func TestReportMatchIgnoresLateIncompleteReportAfterFinalResult(t *testing.T) {
+	const matchID = 1920000400
+	g := newTestGame(t, game.AoE2)
+	h := gameHandler(game.AoE2)
+	host, hostSid := createUserAndSessionForGame(t, g, 76561198000000021, "host")
+	guest, guestSid := createUserAndSessionForGame(t, g, 76561198000000022, "guest")
+
+	report := func(sid string, results [2]int) {
+		t.Helper()
+		form := fmt.Sprintf(
+			"match_id=%d&profile_ids=[%d,%d]&results=[%d,%d]&teamIDs=[0,1]&race_ids=[1,2]&xpGained=[0,0]",
+			matchID, host.GetId(), guest.GetId(), results[0], results[1],
+		)
+		rr := doRequest(h, "POST", "/game/party/reportMatch", g, sid, form, nil)
+		if code := reportMatchResultCode(t, rr); code != 0 {
+			t.Fatalf("result code = %v, want 0", code)
+		}
+	}
+	queuedActions := func(sid string) []string {
+		t.Helper()
+		sess, ok := g.Sessions().GetById(sid)
+		if !ok {
+			t.Fatal("session not found")
+		}
+		sess.AddMessage(i.A{0, "TestSentinel", 0, i.A{}})
+		_, messages := sess.WaitForMessages(0)
+		actions := make([]string, 0, len(messages))
+		for _, message := range messages {
+			action, _ := message[1].(string)
+			actions = append(actions, action)
+		}
+		return actions
+	}
+	countNotifications := func(sid string, actions []string) int {
+		count := 0
+		for _, action := range actions {
+			if action == "GameResultNotificationMessage" {
+				count++
+			}
+		}
+		return count
+	}
+
+	report(hostSid, [2]int{0, 1})
+	for _, sid := range []string{hostSid, guestSid} {
+		if n := countNotifications(sid, queuedActions(sid)); n != 1 {
+			t.Fatalf("final report queued %d notifications for session %s, want 1", n, sid)
+		}
+	}
+
+	report(guestSid, [2]int{3, 3})
+	for _, sid := range []string{hostSid, guestSid} {
+		if n := countNotifications(sid, queuedActions(sid)); n != 0 {
+			t.Fatalf("late incomplete report queued %d notifications for session %s, want 0", n, sid)
+		}
+	}
+	stored, ok := g.MatchHistory().GetMatchWithPlayers(matchID)
+	if !ok {
+		t.Fatal("stored match not found")
+	}
+	if len(stored.Results) != 2 || stored.Results[0] != 0 || stored.Results[1] != 1 {
+		t.Fatalf("stored results = %v, want [0 1]", stored.Results)
+	}
+	if stored.WinnerTeam != 1 {
+		t.Fatalf("stored winner team = %d, want 1", stored.WinnerTeam)
+	}
+
+	// A complete duplicate report keeps the existing behavior: it is accepted
+	// and still sends the result notification.
+	report(hostSid, [2]int{0, 1})
+	for _, sid := range []string{hostSid, guestSid} {
+		if n := countNotifications(sid, queuedActions(sid)); n != 1 {
+			t.Fatalf("duplicate complete report queued %d notifications for session %s, want 1", n, sid)
+		}
+	}
+}
+
 // The Age titles support 8 players and Age of Mythology: Retold supports 12.
 // AoE IV's 16-slot advertisement override is lobby display metadata, not a
 // match size.

@@ -302,6 +302,31 @@ func TestShouldSendResultNotification(t *testing.T) {
 	}
 }
 
+func TestIncompleteReportDetection(t *testing.T) {
+	cases := []struct {
+		name     string
+		results  []int32
+		wantInc  bool
+		wantDone bool
+	}{
+		{name: "final win and loss", results: []int32{1, 0}, wantDone: true},
+		{name: "incomplete multiplayer", results: []int32{3, 3}, wantInc: true},
+		{name: "incomplete mixed", results: []int32{1, 3}},
+		{name: "pending", results: []int32{-1, -1}},
+		{name: "empty", results: nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isIncompleteReport(tc.results); got != tc.wantInc {
+				t.Fatalf("isIncompleteReport(%v) = %t, want %t", tc.results, got, tc.wantInc)
+			}
+			if got := hasFinalResult(tc.results); got != tc.wantDone {
+				t.Fatalf("hasFinalResult(%v) = %t, want %t", tc.results, got, tc.wantDone)
+			}
+		})
+	}
+}
+
 // A match the local player lost has no winning team, so slot 4 must stay empty.
 // The official service sends [] there and the client then reads the match as a
 // defeat; with a populated slot 4 it reads a victory and reports a desync.
