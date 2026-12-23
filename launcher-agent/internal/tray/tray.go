@@ -299,6 +299,6 @@ func (t *Tray) signalReady() { t.readyOnce.Do(func() { close(t.ready) }) }
 // The three seams below are where the library is reached. Everything above them
 // is the part of this package that has a decision in it.
 var (
-	newIconFn = func() trayIcon { return &systrayIcon{icon: systrayNew()} }
+	newIconFn = newSystrayIcon
 	newMenuFn = func() trayMenu { return &systrayMenu{menu: systrayNewMenu()} }
 )
