@@ -79,6 +79,7 @@ func UpdateState(w http.ResponseWriter, r *http.Request) {
 			if safeSessions[index] {
 				progress = safeChallengeProgress
 			}
+			progress = matchStartProgress(gameTitle, index, progress)
 			wss.SendOrStoreMessage(
 				session,
 				"MatchStartMessage",
