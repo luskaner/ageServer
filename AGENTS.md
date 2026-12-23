@@ -25,7 +25,7 @@ checklist that must be satisfied before a change is considered done.
   launcher: `gui/launcher/main` is the launcher, and it is what the archives ship
   as `launcher.exe`. Everything below is what those jobs do, so run it locally
   first.
-- CI pins Go 1.27.4, the same version as `go.work` and every `go.mod`.
+- CI pins Go 1.27.5, the same version as `go.work` and every `go.mod`.
 
 ## After every change
 

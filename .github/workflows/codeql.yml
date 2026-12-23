@@ -26,7 +26,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache-dependency-path: '**/go.sum'
       # The launcher embeds its frontend, and dist is not tracked: the Go build
       # below cannot compile it until the bundle exists.
