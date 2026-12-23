@@ -404,3 +404,131 @@ func TestMatchContentDownloadInvalid(t *testing.T) {
 		}
 	}
 }
+
+// TestMatchContentScenarioTruncatedHash_httptest reproduces issue #731: the
+// AoE2 DE custom-scenario transfer requests the digest from filePath truncated
+// to its first 13 hex chars followed by the advertised file name. The server
+// must serve that URL and still reject a wrong digest or name.
+func TestMatchContentScenarioTruncatedHash_httptest(t *testing.T) {
+	g := newMatchContentGame(t, game.AoE2, nil)
+	h := NewApiAgeOfEmpires().InitializeRoutes(game.AoE2, http.NotFoundHandler())
+	content := []byte("custom scenario bytes")
+	body, contentType := buildUploadBody(t, "kangba.aoe2scenario", content, "830719952", true, true)
+	rr := doRawRequest(h, "POST", "/api/MatchContent/", g, body, map[string]string{"Content-Type": contentType})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("upload code = %d want 200 body=%q", rr.Code, rr.Body.String())
+	}
+	metadata := doRawRequest(h, "GET", "/api/MatchContent/830719952", g, nil, nil)
+	if metadata.Code != http.StatusOK {
+		t.Fatalf("metadata code = %d body=%q", metadata.Code, metadata.Body.String())
+	}
+	var manifest matchManifest
+	if err := json.Unmarshal(metadata.Body.Bytes(), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.IsError || len(manifest.Files) != 1 {
+		t.Fatalf("invalid manifest: %+v", manifest)
+	}
+	f := manifest.Files[0]
+	u, err := url.Parse(f.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := strings.TrimPrefix(u.Path, "/api/MatchContent/830719952/file/")
+	if len(digest) != 32 {
+		t.Fatalf("filePath digest = %q want 32 hex chars", digest)
+	}
+	// The report shows the first 13 hex chars of the digest followed by the
+	// advertised file name; also cover other prefix lengths and the full digest.
+	for _, key := range []string{
+		digest[:13] + f.Name,
+		digest[:8] + f.Name,
+		digest + f.Name,
+	} {
+		dl := doRawRequest(h, "GET", "/api/MatchContent/830719952/file/"+key, g, nil, nil)
+		if dl.Code != http.StatusOK {
+			t.Fatalf("key %q code = %d want 200 body=%q", key, dl.Code, dl.Body.String())
+		}
+		if !bytes.Equal(dl.Body.Bytes(), content) {
+			t.Fatalf("key %q downloaded %q want %q", key, dl.Body.Bytes(), content)
+		}
+	}
+	// A wrong digest prefix or a wrong file name must still be rejected.
+	for _, key := range []string{
+		"0000000000000" + f.Name,
+		digest[:13] + "other.aoe2scenario",
+		f.Name,
+	} {
+		bad := doRawRequest(h, "GET", "/api/MatchContent/830719952/file/"+key, g, nil, nil)
+		if bad.Code != http.StatusNotFound {
+			t.Fatalf("invalid key %q code = %d want 404", key, bad.Code)
+		}
+	}
+	// The truncated form must also work when the advertised name has Unicode
+	// characters and spaces.
+	unicodeName := "Сохранение (Alex).aoe2scenario"
+	body, contentType = buildUploadBody(t, unicodeName, []byte("unicode scenario"), "830719953", true, true)
+	rr = doRawRequest(h, "POST", "/api/MatchContent/", g, body, map[string]string{"Content-Type": contentType})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("unicode upload code = %d want 200 body=%q", rr.Code, rr.Body.String())
+	}
+	metadata = doRawRequest(h, "GET", "/api/MatchContent/830719953", g, nil, nil)
+	if metadata.Code != http.StatusOK {
+		t.Fatalf("unicode metadata code = %d body=%q", metadata.Code, metadata.Body.String())
+	}
+	var unicodeManifest matchManifest
+	if err := json.Unmarshal(metadata.Body.Bytes(), &unicodeManifest); err != nil {
+		t.Fatal(err)
+	}
+	if unicodeManifest.IsError || len(unicodeManifest.Files) != 1 || unicodeManifest.Files[0].Name != unicodeName {
+		t.Fatalf("invalid unicode manifest: %+v", unicodeManifest)
+	}
+	uf := unicodeManifest.Files[0]
+	uPath, err := url.Parse(uf.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uDigest := strings.TrimPrefix(uPath.Path, "/api/MatchContent/830719953/file/")
+	if len(uDigest) != 32 {
+		t.Fatalf("unicode filePath digest = %q want 32 hex chars", uDigest)
+	}
+	dl := doRawRequest(h, "GET", "/api/MatchContent/830719953/file/"+url.PathEscape(uDigest[:13]+uf.Name), g, nil, nil)
+	if dl.Code != http.StatusOK || !bytes.Equal(dl.Body.Bytes(), []byte("unicode scenario")) {
+		t.Fatalf("unicode key code = %d body=%q", dl.Code, dl.Body.String())
+	}
+	// A stale truncated URL must not download a replacement uploaded under the
+	// same match id.
+	staleKey := digest[:13] + f.Name
+	body, contentType = buildUploadBody(t, "kangba.aoe2scenario", []byte("replacement custom scenario bytes"), "830719952", true, true)
+	rr = doRawRequest(h, "POST", "/api/MatchContent/", g, body, map[string]string{"Content-Type": contentType})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("replacement upload code = %d want 200 body=%q", rr.Code, rr.Body.String())
+	}
+	stale := doRawRequest(h, "GET", "/api/MatchContent/830719952/file/"+staleKey, g, nil, nil)
+	if stale.Code != http.StatusNotFound {
+		t.Fatalf("stale truncated key %q code = %d want 404", staleKey, stale.Code)
+	}
+	metadata = doRawRequest(h, "GET", "/api/MatchContent/830719952", g, nil, nil)
+	if metadata.Code != http.StatusOK {
+		t.Fatalf("replacement metadata code = %d body=%q", metadata.Code, metadata.Body.String())
+	}
+	if err := json.Unmarshal(metadata.Body.Bytes(), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.IsError || len(manifest.Files) != 1 {
+		t.Fatalf("invalid replacement manifest: %+v", manifest)
+	}
+	nf := manifest.Files[0]
+	nu, err := url.Parse(nf.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newDigest := strings.TrimPrefix(nu.Path, "/api/MatchContent/830719952/file/")
+	if newDigest == digest {
+		t.Fatal("replacement kept the same digest")
+	}
+	fresh := doRawRequest(h, "GET", "/api/MatchContent/830719952/file/"+newDigest[:13]+nf.Name, g, nil, nil)
+	if fresh.Code != http.StatusOK || !bytes.Equal(fresh.Body.Bytes(), []byte("replacement custom scenario bytes")) {
+		t.Fatalf("fresh key code = %d body=%q", fresh.Code, fresh.Body.String())
+	}
+}
