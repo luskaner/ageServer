@@ -1,0 +1,203 @@
+package challenge
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/luskaner/ageServer/common/game"
+	"github.com/luskaner/ageServer/server/internal/models"
+)
+
+type stubChallengeGame struct {
+	models.Game
+	title string
+	users models.Users
+}
+
+func (g stubChallengeGame) Title() string       { return g.title }
+func (g stubChallengeGame) Users() models.Users { return g.users }
+
+type stubChallengeUsers struct {
+	models.Users
+	byUserID    map[int32]models.User
+	byProfileID map[int32]models.User
+}
+
+func (u stubChallengeUsers) GetUserById(id int32) (models.User, bool) {
+	user, ok := u.byUserID[id]
+	return user, ok
+}
+
+func (u stubChallengeUsers) GetUserByProfileId(id int32) (models.User, bool) {
+	user, ok := u.byProfileID[id]
+	return user, ok
+}
+
+type stubChallengeUser struct {
+	models.User
+	progress *models.PersistentJsonData[*[]models.ChallengeProgress]
+}
+
+func (u stubChallengeUser) GetChallengeProgress() *models.PersistentJsonData[*[]models.ChallengeProgress] {
+	return u.progress
+}
+
+type stubChallengeSession struct {
+	models.Session
+	userID           int32
+	clientLibVersion uint16
+}
+
+func (s stubChallengeSession) GetUserId() int32            { return s.userID }
+func (s stubChallengeSession) GetClientLibVersion() uint16 { return s.clientLibVersion }
+
+type memUserStore struct{}
+
+func (memUserStore) Load() (map[string]models.StoredValue, error) {
+	return map[string]models.StoredValue{}, nil
+}
+func (memUserStore) Put(string, models.StoredValue) error { return nil }
+
+type staticProgressUpgrader struct {
+	models.InitialUpgradableDefaultData[*[]models.ChallengeProgress]
+	entries []models.ChallengeProgress
+}
+
+func (u staticProgressUpgrader) Default() *[]models.ChallengeProgress {
+	cp := make([]models.ChallengeProgress, len(u.entries))
+	copy(cp, u.entries)
+	return &cp
+}
+
+func newTestChallengeProgress(t *testing.T, entries []models.ChallengeProgress) *models.PersistentJsonData[*[]models.ChallengeProgress] {
+	t.Helper()
+	store, err := models.NewPersistentStringMap(memUserStore{})
+	if err != nil {
+		t.Fatalf("NewPersistentStringMap: %v", err)
+	}
+	data, err := models.NewPersistentJsonData[*[]models.ChallengeProgress](store, "challengeProgress", &staticProgressUpgrader{entries: entries})
+	if err != nil {
+		t.Fatalf("NewPersistentJsonData: %v", err)
+	}
+	return data
+}
+
+func decodeChallengeResponseRows(t *testing.T, body []byte) [][]any {
+	t.Helper()
+	var resp []any
+	if err := json.Unmarshal(body, &resp); err != nil {
+		t.Fatalf("unmarshal response %q: %v", string(body), err)
+	}
+	if len(resp) != 2 || resp[0] != float64(0) {
+		t.Fatalf("unexpected response envelope: %#v", resp)
+	}
+	rawRows, ok := resp[1].([]any)
+	if !ok {
+		t.Fatalf("rows element is %T, want []any", resp[1])
+	}
+	rows := make([][]any, len(rawRows))
+	for idx, raw := range rawRows {
+		row, ok := raw.([]any)
+		if !ok {
+			t.Fatalf("row %d is %T, want []any", idx, raw)
+		}
+		rows[idx] = row
+	}
+	return rows
+}
+
+func TestGetChallengeProgressAoE3LayoutByClientLib(t *testing.T) {
+	progress := newTestChallengeProgress(t, []models.ChallengeProgress{
+		{
+			"progressID":                            int64(7),
+			models.ChallengeProgressFieldDefinitionID: int64(561),
+			models.ChallengeProgressFieldCompletionCount: int64(1),
+			models.ChallengeProgressFieldProgress:   int64(0),
+			models.ChallengeProgressFieldExpiryTime: nil,
+			models.ChallengeProgressFieldLastCompletedTime: int64(1700000100),
+			models.ChallengeProgressFieldAssignedTime: int64(1700000000),
+		},
+	})
+	user := stubChallengeUser{progress: progress}
+	g := stubChallengeGame{
+		title: game.AoE3,
+		users: stubChallengeUsers{
+			byUserID: map[int32]models.User{10: user},
+		},
+	}
+
+	for _, tc := range []struct {
+		name     string
+		lib      uint16
+		wantCols int
+	}{
+		{"lib162", 162, 6},
+		{"lib194", 194, 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/game/challenge/getChallengeProgress", nil)
+			ctx := context.WithValue(req.Context(), models.GameContextKey, models.Game(g))
+			ctx = context.WithValue(ctx, "session", models.Session(stubChallengeSession{userID: 10, clientLibVersion: tc.lib}))
+			req = req.WithContext(ctx)
+
+			w := httptest.NewRecorder()
+			GetChallengeProgress(w, req)
+
+			rows := decodeChallengeResponseRows(t, w.Body.Bytes())
+			if len(rows) != 1 || len(rows[0]) != tc.wantCols {
+				t.Fatalf("AoE3 %s: got %d rows with %d cols, want 1 row with %d cols: %#v", tc.name, len(rows), len(rows[0]), tc.wantCols, rows)
+			}
+		})
+	}
+}
+
+func TestGetChallengeProgressByProfileIDUsesCallerLibraryAndPreservesProfileResolution(t *testing.T) {
+	targetProgress := newTestChallengeProgress(t, []models.ChallengeProgress{
+		{
+			"progressID":                            int64(99),
+			models.ChallengeProgressFieldDefinitionID: int64(888),
+			models.ChallengeProgressFieldCompletionCount: int64(0),
+			models.ChallengeProgressFieldProgress:   int64(2),
+			models.ChallengeProgressFieldExpiryTime: nil,
+			models.ChallengeProgressFieldLastCompletedTime: nil,
+			models.ChallengeProgressFieldAssignedTime: int64(1700000050),
+		},
+	})
+	targetUser := stubChallengeUser{progress: targetProgress}
+	g := stubChallengeGame{
+		title: game.AoE3,
+		users: stubChallengeUsers{
+			byProfileID: map[int32]models.User{2002: targetUser},
+		},
+	}
+
+	for _, tc := range []struct {
+		name     string
+		lib      uint16
+		wantCols int
+	}{
+		{"caller_lib162", 162, 6},
+		{"caller_lib194", 194, 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/game/challenge/getChallengeProgressByProfileID?profile_id=2002", nil)
+			ctx := context.WithValue(req.Context(), models.GameContextKey, models.Game(g))
+			ctx = context.WithValue(ctx, "session", models.Session(stubChallengeSession{userID: 10, clientLibVersion: tc.lib}))
+			req = req.WithContext(ctx)
+
+			w := httptest.NewRecorder()
+			GetChallengeProgressByProfileID(w, req)
+
+			rows := decodeChallengeResponseRows(t, w.Body.Bytes())
+			if len(rows) != 1 || len(rows[0]) != tc.wantCols {
+				t.Fatalf("AoE3 %s: got %#v, want 1 row with %d cols", tc.name, rows, tc.wantCols)
+			}
+			if rows[0][0] != float64(99) || rows[0][1] != float64(888) {
+				t.Fatalf("profile resolution returned wrong progress record: %#v", rows[0])
+			}
+		})
+	}
+}

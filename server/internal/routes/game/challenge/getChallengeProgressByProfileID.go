@@ -29,5 +29,9 @@ func GetChallengeProgressByProfileID(w http.ResponseWriter, r *http.Request) {
 		i.JSON(&w, i.A{0, i.A{}})
 		return
 	}
-	i.JSON(&w, i.A{0, shared.GetChallengeProgressData(user)})
+	var clientLibVersion uint16
+	if sess, hasSess := models.SessionOf(r); hasSess && sess != nil {
+		clientLibVersion = sess.GetClientLibVersion()
+	}
+	i.JSON(&w, i.A{0, shared.GetChallengeProgressDataFor(user, game.Title(), clientLibVersion)})
 }
