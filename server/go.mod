@@ -10,7 +10,7 @@ require (
 	github.com/knadh/koanf/providers/confmap v1.0.1
 	github.com/knadh/koanf/providers/file v1.2.1
 	github.com/knadh/koanf/v2 v2.4.1
-	github.com/luskaner/ageAPIServer v1.1.1
+	github.com/luskaner/ageAPIServer v1.1.2
 	github.com/luskaner/ageBattleServer v1.1.1
 	github.com/lxzan/gws v1.10.3
 	github.com/pelletier/go-toml/v2 v2.4.3
