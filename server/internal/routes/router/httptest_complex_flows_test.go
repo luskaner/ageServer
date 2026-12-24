@@ -590,15 +590,14 @@ func TestComplex_ReadSession_SessionDependent_Httptest(t *testing.T) {
 		t.Fatalf("session not found")
 	}
 	sess.AddMessage(i.A{int32(42), "hello"})
-	rr2 := doRequest(h, "POST", "/game/login/readSession", g, sid, "ack=0", nil)
-	t.Logf("✓ readSession con mensaje pendiente → %s", rr2.Body.String())
-	// el formato es "messageId,[[...]]" (JSON no array al primer nivel)
+	sess.AddMessage(i.A{int32(43), "world"})
+	rr2 := doRequest(h, "POST", "/game/login/readSession", g, sid, "ack=7", nil)
+	t.Logf("✓ readSession con mensajes pendientes → %s", rr2.Body.String())
+	// el formato es "messageId,[[...]]" (JSON no array al primer nivel) y el
+	// messageId avanza una vez por mensaje entregado: 7 + 2 = 9
 	bodyStr2 := strings.TrimSpace(rr2.Body.String())
-	if bodyStr2 == "" {
-		t.Fatalf("readSession body vacío")
-	}
-	if !strings.Contains(bodyStr2, "hello") {
-		t.Fatalf("readSession no devolvió el mensaje pendiente: %s", bodyStr2)
+	if want := `9,[[[42,"hello"],[43,"world"]]]`; bodyStr2 != want {
+		t.Fatalf("readSession body = %q, want %q", bodyStr2, want)
 	}
 	if rr2.Code != 200 {
 		t.Fatalf("readSession code %d", rr2.Code)
