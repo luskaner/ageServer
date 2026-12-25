@@ -8,20 +8,15 @@ import (
 	"github.com/luskaner/ageServer/server/internal/models"
 )
 
-type signItemsRequest struct {
-	itemRequest
-}
-
-// SignItems answers the signature covering the requested items.
+// SignItems answers the signature covering the crc the client computed.
 //
-// The signed payload is the itemIDs value exactly as it arrived, so the client
-// verifies against the very string it sent instead of against a re-serialisation
-// of the same list. That only holds when this server signed the request, so with
-// Sign off there is nothing to verify against and the reply is the same refusal
-// the official server gives: result code 2 and no signature.
+// The client sends the crc itself, not the items, so it is signed as received:
+// hashing it again would sign a value the client never verifies against. With
+// Sign off there is nothing to verify against and the reply is a refusal: result
+// code 2 and no signature.
 //
-// A list that does not parse is refused the same way: there is no item set to
-// speak of, so there is nothing to sign.
+// A missing or malformed crc is refused the same way instead of being signed as
+// 0. That is this server's choice: no official reply to such a request is known.
 //
 // If the requesting user's platform user ID is in SignConfigRuntime.PlatformUserIdExceptions,
 // the signing behavior is inverted: users in the exception list get the opposite
@@ -37,12 +32,14 @@ func SignItems(w http.ResponseWriter, r *http.Request) {
 		i.JSON(&w, i.A{2, ""})
 		return
 	}
-	var req signItemsRequest
-	if err := i.Bind(r, &req); err != nil {
+	// FormValue covers the crc arriving in the body, in the query string or, as
+	// AoE3 sometimes sends it, in both.
+	crc, err := strconv.ParseUint(r.FormValue("crc"), 10, 32)
+	if err != nil {
 		i.JSON(&w, i.A{2, ""})
 		return
 	}
-	signature, err := models.SignPayload([]byte(requestedItemIds(r)))
+	signature, err := models.SignTag(uint32(crc))
 	if err != nil {
 		i.JSON(&w, i.A{2, ""})
 		return
@@ -68,17 +65,4 @@ func isPlatformUserIdException(req *http.Request) bool {
 		}
 	}
 	return false
-}
-
-// requestedItemIds returns the itemIDs value verbatim, whether it arrived in the
-// form body or the query string. i.Bind has already parsed the form by the time
-// this runs.
-func requestedItemIds(r *http.Request) string {
-	if r.Method == http.MethodGet {
-		return r.URL.Query().Get("itemIDs")
-	}
-	if value := r.PostForm.Get("itemIDs"); value != "" {
-		return value
-	}
-	return r.URL.Query().Get("itemIDs")
 }

@@ -13,7 +13,7 @@ import (
 
 func signItems(t *testing.T) i.A {
 	t.Helper()
-	r := httptest.NewRequest(http.MethodPost, "/game/item/signItems", strings.NewReader("itemIDs=[1,2]"))
+	r := httptest.NewRequest(http.MethodPost, "/game/item/signItems", strings.NewReader("crc=2744748663"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	SignItems(w, r)
