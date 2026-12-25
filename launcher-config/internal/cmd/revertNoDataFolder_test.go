@@ -14,6 +14,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -89,9 +90,14 @@ func TestRunRevertWithoutTheGameDataFolderSucceedsAndClearsTheJournal(t *testing
 func TestRunRevertAllWithoutTheGameDataFolderSucceeds(t *testing.T) {
 	dataPath := absentGameDataPath(t)
 	forbidRevertCompensation(t)
-	seedJournal(t, "age2",
-		journal.KindUserCert, journal.KindMetadata, journal.KindProfiles, journal.KindGameCACert,
-		journal.KindHosts, journal.KindLocalCert)
+	kinds := []journal.Kind{
+		journal.KindMetadata, journal.KindProfiles, journal.KindGameCACert,
+		journal.KindHosts, journal.KindLocalCert,
+	}
+	if runtime.GOOS != "linux" {
+		kinds = append([]journal.Kind{journal.KindUserCert}, kinds...)
+	}
+	seedJournal(t, "age2", kinds...)
 	dir := t.TempDir()
 
 	_, exitCode := runRevert([]string{
