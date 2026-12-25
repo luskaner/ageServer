@@ -85,11 +85,12 @@ type MainUser struct {
 	steamTicketPlain   atomic.Bool
 }
 
-// EncodeStats encodes the value for the client's stats field.
+// EncodeStats encodes the value for the client's stats field. The profile
+// column is ProfileInfo.id (u.GetId()), not the account namespace (#737).
 func (u *MainUser) EncodeStats() i.A {
 	var result i.A
 	_ = u.GetAvatarStats().WithReadOnly(func(data *AvatarStats) error {
-		result = data.Encode(u.GetProfileId())
+		result = data.Encode(u.GetId())
 		return nil
 	})
 	return result
