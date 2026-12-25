@@ -151,10 +151,10 @@ func avatarRowsFromMessages(t *testing.T, messages []i.A) []i.A {
 
 func TestSetAvatarStatValuesLegacyOnePushPerStatAndProfileNamespace(t *testing.T) {
 	g := newTestGame(t, game.AoE2)
-	sid, user := newAvatarTestUser(t, g, 76561198000990101)
-	h := gameHandler(game.AoE2)
 	useSafeMode(t, i.SafeFalse)
 	useAvatarProgression(t, i.Progression{Enabled: false, AvatarStats: true})
+	sid, user := newAvatarTestUser(t, g, 76561198000990101)
+	h := gameHandler(game.AoE2)
 
 	body := "avatarStat_ids=%5B1%2C2%5D&values=%5B10%2C20%5D&updateTypes=%5B0%2C2%5D"
 	rr := doRequest(h, "POST", "/game/leaderboard/setAvatarStatValues", g, sid, body, nil)
@@ -237,10 +237,10 @@ func TestReportMatchAvatarStatsDisabledStoresMatchWithoutMutation(t *testing.T) 
 				i.A{1, "STAT_TOTAL_GAMES"},
 				i.A{2, "STAT_NUM_WINS"},
 			))
-			sid, user := newAvatarTestUser(t, g, uint64(76561198000990301+index))
-			h := gameHandler(game.AoE2)
 			useSafeMode(t, i.SafeFalse)
 			useAvatarProgression(t, tc.progression)
+			sid, user := newAvatarTestUser(t, g, uint64(76561198000990301+index))
+			h := gameHandler(game.AoE2)
 			before := avatarStatsSnapshot(t, user)
 			matchID := int64(7790001 + index)
 

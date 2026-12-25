@@ -8905,15 +8905,27 @@ paths:
       summary: Stores avatar statistic values
       description: 'Binds the parallel `avatarStat_ids`, `values` and `updateTypes`
 
-        arrays (equal lengths; the update type semantics are not modelled)
+        arrays (equal lengths). With `[Progression] Enabled=false` (the default)
 
-        and stores the stats. The AoM rewards STAT_GAUNTLET_REWARD_FAVOUR /
+        the legacy behavior stores the absolute values and ignores `updateTypes`.
 
-        _XP are never overwritten (fixed event rewards). Every stored stat is
+        With progressive mode enabled the endpoint answers `[0]` without storing
 
-        announced with an `AvatarStatsUpdatedMessage` frame carrying the
+        or announcing anything: arbitrary client stat writes are not proof of
 
-        updated rows. A safe session answers `[0]` without storing or
+        official progression, and the observed `updateTypes` values (AoE2 2;
+
+        AoE4 0/2; AoM 0) do not establish an absolute, delta or clamping
+
+        semantic. The AoM rewards STAT_GAUNTLET_REWARD_FAVOUR / _XP are never
+
+        overwritten (owned by the Gauntlet progression writer). In legacy mode
+
+        every changed stat is announced with one `AvatarStatsUpdatedMessage`
+
+        carrying one five-field row with empty-string metadata when absent, using
+
+        the profile id namespace. A safe session answers `[0]` without storing or
 
         announcing anything.
 
@@ -8978,10 +8990,13 @@ paths:
     post:
       tags:
       - Game
-      summary: Applies offline ladder progress (no-op)
+      summary: Applies offline ladder progress (evidence-gated no-op)
       description: Logs the form (avatarStat_ids/values/updateTypes) and answers `[0,
-        [], []]`; the offline deltas are discarded — the official capture answers
-        the same shape (applying them).
+        [], []]`; the offline deltas are discarded; only a local-only AoE2 capture
+        exists, so the official payload and side effects remain evidence-gated and
+        no stat is mutated in either legacy or progressive mode. A static response
+        model may later include `achievementsGranted`, coordinated with the
+        achievement progression issue and the atomic reward policy.
       operationId: gameApplyOfflineLeaderboardUpdates
       x-fidelity: Partial
       x-games:

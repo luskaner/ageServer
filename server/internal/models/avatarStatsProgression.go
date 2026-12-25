@@ -22,9 +22,10 @@ type AvatarStatChange struct {
 // setAvatarStatValues. The reviewed captures only establish the observed
 // values (AoE2: 2; AoE4: 0 and 2; AoM: 0) and those values do not prove an
 // absolute, delta or clamping semantic for any title. Every interpretation is
-// therefore disabled in progressive mode: unsupported updateTypes are ignored
-// and never persisted. When correlated evidence establishes a case, add it
-// here with its proven mode; the handler already enforces the policy.
+// therefore disabled: legacy mode keeps the historical set-absolute behavior
+// and progressive mode ignores client writes entirely, so an unsupported
+// updateTypes value is never persisted as official progression. When
+// correlated evidence establishes a case, add it here with its proven mode.
 func AvatarStatClientUpdateMode(gameID string, updateType int32) (AvatarStatUpdateMode, bool) {
 	_ = updateType
 	switch gameID {
