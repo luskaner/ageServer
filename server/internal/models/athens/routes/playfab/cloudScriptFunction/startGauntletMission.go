@@ -3,6 +3,7 @@ package cloudScriptFunction
 import (
 	"fmt"
 
+	i "github.com/luskaner/ageServer/server/internal"
 	"github.com/luskaner/ageServer/server/internal/models"
 	"github.com/luskaner/ageServer/server/internal/models/athens/user"
 	"github.com/luskaner/ageServer/server/internal/models/playfab"
@@ -20,6 +21,9 @@ type StartGauntletMissionFunction struct {
 }
 
 func (s *StartGauntletMissionFunction) RunTyped(_ models.Game, u models.User, parameters *StartGauntletMissionParameters) *StartGauntletMissionResult {
+	if i.ProgressionMasterEnabled() && !i.ProgressionActive(i.ProgressionPlayFabGauntlet) {
+		return nil
+	}
 	athensUser := u.(*user.User)
 	_ = athensUser.PlayfabData.WithReadWrite(func(data *user.Data) error {
 		progress := data.Challenge.Progress

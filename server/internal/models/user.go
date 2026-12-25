@@ -50,6 +50,7 @@ type User interface {
 	GetProfileInfo() *PersistentJsonData[*ProfileInfo]
 	GetAchievements() *PersistentJsonData[*Achievements]
 	GetOfficialData() *PersistentJsonData[*OfficialData]
+	GetProgression() *PersistentJsonData[*ProgressionState]
 	EncodeStats() i.A
 	EncodePresence(definitions PresenceDefinitions) i.A
 	// GetRating and SetRating expose the cached 1v1 random map rating that is
@@ -81,15 +82,17 @@ type MainUser struct {
 	officialProfile    *PersistentJsonData[*ProfileInfo]
 	achievements       *PersistentJsonData[*Achievements]
 	officialData       *PersistentJsonData[*OfficialData]
+	progression        *PersistentJsonData[*ProgressionState]
 	rating             atomic.Int32
 	steamTicketPlain   atomic.Bool
 }
 
-// EncodeStats encodes the value for the client's stats field.
+// EncodeStats encodes the value for the client's stats field. The profile
+// column is ProfileInfo.id (u.GetId()), not the account namespace (#737).
 func (u *MainUser) EncodeStats() i.A {
 	var result i.A
 	_ = u.GetAvatarStats().WithReadOnly(func(data *AvatarStats) error {
-		result = data.Encode(u.GetProfileId())
+		result = data.Encode(u.GetId())
 		return nil
 	})
 	return result
@@ -216,6 +219,15 @@ func (users *MainUsers) Generate(gameId string, persistentData *PersistentString
 		"officialData",
 		NewOfficialDataUpgradableDefaultData(),
 	)
+	var progression *PersistentJsonData[*ProgressionState]
+	if i.ProgressionMasterEnabled() {
+		progression = OpenPersistentJsonData[*ProgressionState](
+			persistentData,
+			identifier,
+			"progression",
+			NewProgressionUpgradableDefaultData(),
+		)
+	}
 	officialProfile := OpenPersistentJsonData[*ProfileInfo](
 		persistentData,
 		identifier,
@@ -295,6 +307,7 @@ func (users *MainUsers) Generate(gameId string, persistentData *PersistentString
 		officialProfile:    officialProfile,
 		achievements:       achievements,
 		officialData:       officialData,
+		progression:        progression,
 	}
 }
 
@@ -841,12 +854,36 @@ func (u *MainUser) GetProfileLevel() uint16 {
 	if info, ok := u.officialProfileInfo(); ok {
 		return info.Level
 	}
+	if i.ProgressionMasterEnabled() {
+		level := uint16(1)
+		if u.progression != nil {
+			_ = u.progression.WithReadOnly(func(state *ProgressionState) error {
+				if state != nil && state.Level > 0 {
+					level = state.Level
+				}
+				return nil
+			})
+		}
+		return level
+	}
 	return 9_999
 }
 
 func (u *MainUser) GetProfileExperience() uint32 {
 	if info, ok := u.officialProfileInfo(); ok {
 		return info.XP
+	}
+	if i.ProgressionMasterEnabled() {
+		var xp uint32
+		if u.progression != nil {
+			_ = u.progression.WithReadOnly(func(state *ProgressionState) error {
+				if state != nil {
+					xp = state.XP
+				}
+				return nil
+			})
+		}
+		return xp
 	}
 	return 0
 }
@@ -877,4 +914,8 @@ func (u *MainUser) GetAchievements() *PersistentJsonData[*Achievements] {
 
 func (u *MainUser) GetOfficialData() *PersistentJsonData[*OfficialData] {
 	return u.officialData
+}
+
+func (u *MainUser) GetProgression() *PersistentJsonData[*ProgressionState] {
+	return u.progression
 }

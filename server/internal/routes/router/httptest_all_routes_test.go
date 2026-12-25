@@ -64,7 +64,9 @@ func (f *fakeResources) Initialize(_ string, _ *models.ResourcesOpts) {
 		1, 1, "test_challenge", "", "Test", "Desc", "", 1, "{}", -1, -1, -1, 1000,
 	}}, "fake"}
 	// leaderboards.json must have at least 9 elements where index 8 is avatarStats array
-	f.arrayFiles["leaderboards.json"] = i.A{i.A{}, i.A{}, i.A{}, i.A{}, i.A{}, i.A{}, i.A{}, i.A{}, i.A{}}
+	if _, exists := f.arrayFiles["leaderboards.json"]; !exists {
+		f.arrayFiles["leaderboards.json"] = i.A{i.A{}, i.A{}, i.A{}, i.A{}, i.A{}, i.A{}, i.A{}, i.A{}, i.A{}}
+	}
 	// itemLocations: empty list means no locations, loop does zero iterations -> safe
 	f.arrayFiles["itemLocations.json"] = i.A{}
 	// presenceData: empty

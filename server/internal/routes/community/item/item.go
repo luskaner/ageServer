@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	i "github.com/luskaner/ageServer/server/internal"
+	"github.com/luskaner/ageServer/server/internal/models"
 	"github.com/luskaner/ageServer/server/internal/routes/community/shared"
 )
 
@@ -57,11 +58,32 @@ func GetInventoryByProfileIDs(w http.ResponseWriter, r *http.Request) {
 		Result:                   shared.OK(),
 		ItemInstancesByProfileID: make([]map[string][]any, 0, len(ids)),
 	}
+	progressive := i.ProgressionMasterEnabled()
+	var users models.Users
+	if progressive {
+		if game := models.G(r); game != nil {
+			users = game.Users()
+		}
+	}
 	for _, id := range ids {
 		// The quotes are part of the key the official service sends.
 		key := `"` + strconv.FormatInt(int64(id), 10) + `"`
+		instances := []any{}
+		if progressive && users != nil {
+			if user, ok := users.GetUserById(int32(id)); ok && user != nil && user.GetItems() != nil {
+				_ = user.GetItems().WithReadOnly(func(data *map[int32]*models.MainItem) error {
+					if data == nil {
+						return nil
+					}
+					for _, item := range *data {
+						instances = append(instances, item.Encode(int32(id)))
+					}
+					return nil
+				})
+			}
+		}
 		response.ItemInstancesByProfileID = append(response.ItemInstancesByProfileID,
-			map[string][]any{key: {}})
+			map[string][]any{key: instances})
 	}
 	i.JSON(&w, response)
 }

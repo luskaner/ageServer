@@ -64,6 +64,7 @@ The model in `models.go` mirrors `server/internal/config.go`. Do not invent keys
 | `[Mods]` | `Enabled`, `DBPath`, `UploadDir`, `MaxUploadSize`, `RequireAuthForRead`. The same library instance serves `/api/MatchContent/`, configured by `[CustomFiles]`; `DBPath` and `UploadDir` default under `resources/mods`. |
 | `[Api]` | `Enabled`, the master switch of the Age of Empires API tree. Off, those paths answer 404 here instead of the embedded library or the official service. It cannot be off while `[Mods] Enabled` is true. |
 | `[Replays]` | Replays uploaded by the game: `Enabled`, `MaxFileSize`, `MaxTotalSize`, `Expiry`. They are always stored under `<resources>/responses/cloud/<game>/replays`, so there is no `Folder`. `Expiry` `<= 0` keeps replays forever. |
+| `[Progression]` | Flat boolean table: `Enabled`, `XP`, `Ratings`, `Achievements`, `Challenges`, `Items`, `Currency`, `AvatarStats`, `PlayFabStory`, `PlayFabDaily`, `PlayFabGauntlet`, `PlayFabInventory`, `PlayFabPunchCard`. All default to `false`; `Enabled` is the master switch. |
 
 ### Battle servers
 

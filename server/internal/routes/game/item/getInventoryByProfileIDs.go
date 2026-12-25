@@ -26,15 +26,19 @@ func GetInventoryByProfileIDs(w http.ResponseWriter, r *http.Request) {
 	users := game.Users()
 	sess := models.SessionOrPanic(r)
 	userId := sess.GetUserId()
+	progressive := i.ProgressionMasterEnabled()
 	for j, profileId := range req.ProfileIDs.Data {
-		var itemsEncoded i.A
-		// Only return items for the user's own profile to avoid crash (AoE4) when looking another's player profile
-		// Make it for all games as a precaution
-		if userId == profileId {
-			if u, ok := users.GetUserById(profileId); ok {
+		itemsEncoded := i.A{}
+		// Legacy mode keeps the 2.1.0 own-profile-only behavior. Progressive
+		// mode resolves every requested profile independently from its own
+		// persistent inventory so one missing profile cannot empty another.
+		if progressive || userId == profileId {
+			if u, ok := users.GetUserById(profileId); ok && u.GetItems() != nil {
 				_ = u.GetItems().WithReadOnly(func(data *map[int32]*models.MainItem) error {
+					if data == nil {
+						return nil
+					}
 					for _, item := range *data {
-						// FIXME: Not all items should be shared with all users
 						itemsEncoded = append(itemsEncoded, item.Encode(profileId))
 					}
 					return nil

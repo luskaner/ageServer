@@ -80,6 +80,22 @@ export interface SafeConfig {
   PlatformUserIdExceptions: string[];
 }
 
+export interface ProgressionConfig {
+  Enabled: boolean;
+  XP: boolean;
+  Ratings: boolean;
+  Achievements: boolean;
+  Challenges: boolean;
+  Items: boolean;
+  Currency: boolean;
+  AvatarStats: boolean;
+  PlayFabStory: boolean;
+  PlayFabDaily: boolean;
+  PlayFabGauntlet: boolean;
+  PlayFabInventory: boolean;
+  PlayFabPunchCard: boolean;
+}
+
 export interface CustomFilesConfig {
   Enabled: boolean;
   Folder: string;
@@ -112,6 +128,7 @@ export interface AppConfig {
   GeneratePlatformUserId: boolean;
   Sign: SignConfig;
   Safe: SafeConfig;
+  Progression: ProgressionConfig;
   Authentication: 'required' | 'cached' | 'adaptive' | 'disabled';
   Internet: InternetConfig;
   Proxy: ProxyConfig;
@@ -165,6 +182,19 @@ export function fieldLabel(field: string): string {
   if (field === 'Sign.PlatformUserIdExceptions') return 'Platform user ID exceptions';
   if (field === 'Safe.Enabled') return 'Safe mode';
   if (field === 'Safe.PlatformUserIdExceptions') return 'Platform user ID exceptions';
+  if (field === 'Progression.Enabled') return 'Persistent progression';
+  if (field === 'Progression.XP') return 'XP and levels';
+  if (field === 'Progression.Ratings') return 'Rated ratings and seasons';
+  if (field === 'Progression.Achievements') return 'Achievements';
+  if (field === 'Progression.Challenges') return 'Challenges';
+  if (field === 'Progression.Items') return 'Items';
+  if (field === 'Progression.Currency') return 'Currency';
+  if (field === 'Progression.AvatarStats') return 'Avatar stats';
+  if (field === 'Progression.PlayFabStory') return 'AoM story missions';
+  if (field === 'Progression.PlayFabDaily') return 'AoM daily missions';
+  if (field === 'Progression.PlayFabGauntlet') return 'AoM Gauntlet';
+  if (field === 'Progression.PlayFabInventory') return 'AoM inventory';
+  if (field === 'Progression.PlayFabPunchCard') return 'AoM punch card';
   if (field === 'Internet.Enabled') return 'Internet access';
   if (field === 'Hosts') return 'Listeners';
   if (field === 'Hosts.Modern') return 'Regular listeners';

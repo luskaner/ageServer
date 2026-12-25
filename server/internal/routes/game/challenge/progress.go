@@ -91,6 +91,61 @@ func updateProgress(w http.ResponseWriter, r *http.Request) {
 		i.JSON(&w, i.A{2, i.A{}, i.A{}})
 		return
 	}
+	if i.ProgressionMasterEnabled() {
+		// Progressive mode never merges arbitrary client fields or appends
+		// records. Only a positive progress delta against an existing pending
+		// record is accepted; completionCount/lastCallTime are not trusted.
+		var changed []models.ChallengeProgress
+		err = user.GetChallengeProgress().WithReadWrite(func(data *[]models.ChallengeProgress) error {
+			if data == nil {
+				return nil
+			}
+			for _, next := range incoming {
+				progressID, hasProgressID := models.ChallengeProgressID(next)
+				definitionID, hasDefinitionID := models.ChallengeProgressDefinitionID(next)
+				amount, hasAmount := challengeInt64(next["progress"])
+				if !hasAmount {
+					amount, hasAmount = challengeInt64(next["completionCount"])
+				}
+				if !hasAmount || amount <= 0 {
+					continue
+				}
+				for _, entry := range *data {
+					entryProgressID, _ := models.ChallengeProgressID(entry)
+					entryDefinitionID, _ := models.ChallengeProgressDefinitionID(entry)
+					if hasProgressID && entryProgressID != progressID {
+						continue
+					}
+					if !hasProgressID && hasDefinitionID && entryDefinitionID != definitionID {
+						continue
+					}
+					if models.ChallengeProgressCompleted(entry) {
+						break
+					}
+					target := int64(1)
+					if targets := challengeTargets(game); targets != nil {
+						if value, ok := targets[entryDefinitionID]; ok {
+							target = value
+						}
+					}
+					models.ApplyChallengeProgressUpdate(entry, amount, target)
+					changed = append(changed, entry)
+					break
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			i.JSON(&w, i.A{2, i.A{}, i.A{}})
+			return
+		}
+		rows := make(i.A, 0, len(changed))
+		for _, entry := range changed {
+			rows = append(rows, models.EncodeChallengeProgressEntry(entry))
+		}
+		i.JSON(&w, i.A{0, rows, i.A{}})
+		return
+	}
 	err = user.GetChallengeProgress().WithReadWrite(func(data *[]models.ChallengeProgress) error {
 		if data == nil {
 			return nil
@@ -145,6 +200,13 @@ func updateProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	i.JSON(&w, i.A{0, i.A{}, i.A{}})
+}
+
+func challengeInt64(value any) (int64, bool) {
+	if value == nil {
+		return 0, false
+	}
+	return i.NumberToInt64(value)
 }
 
 func jsonKey(v any) string {

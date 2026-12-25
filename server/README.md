@@ -87,6 +87,22 @@ directory.
 The few configuration options are available in the [`config.toml`](resources/config/config.toml) file. The file is
 self-explanatory and should be easy to understand.
 
+### Progression and avatar stats
+
+The opt-in `[Progression]` table defaults every key to `false`. `Enabled=false` is the master opt-out and keeps the
+legacy 2.1.0 behavior (including its seeded avatar stats); category keys have no effect while the master is off.
+With `Enabled=true`, `AvatarStats=true` allows server-validated lifetime stats from finalized match reports only:
+new profiles start from an empty/evidence-based state, existing profiles are upgraded without resetting or relocking
+any stored stat, and each match id is recorded atomically with the profile's stats so repeated reports cannot count
+the match twice. Supported derivations are the obvious match-result counters (`STAT_TOTAL_GAMES`,
+`STAT_NUM_WINS`, the AoE3 ranked equivalents) and the documented career/score counter aliases; formulas without
+capture evidence (per-civ victories, ELO/offline stats, event/achievement stats, AoE4/AoM match derivations and the
+AoM `STAT_GAUNTLET_REWARD_XP`/`_FAVOUR` stats owned by the Gauntlet progression writer) stay disabled.
+`[Safe]` remains an independent per-session guard and takes precedence; match history is still stored when
+`AvatarStats` is disabled. Client `setAvatarStatValues` writes are not treated as official progression in
+progressive mode, and `/game/leaderboard/applyOfflineUpdates` stays an evidence-gated no-op because only a
+local-only capture exists. See the `[Progression]` section of [`config.toml`](resources/config/config.toml).
+
 ### Login
 
 The configuration file sent to the client upon login is `login.json` inside the game subdirectory in `resources/config`.
@@ -445,6 +461,58 @@ for every profile that logs in. The ladder listing and its `rankTotal` include
 those rows: a profile with 0 games is shown at the default rating until it
 plays its first ranked match. This is a deliberate product decision, not a
 missing filter.
+
+## Opt-in persistent progression
+
+`[Progression]` is a flat table of booleans, every one `false` by default. The
+master `Enabled` switch overrides every category key: with `Enabled = false` the
+server keeps the legacy 2.1.0 unlock-all/static-default policy exactly and does
+not create a progression document for a profile. The configurator exposes the
+same keys under its **Progression** page.
+
+| Key | Scope |
+| --- | --- |
+| `XP` | Server-authoritative profile XP and level from finalized matches. |
+| `Ratings` | New rated ELO/MMR, placement and season changes. Match history is still stored when off. |
+| `Achievements` | Server-validated achievement eligibility, earned rows and timestamps. |
+| `Challenges` | Pending challenge state and trusted match-driven progress. |
+| `Items` | RelicLink item ownership and the `/game` plus `/community` inventory projections. |
+| `Currency` | RelicLink reward currencies. |
+| `AvatarStats` | Lifetime/match avatar stats derived from trusted match reports. |
+| `PlayFabStory` | AoM Season0 story-mission state and rewards. |
+| `PlayFabDaily` | AoM DailySkirmishPlus reward transactions. |
+| `PlayFabGauntlet` | AoM labyrinth/run state, lives, mission completion and rewards. |
+| `PlayFabInventory` | Per-user AoM PlayFab item/blessing ownership. |
+| `PlayFabPunchCard` | AoM PunchCard holes and dates. |
+
+**Baseline and migration.** New profiles in progressive mode start from an
+evidence-based empty state: no seeded avatar stats, no completed challenge
+catalogue, no full item catalogue, no pre-completed AoM story missions and no
+Gauntlet run. Existing documents are upgraded in place and never reset or
+relocked: a stored challenge keeps its pending/completed state, stored items and
+avatar stats are preserved, and cached official data keeps being served
+independently of the local-earning flags. Back up the `userData` folder before
+enabling progression on an existing deployment if you need a rollback point;
+toggling a category later only affects future local writes, never stored state.
+
+**Safe and official sync.** `[Safe]` remains an independent per-session
+protection and takes precedence over local progression writes. Official
+background synchronization and cached official reads continue to work while
+categories are disabled.
+
+**Atomic rewards.** A reward transaction that touches several categories (for
+example a mission completion plus its item reward) is all-or-nothing: if any
+required category is disabled, no part of the reward is persisted. Match
+history, replays and the post-game response are always stored even when a reward
+category is disabled.
+
+**Evidence gates.** Formulas or triggers not established by reviewed captures
+stay disabled and documented: client `setAvatarStatValues` writes are ignored in
+progressive mode, AoE3 `challenge/updateProgress` cannot merge arbitrary fields
+or append records, `applyOfflineUpdates` routes remain static no-ops, AoM daily
+progress/read models and `GetPlayerCombinedInfo` inventory projections remain
+empty, and unproven achievement rules stay locked. The progressive XP curve and
+match XP formula are local server-side rules, not claimed official formulas.
 
 ## Docker
 

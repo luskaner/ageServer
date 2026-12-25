@@ -873,7 +873,70 @@ func (is *ItemsUpgradableDefaultData) markOwnedItemsSeen(items *map[int32]*MainI
 	}
 }
 
+func newMainItemFromDefinition(itemDefinition ItemDefinition) *MainItem {
+	if itemDefinition == nil {
+		return nil
+	}
+	var itemId int32
+	i.WithRng(func(rand *i.RandReader) {
+		for itemId = rand.Int32(); itemId < 100; {
+			itemId = rand.Int32()
+		}
+	})
+	metadata := ItemMetadata{}
+	var itemDeclaresNew bool
+	if md := itemDefinition.GetMetadata(); md != nil {
+		itemDeclaresNew = declaresNew(md)
+		if attrs := md.attributes; len(attrs) > 0 {
+			metadata.attributes = make(map[string]Attribute, len(attrs))
+			for k, v := range attrs {
+				// sigil_pos is written by the client through updateItemAttributes,
+				// so the position declared by the definition is not a valid
+				// starting value. is_new is per item: the instance carries the
+				// state, and it is set below.
+				if k == sigilPosAttributeKey || k == isNewAttributeKey {
+					continue
+				}
+				metadata.attributes[k] = v
+			}
+		}
+	}
+	// Items handed out by default are already seen: the client would
+	// otherwise show a new badge on every reward the profile owns.
+	if itemDeclaresNew {
+		metadata.markSeen()
+	}
+
+	// Starting sigil position of the Coat of Arms. updateItemAttributes
+	// overwrites it whenever the client changes the position.
+	if itemDefinition.GetId() == coatOfArmsDefinitionId {
+		metadata.UpdateAttribute(sigilPosAttributeKey, defaultSigilPos)
+	}
+	metadata.setDefaultEslot(itemDefinition.GetCategories())
+
+	return &MainItem{
+		id:               itemId,
+		metadata:         metadata,
+		itemDefinitionID: itemDefinition.GetId(),
+		locationID:       defaultItemLocationId(itemDefinition.GetId()),
+		durability:       1,
+		creationDate:     time.Now().UTC(),
+		// Either another item id or location id as defined in statically per game
+		tradeID: -1,
+		// Max value seen given it's a binary flag
+		permission:        63,
+		maxChargesPerItem: -1,
+	}
+}
+
 func (is *ItemsUpgradableDefaultData) Default() *map[int32]*MainItem {
+	itemsMap := make(map[int32]*MainItem)
+	// Progressive mode starts new profiles with an empty inventory instead of
+	// granting the whole catalogue. Existing profiles keep their stored items
+	// because they are upgraded, never rebuilt through Default.
+	if i.ProgressionMasterEnabled() {
+		return &itemsMap
+	}
 	var items []*MainItem
 	var itemPackCategory ItemCategory
 	for category := range is.definitions.IterCategories() {
@@ -886,59 +949,21 @@ func (is *ItemsUpgradableDefaultData) Default() *map[int32]*MainItem {
 		if itemPackCategory != nil && itemDefinition.GetCategories().ContainsOne(itemPackCategory) {
 			continue
 		}
-		var itemId int32
-		i.WithRng(func(rand *i.RandReader) {
-			for itemId = rand.Int32(); itemId < 100 || slices.ContainsFunc(items, func(item *MainItem) bool {
-				return item.GetId() == itemId
-			}); {
-			}
-		})
-		metadata := ItemMetadata{}
-		var itemDeclaresNew bool
-		if md := itemDefinition.GetMetadata(); md != nil {
-			itemDeclaresNew = declaresNew(md)
-			if attrs := md.attributes; len(attrs) > 0 {
-				metadata.attributes = make(map[string]Attribute, len(attrs))
-				for k, v := range attrs {
-					// sigil_pos is written by the client through updateItemAttributes,
-					// so the position declared by the definition is not a valid
-					// starting value. is_new is per item: the instance carries the
-					// state, and it is set below.
-					if k == sigilPosAttributeKey || k == isNewAttributeKey {
-						continue
-					}
-					metadata.attributes[k] = v
+		item := newMainItemFromDefinition(itemDefinition)
+		if item == nil {
+			continue
+		}
+		for slices.ContainsFunc(items, func(existing *MainItem) bool {
+			return existing.GetId() == item.GetId()
+		}) {
+			i.WithRng(func(rand *i.RandReader) {
+				for item.id = rand.Int32(); item.id < 100; {
+					item.id = rand.Int32()
 				}
-			}
+			})
 		}
-		// Items handed out by default are already seen: the client would
-		// otherwise show a new badge on every reward the profile owns.
-		if itemDeclaresNew {
-			metadata.markSeen()
-		}
-
-		// Starting sigil position of the Coat of Arms. updateItemAttributes
-		// overwrites it whenever the client changes the position.
-		if itemDefinition.GetId() == coatOfArmsDefinitionId {
-			metadata.UpdateAttribute(sigilPosAttributeKey, defaultSigilPos)
-		}
-		metadata.setDefaultEslot(itemDefinition.GetCategories())
-
-		items = append(items, &MainItem{
-			id:               itemId,
-			metadata:         metadata,
-			itemDefinitionID: itemDefinition.GetId(),
-			locationID:       defaultItemLocationId(itemDefinition.GetId()),
-			durability:       1,
-			creationDate:     time.Now().UTC(),
-			// Either another item id or location id as defined in statically per game
-			tradeID: -1,
-			// Max value seen given it's a binary flag
-			permission:        63,
-			maxChargesPerItem: -1,
-		})
+		items = append(items, item)
 	}
-	itemsMap := make(map[int32]*MainItem)
 	for _, item := range items {
 		itemsMap[item.GetId()] = item
 	}

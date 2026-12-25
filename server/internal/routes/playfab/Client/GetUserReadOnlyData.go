@@ -38,7 +38,10 @@ func getValue(key string, userData *user.Data) any {
 	case key == "CurrentGauntletLabyrinth":
 		return nullableData(userData.Challenge.Labyrinth.ToValue())
 	case strings.HasPrefix(key, "Mission_Season0_"):
-		storyMission := userData.StoryMissions[key]
+		storyMission, exists := userData.StoryMissions[key]
+		if !exists {
+			return nil
+		}
 		return storyMission.ToValue()
 	default:
 		return nil

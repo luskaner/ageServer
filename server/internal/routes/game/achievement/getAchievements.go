@@ -25,6 +25,22 @@ func GetAchievements(w http.ResponseWriter, r *http.Request) {
 				return nil
 			})
 		}
+	} else if i.ProgressionMasterEnabled() {
+		// Progressive mode returns only the achievements the profile actually
+		// earned. Safe mode keeps its per-session protection and returns none.
+		if userFound && !models.SafeForRequest(r) {
+			if store := user.GetAchievements(); store != nil {
+				_ = store.WithReadOnly(func(data *models.Achievements) error {
+					if data == nil {
+						return nil
+					}
+					for _, row := range data.Rows {
+						earned = append(earned, i.A{row.ID, row.AchievedDate})
+					}
+					return nil
+				})
+			}
+		}
 	} else if i.Authentication != "disabled" {
 		// An authenticated server must not invent local achievement progress
 		// before the official refresh has stored it.

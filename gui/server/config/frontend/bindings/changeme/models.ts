@@ -61,12 +61,33 @@ export interface ConfigFile {
     "validationErrors": ValidationError[] | null;
 }
 
+/**
+ * ProgressionConfiguration is the opt-in persistent progression contract. All
+ * keys default to false and Enabled is the master switch.
+ */
+export interface ProgressionConfiguration {
+    "Enabled": boolean;
+    "XP": boolean;
+    "Ratings": boolean;
+    "Achievements": boolean;
+    "Challenges": boolean;
+    "Items": boolean;
+    "Currency": boolean;
+    "AvatarStats": boolean;
+    "PlayFabStory": boolean;
+    "PlayFabDaily": boolean;
+    "PlayFabGauntlet": boolean;
+    "PlayFabInventory": boolean;
+    "PlayFabPunchCard": boolean;
+}
+
 export interface Configuration {
     "Log": boolean;
     "GeneratePlatformUserId": boolean;
     "Hosts": HostsConfiguration;
     "Sign": SignConfig;
     "Safe": SafeConfig;
+    "Progression": ProgressionConfiguration;
     "Authentication": string;
     "Internet": InternetConfiguration;
     "Proxy": ProxyConfiguration;

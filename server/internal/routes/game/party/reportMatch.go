@@ -405,13 +405,29 @@ func ReportMatch(w http.ResponseWriter, r *http.Request) {
 		rated,
 		strings.Join(updates, " "),
 	)
+	// Server-validated avatar-stat progression runs only after the match is
+	// persisted, only when [Progression] Enabled/AvatarStats is on, and never
+	// for a safe profile. The updates are atomic and idempotent per match id,
+	// so repeated client reports cannot count the same match twice.
+	avatarStatChanges := models.ApplyMatchAvatarStats(models.G(r), result)
+	for _, change := range avatarStatChanges {
+		session, found := models.G(r).Sessions().GetByUserId(change.ProfileID)
+		if !found {
+			continue
+		}
+		for _, stat := range change.Stats {
+			row := stat.Encode(change.ProfileID)
+			wss.SendOrStoreMessage(session, "AvatarStatsUpdatedMessage", i.A{i.A{row}})
+		}
+	}
 	// The official service answers every completed report with the result
 	// notification, rated or not: the post-game screen waits for it and stays on
 	// "Retrieving…" until it arrives. An unrated match simply carries the
 	// default rating. A single-player incomplete report is not a completed
 	// match and is not notified.
+	progressionResult := models.ApplyMatchProgression(models.G(r), result, models.ProgressionLedgerKey(result, ""))
 	if shouldSendResultNotification(result.Players, result.Results) {
-		notification := gameResultNotification(models.G(r).Title(), result, ratings, statGroupIDs)
+		notification := gameResultNotification(models.G(r).Title(), result, ratings, statGroupIDs, progressionResult)
 		for _, profile := range result.Players {
 			if session, found := models.G(r).Sessions().GetByUserId(profile); found {
 				wss.SendOrStoreMessage(session, "GameResultNotificationMessage", notification)
@@ -419,10 +435,43 @@ func ReportMatch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	replays := replayDescriptorsFor(r, req.MatchID, reportMatchReplayKinds(models.G(r).Title()), false)
-	i.JSON(&w, reportMatchResponse(0, replays))
+	response := reportMatchResponse(0, replays)
+	response = applyProgressionToReportMatchResponse(response, progressionResult)
+	i.JSON(&w, response)
 }
 
-func gameResultNotification(title string, match models.MatchResult, ratings map[int32]*models.PlayerRating, statGroupIDs map[int32]int32) i.A {
+// applyProgressionToReportMatchResponse fills the evidenced AoE4 multiplayer
+// progression slots: slot 7 carries the seven-field challenge rows and slot 13
+// the two-field progress results. Other titles and disabled categories keep
+// the legacy empty slots.
+func applyProgressionToReportMatchResponse(response i.A, result models.ProgressionMatchResult) i.A {
+	if len(response) < 16 {
+		return response
+	}
+	var challengeRows i.A
+	var progressResults i.A
+	for _, entries := range result.Challenges {
+		for _, entry := range entries {
+			challengeRows = append(challengeRows, models.EncodeChallengeProgressEntry(entry))
+			definitionID, _ := models.ChallengeProgressDefinitionID(entry)
+			progress, _ := entry[models.ChallengeProgressFieldProgress]
+			progressResults = append(progressResults, i.A{definitionID, progress})
+		}
+	}
+	if len(challengeRows) > 0 {
+		response[7] = challengeRows
+	}
+	if len(progressResults) > 0 {
+		response[13] = progressResults
+	}
+	return response
+}
+
+func gameResultNotification(title string, match models.MatchResult, ratings map[int32]*models.PlayerRating, statGroupIDs map[int32]int32, progressionResults ...models.ProgressionMatchResult) i.A {
+	var progression models.ProgressionMatchResult
+	if len(progressionResults) > 0 {
+		progression = progressionResults[0]
+	}
 	matchTypeID := match.MatchType
 	if matchTypeID <= 0 {
 		if queueID, ok := models.QueueIDFromQueueType(match.QueueType); ok {
@@ -456,6 +505,9 @@ func gameResultNotification(title string, match models.MatchResult, ratings map[
 		xpGained := int32(0)
 		if idx < len(match.XPGained) {
 			xpGained = match.XPGained[idx]
+		}
+		if awarded, ok := progression.XP[profileID]; ok {
+			xpGained = int32(awarded)
 		}
 		counters := ""
 		if idx < len(match.Counters) {

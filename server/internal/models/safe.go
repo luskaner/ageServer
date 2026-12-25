@@ -39,3 +39,21 @@ func PlatformUserIdForRequest(r *http.Request) uint64 {
 	}
 	return user.GetPlatformUserID()
 }
+
+// SafeForUser resolves [Safe] for a profile outside a request (for example a
+// background match-derived progression write). A connected session supplies
+// its official flag; a profile without a session is treated as non-official,
+// which is only safe when [Safe] Enabled resolves to true or the platform user
+// is listed in the exception inversion.
+func SafeForUser(game Game, user User) bool {
+	if user == nil {
+		return false
+	}
+	official := false
+	if game != nil && game.Sessions() != nil {
+		if sess, ok := game.Sessions().GetByUserId(user.GetId()); ok && sess != nil {
+			official = sess.Official()
+		}
+	}
+	return i.SafeEnabled(official, user.GetPlatformUserID())
+}
