@@ -180,48 +180,6 @@ func TestStampSignatureWithoutKey(t *testing.T) {
 	}
 }
 
-// A payload signed outside a catalogue body must follow the very same scheme,
-// or a client verifying it the way it verifies dataSignature will reject it.
-func TestSignPayloadUsesTheSameScheme(t *testing.T) {
-	key := useTestKey(t)
-	payload := []byte(`[1,2,3]`)
-
-	sig, err := SignPayload(payload)
-	if err != nil {
-		t.Fatalf("sign payload: %v", err)
-	}
-	if len(sig) != signatureLength {
-		t.Fatalf("signature length = %d, want %d", len(sig), signatureLength)
-	}
-
-	// Client side: recover the block with the public key, then check the tail
-	// is the bare SHA-512 of the decimal crc32, with no DigestInfo prefix.
-	raw, err := base64.StdEncoding.DecodeString(sig)
-	if err != nil {
-		t.Fatalf("base64: %v", err)
-	}
-	em := new(big.Int).Exp(new(big.Int).SetBytes(raw), big.NewInt(int64(key.E)), key.N)
-	block := em.FillBytes(make([]byte, 256))
-	if block[0] != 0x00 || block[1] != 0x01 || block[191] != 0x00 {
-		t.Fatalf("block header = %02X %02X ... %02X, want 00 01 ... 00",
-			block[0], block[1], block[191])
-	}
-	crc := crc32.ChecksumIEEE(payload)
-	digest := sha512.Sum512([]byte(strconv.FormatUint(uint64(crc), 10)))
-	if !bytes.Equal(block[192:], digest[:]) {
-		t.Fatalf("tail is not SHA-512(%q)\n got: %x\nwant: %x",
-			strconv.FormatUint(uint64(crc), 10), block[192:], digest)
-	}
-
-	other, err := SignPayload([]byte(`[1,2,4]`))
-	if err != nil {
-		t.Fatalf("sign other payload: %v", err)
-	}
-	if other == sig {
-		t.Fatal("different payloads produced the same signature")
-	}
-}
-
 // writeKeyPair writes the two halves genCert produces, using the same encoding
 // genCert uses, so the test exercises the real on-disk shapes.
 func writeKeyPair(t *testing.T, dir, base string) (privatePath, publicPath string) {

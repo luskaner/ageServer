@@ -80,7 +80,7 @@ func TestRouteExpectedValues_Httptest(t *testing.T) {
 					t.Fatalf("getItemLoadouts len %d", len(arr))
 				}
 			}},
-			{"signItems", game.AoE2, "POST", "/game/item/signItems", "itemIDs=[1,2]", 2, nil},
+			{"signItems", game.AoE2, "POST", "/game/item/signItems", "crc=2744748663", 2, nil},
 			{"getItemPrices", game.AoE2, "GET", "/game/item/getItemPrices", "", 0, nil},
 			{"getScheduledSaleAndItems", game.AoE2, "GET", "/game/item/getScheduledSaleAndItems", "", 0, nil},
 			{"getPersonalizedSaleItems", game.AoE2, "GET", "/game/item/getPersonalizedSaleItems", "", 0, nil},
