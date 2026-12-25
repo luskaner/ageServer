@@ -370,6 +370,62 @@ func TestReportMatchAvatarStatsRespectsSafe(t *testing.T) {
 	}
 }
 
+func TestApplyOfflineUpdatesRemainsEvidenceGatedNoOp(t *testing.T) {
+	g := newTestGameWithResourceSetup(t, game.AoE2, leaderboardDefinitionsWithStats(
+		i.A{1, "STAT_TOTAL_GAMES"},
+		i.A{2, "STAT_NUM_WINS"},
+	))
+	useSafeMode(t, i.SafeFalse)
+	useAvatarProgression(t, i.Progression{Enabled: true, AvatarStats: true})
+	sid, user := newAvatarTestUser(t, g, 76561198000990601)
+	h := gameHandler(game.AoE2)
+	before := avatarStatsSnapshot(t, user)
+
+	body := "avatarStat_ids=%5B1%2C2%5D&values=%5B10%2C20%5D&updateTypes=%5B0%2C2%5D&achievementsGranted=%5B%5D"
+	rr := doRequest(h, "POST", "/game/leaderboard/applyOfflineUpdates", g, sid, body, nil)
+	if rr.Code != 200 {
+		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	var response []any
+	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
+		t.Fatalf("response is not JSON: %v", err)
+	}
+	if len(response) != 3 || response[0].(float64) != 0 {
+		t.Fatalf("response=%s, want [0, [], []]", rr.Body.String())
+	}
+	if errs := response[1].([]any); len(errs) != 0 {
+		t.Fatalf("updates=%v, want empty", response[1])
+	}
+	if errs := response[2].([]any); len(errs) != 0 {
+		t.Fatalf("extra=%v, want empty", response[2])
+	}
+	if after := avatarStatsSnapshot(t, user); after != before {
+		t.Fatalf("applyOfflineUpdates mutated stats: before=%s after=%s", before, after)
+	}
+}
+
+func TestAvatarStatsDisabledDoesNotGateCustomizationMetadata(t *testing.T) {
+	g := newTestGame(t, game.AoE2)
+	useSafeMode(t, i.SafeFalse)
+	useAvatarProgression(t, i.Progression{Enabled: true, AvatarStats: false})
+	sid, user := newAvatarTestUser(t, g, 76561198000990701)
+	h := gameHandler(game.AoE2)
+	rr := doRequest(h, "POST", "/game/account/setAvatarMetadata", g, sid, "metadata=custom", nil)
+	if rr.Code != 200 {
+		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	var metadata string
+	if err := user.GetAvatarMetadata().WithReadOnly(func(value *string) error {
+		metadata = *value
+		return nil
+	}); err != nil {
+		t.Fatalf("read avatar metadata: %v", err)
+	}
+	if metadata != "custom" {
+		t.Fatalf("avatar metadata = %q, want custom", metadata)
+	}
+}
+
 func jsonArray(values ...int64) string {
 	encoded, _ := json.Marshal(values)
 	return string(encoded)
