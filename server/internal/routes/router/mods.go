@@ -13,7 +13,7 @@ import (
 // Empires hosts. They are matched in one place, not registered one by one on
 // the mux: the library normalises the casing and the trailing slash itself, and
 // a ServeMux pattern cannot match both /api/v4/Mods and /api/v4/mods.
-var modsRoots = []string{"/api/v4", "/api/v1", "/poll"}
+var modsRoots = []string{"/api/v4", "/api/v1", "/poll", "/textmoderation"}
 
 // matchContentRoot is the savegame/replay tree the same library serves. It is
 // separate from modsRoots because it is also mounted on the game host and never

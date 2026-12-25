@@ -223,13 +223,13 @@ Expiry = '-1s'
 # CONFIGURING THE API TREE
 [Api]
 # Whether this server serves the public Age of Empires API on its hosts: the
-# mods API and the /api/MatchContent/ endpoints. With it disabled those paths
+# mods API, /textmoderation and the /api/MatchContent/ endpoints. With it disabled those paths
 # answer 404 here, without the embedded library and without forwarding them to
 # the official service. It cannot be disabled while [Mods] Enabled is true.
 Enabled = true
 
 # CONFIGURING THE MODS API
-# Serves /api/v4/Mods/..., /api/v1/Mods/... and /Poll/... on the Age of Empires
+# Serves /api/v4/Mods/..., /api/v1/Mods/..., /Poll/... and /textmoderation on the Age of Empires
 # hosts with the embedded ageAPIServer library and its own SQLite database,
 # instead of forwarding them to the official service. Without internet those
 # paths used to answer 404; with it they keep working as before.

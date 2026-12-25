@@ -132,6 +132,75 @@ func TestDispatcherTitleAndHost(t *testing.T) {
 	}
 }
 
+func TestDispatcherAPITreesRoutePollCasingsAndModeration(t *testing.T) {
+	served := map[string][]string{
+		common.ApiAgeOfEmpires: {"age2"},
+		common.CdnAgeOfEmpires: {"age2"},
+	}
+	games := map[string]models.Game{"age2": &dispatcherGame{title: "age2"}}
+	var gotPath, gotMethod, gotBody string
+	handlers := map[string]http.Handler{"age2": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		gotPath, gotMethod, gotBody = r.URL.Path, r.Method, string(body)
+		w.WriteHeader(http.StatusOK)
+	})}
+	resolver := &GameResolver{
+		GameSet:         mapset.NewThreadUnsafeSet[string]("age2"),
+		DomainToGameIDs: served,
+		UnservedHosts:   map[string]bool{},
+		Games:           games,
+	}
+	dispatcher := NewDispatcher(handlers, resolver)
+
+	for _, path := range []string{"/poll/list", "/Poll/list", "/poll/11111111-1111-1111-1111-111111111111", "/Poll/11111111-1111-1111-1111-111111111111"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Host = common.ApiAgeOfEmpires
+		rr := httptest.NewRecorder()
+		dispatcher.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK || gotMethod != http.MethodGet || gotPath != path {
+			t.Fatalf("%s = %d reached %s %s, want 200 GET %s", path, rr.Code, gotMethod, gotPath, path)
+		}
+	}
+
+	body := `{"conversationId":"conv-1","includeResponse":true,"language":"en-US","textContent":"hello","textType":"SanitisationUsername"}`
+	req := httptest.NewRequest(http.MethodPost, "/textmoderation", strings.NewReader(body))
+	req.Host = common.ApiAgeOfEmpires
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	dispatcher.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || gotMethod != http.MethodPost || gotPath != "/textmoderation" {
+		t.Fatalf("POST /textmoderation = %d reached %s %s", rr.Code, gotMethod, gotPath)
+	}
+	if gotBody != body {
+		t.Fatalf("moderation body = %q, want %q", gotBody, body)
+	}
+}
+
+func TestDispatcherKeepsPoll404OnTheCDN(t *testing.T) {
+	served := map[string][]string{common.CdnAgeOfEmpires: {"age2"}}
+	games := map[string]models.Game{"age2": &dispatcherGame{title: "age2"}}
+	handlers := map[string]http.Handler{"age2": http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})}
+	resolver := &GameResolver{
+		GameSet:         mapset.NewThreadUnsafeSet[string]("age2"),
+		DomainToGameIDs: served,
+		UnservedHosts:   map[string]bool{},
+		Games:           games,
+	}
+	dispatcher := NewDispatcher(handlers, resolver)
+
+	for _, path := range []string{"/Poll/list", "/poll/list", "/textmoderation"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Host = common.CdnAgeOfEmpires
+		rr := httptest.NewRecorder()
+		dispatcher.ServeHTTP(rr, req)
+		if rr.Code != http.StatusNotFound {
+			t.Fatalf("CDN %s = %d, want 404", path, rr.Code)
+		}
+	}
+}
+
 func TestDispatcherCDNUnknownMarkerFallsBackToTheHost(t *testing.T) {
 	games := map[string]models.Game{"age2": &dispatcherGame{title: "age2"}}
 	handlers := map[string]http.Handler{"age2": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
