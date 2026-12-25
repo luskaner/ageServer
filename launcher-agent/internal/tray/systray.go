@@ -12,6 +12,17 @@ var (
 	systrayNewMenu = systray.NewMenu
 )
 
+// newSystrayIcon builds the icon behind the trayIcon interface. The library
+// reports a creation failure as an error; the tray reports it the same way as
+// any other platform without a notification area, through the recover in serve.
+func newSystrayIcon() trayIcon {
+	icon, err := systrayNew(nil)
+	if err != nil {
+		panic(err)
+	}
+	return &systrayIcon{icon: icon}
+}
+
 // The three interfaces below are the whole of what the agent asks of a system
 // tray, and nothing more.
 //

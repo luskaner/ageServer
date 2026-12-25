@@ -58,6 +58,8 @@ var (
 	systrayNewMenu = func() *systrayMenu { return &systrayMenu{} }
 )
 
+func newSystrayIcon() trayIcon { return systrayNew() }
+
 var (
 	_ trayIcon = (*systrayIcon)(nil)
 	_ trayMenu = (*systrayMenu)(nil)
