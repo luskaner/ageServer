@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -286,6 +288,40 @@ func TestChatChannelLeaveNotifiesMembersOnly_Httptest(t *testing.T) {
 	_ = uB
 }
 
+// TestSendTextSkipsMembersWithoutSession_Httptest checks that a member whose
+// session expired while it was in the channel does not stop the message from
+// reaching the others.
+func TestSendTextSkipsMembersWithoutSession_Httptest(t *testing.T) {
+	g := chatChannelTestGame(t)
+	h := gameHandler(game.AoE3)
+	_, senderSid := createUserAndSessionForGame(t, g, 76561198000006001, "sender")
+	_, expiredSid := createUserAndSessionForGame(t, g, 76561198000006002, "expired")
+	_, otherSid := createUserAndSessionForGame(t, g, 76561198000006003, "other")
+	for _, sid := range []string{senderSid, expiredSid, otherSid} {
+		joinChannel(t, h, g, sid, testChannelID)
+	}
+	// Expiry removes the session but not the channel membership.
+	g.Sessions().Delete(expiredSid)
+
+	rr := doRequest(h, "POST", "/game/chat/sendText", g, senderSid,
+		fmt.Sprintf("chatroomID=%d&message=hello", testChannelID), nil)
+	if body := strings.TrimSpace(rr.Body.String()); body != "[0]" {
+		t.Fatalf("sendText response = %q, want [0]", body)
+	}
+
+	for name, sid := range map[string]string{"sender": senderSid, "other": otherSid} {
+		received := 0
+		for _, raw := range readSessionMessages(t, h, g, sid) {
+			if push, ok := raw.(i.A); ok && len(push) > 1 && push[1] == "ChannelChatMessage" {
+				received++
+			}
+		}
+		if received != 1 {
+			t.Errorf("%s received %d channel messages, want 1", name, received)
+		}
+	}
+}
+
 // TestChatChannelLoginDropsStaleMemberships_Httptest checks the other half of
 // "Channels might show incorrect number of people inside": when the game is
 // closed without logging out (crash, force close, expired session) the player
@@ -325,5 +361,56 @@ func TestChatChannelLoginDropsStaleMemberships_Httptest(t *testing.T) {
 	leaves := channelAnnouncements(t, readSessionMessages(t, h, g, sidB), fmt.Sprint(testChannelID))["ChannelLeaveMessage"]
 	if len(leaves) != 1 || leaves[0] != uA.GetId() {
 		t.Fatalf("remaining member leave deltas = %v, want exactly [%d]", leaves, uA.GetId())
+	}
+}
+
+// TestSendTextChannelMessageLayout_Httptest checks every position of the
+// ChannelChatMessage push for both AoE3 layouts: clients from lib194 on get the
+// message in slots 3 and 4 and an empty slot 5, older ones get four fields.
+func TestSendTextChannelMessageLayout_Httptest(t *testing.T) {
+	const message = "hello there"
+	g := chatChannelTestGame(t)
+	h := gameHandler(game.AoE3)
+	sender, senderSid := createUserAndSessionForGame(t, g, 76561198000005001, "sender")
+	modern, modernSid := createUserAndSessionForGame(t, g, 76561198000005002, "modern")
+	legacy, legacySid := createUserAndSessionForGame(t, g, 76561198000005003, "legacy")
+	// The helper signs in with lib200, which the sender keeps. Replace the other
+	// sessions, because a push goes to any session of the user.
+	g.Sessions().Delete(modernSid)
+	g.Sessions().Delete(legacySid)
+	modernSid = g.Sessions().Create(modern.GetId(), i.V194)
+	legacySid = g.Sessions().Create(legacy.GetId(), i.V194-1)
+	for _, sid := range []string{senderSid, modernSid, legacySid} {
+		joinChannel(t, h, g, sid, testChannelID)
+	}
+
+	rr := doRequest(h, "POST", "/game/chat/sendText", g, senderSid,
+		fmt.Sprintf("chatroomID=%d&message=%s", testChannelID, url.QueryEscape(message)), nil)
+	if body := strings.TrimSpace(rr.Body.String()); body != "[0]" {
+		t.Fatalf("sendText response = %q, want [0]", body)
+	}
+
+	channel, senderID := fmt.Sprint(testChannelID), fmt.Sprint(sender.GetId())
+	for name, tc := range map[string]struct {
+		sid       string
+		recipient int32
+		want      i.A
+	}{
+		"lib200":        {senderSid, sender.GetId(), i.A{channel, senderID, "", message, message, ""}},
+		"lib194":        {modernSid, modern.GetId(), i.A{channel, senderID, "", message, message, ""}},
+		"before lib194": {legacySid, legacy.GetId(), i.A{channel, senderID, "", message}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var pushes []i.A
+			for _, raw := range readSessionMessages(t, h, g, tc.sid) {
+				if push, ok := raw.(i.A); ok && len(push) > 1 && push[1] == "ChannelChatMessage" {
+					pushes = append(pushes, push)
+				}
+			}
+			want := []i.A{{float64(0), "ChannelChatMessage", float64(tc.recipient), tc.want}}
+			if !reflect.DeepEqual(pushes, want) {
+				t.Fatalf("pushes = %#v, want %#v", pushes, want)
+			}
+		})
 	}
 }

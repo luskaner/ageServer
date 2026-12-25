@@ -33,10 +33,14 @@ func SendText(w http.ResponseWriter, r *http.Request) {
 	gameTitle := game.Title()
 	sessions := game.Sessions()
 	legacyStaticResponse := i.A{strconv.Itoa(int(req.ChatroomID)), strconv.Itoa(int(user.GetId())), "", req.Message}
-	modernStaticResponse := append(slices.Clone(legacyStaticResponse), "", req.Message)
+	// The message is repeated and followed by an empty string.
+	modernStaticResponse := append(slices.Clone(legacyStaticResponse), req.Message, "")
 	for existingUser := range chatChannel.GetUsers() {
 		var existingUserSession models.Session
 		existingUserSession, ok = sessions.GetByUserId(existingUser.GetId())
+		if !ok {
+			continue
+		}
 		var msg i.A
 		if i.SinceTheBalticPowers(gameTitle, existingUserSession.GetClientLibVersion()) {
 			msg = modernStaticResponse

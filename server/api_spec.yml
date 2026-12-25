@@ -6708,16 +6708,7 @@ paths:
 
         `ChannelChatMessage` frame. From client library 194 the frame tail
 
-        carries the message twice.
-
-
-        Differences from the official service: the modern frame puts the
-
-        message in the trailing slot and "" in the middle slot, where the
-
-        official capture carries `[..., message, "", ]` — the two string
-
-        slots are transposed.
+        carries the message twice, followed by "".
 
         '
       operationId: gameSendText
@@ -7789,11 +7780,7 @@ paths:
 
         challenge, achievement, item, offline-message, friend-request and
 
-        session-status actions this server never produces, and the
-
-        `ChannelChatMessage` modern tail carries the message and "" in the
-
-        reverse slot order.
+        session-status actions this server never produces.
 
         '
       operationId: gameWebSocket
