@@ -2,10 +2,14 @@ package data
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
 
-const CustomTimeFormat = "2006-01-02T15:04:05.000Z"
+const (
+	CustomTimeFormat       = "2006-01-02T15:04:05.000Z"
+	CustomTimeOffsetFormat = "2006-01-02T15:04:05-07:00"
+)
 
 type CustomTime struct {
 	time.Time
@@ -17,8 +21,29 @@ func (ct *CustomTime) Update() {
 }
 
 func (ct CustomTime) MarshalJSON() ([]byte, error) {
-	formatted := ct.Time.UTC().Format(CustomTimeFormat)
+	format := ct.Format
+	if format == "" {
+		format = CustomTimeFormat
+	}
+	formatted := ct.Time.UTC().Format(format)
 	return json.Marshal(formatted)
+}
+
+func (ct *CustomTime) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	if err := ct.Time.UnmarshalJSON(b); err != nil {
+		return err
+	}
+	switch {
+	case strings.HasSuffix(s, "+00:00"), strings.HasSuffix(s, "-00:00"):
+		ct.Format = CustomTimeOffsetFormat
+	case strings.HasSuffix(s, "Z"):
+		ct.Format = CustomTimeFormat
+	}
+	return nil
 }
 
 type Value[T any] struct {

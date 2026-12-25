@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/luskaner/ageServer/server/internal/models"
+	"github.com/luskaner/ageServer/server/internal/models/playfab/data"
 )
 
 type mapStore struct {
@@ -64,5 +67,44 @@ func TestGenerateKeepsTheUserWhenPlayfabCannotBeOpened(t *testing.T) {
 	}
 	if store.values["playfab"].Version != 99 {
 		t.Errorf("the future playfab document was rewritten: %+v", store.values["playfab"])
+	}
+}
+
+func TestDateOfMostRecentHolePunchFormat(t *testing.T) {
+	d := NewAvatarStatsUpgradableDefaultData().Default()
+
+	raw, err := json.Marshal(d.PunchCardProgress.ToValue())
+	if err != nil {
+		t.Fatalf("marshal PunchCardProgress: %v", err)
+	}
+
+	var envelope struct {
+		LastUpdated string `json:"LastUpdated"`
+		Permission  string `json:"Permission"`
+		Value       string `json:"Value"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		t.Fatalf("unmarshal envelope: %v", err)
+	}
+	if envelope.Permission != "Private" {
+		t.Errorf("Permission = %q, want Private", envelope.Permission)
+	}
+	if !strings.HasSuffix(envelope.LastUpdated, "Z") {
+		t.Errorf("LastUpdated = %q, want Z suffix", envelope.LastUpdated)
+	}
+	if _, err := time.Parse(data.CustomTimeFormat, envelope.LastUpdated); err != nil {
+		t.Errorf("LastUpdated = %q is not valid CustomTimeFormat: %v", envelope.LastUpdated, err)
+	}
+
+	var progress struct {
+		Holes                     uint8  `json:"Holes"`
+		DateOfMostRecentHolePunch string `json:"DateOfMostRecentHolePunch"`
+	}
+	if err := json.Unmarshal([]byte(envelope.Value), &progress); err != nil {
+		t.Fatalf("unmarshal PunchCardProgress value %q: %v", envelope.Value, err)
+	}
+	want := "2024-05-02T03:34:00+00:00"
+	if progress.DateOfMostRecentHolePunch != want {
+		t.Fatalf("DateOfMostRecentHolePunch = %q, want %q", progress.DateOfMostRecentHolePunch, want)
 	}
 }

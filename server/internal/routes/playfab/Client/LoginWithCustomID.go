@@ -31,6 +31,7 @@ func LoginWithCustomID(w http.ResponseWriter, r *http.Request) {
 			*response,
 			infoResultPayload{
 				UserInventory:        []any{},
+				UserReadOnlyData:     map[string]any{},
 				CharacterInventories: []any{},
 			},
 		})
