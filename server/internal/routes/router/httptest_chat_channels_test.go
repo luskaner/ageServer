@@ -340,8 +340,8 @@ func TestSendTextChannelMessageLayout_Httptest(t *testing.T) {
 	sender, senderSid := createUserAndSessionForGame(t, g, 76561198000005001, "sender")
 	modern, modernSid := createUserAndSessionForGame(t, g, 76561198000005002, "modern")
 	legacy, legacySid := createUserAndSessionForGame(t, g, 76561198000005003, "legacy")
-	// The helper signs in with lib200. Replace the sessions, because a push goes
-	// to any session of the user.
+	// The helper signs in with lib200, which the sender keeps. Replace the other
+	// sessions, because a push goes to any session of the user.
 	g.Sessions().Delete(modernSid)
 	g.Sessions().Delete(legacySid)
 	modernSid = g.Sessions().Create(modern.GetId(), i.V194)
@@ -362,6 +362,7 @@ func TestSendTextChannelMessageLayout_Httptest(t *testing.T) {
 		recipient int32
 		want      i.A
 	}{
+		"lib200":        {senderSid, sender.GetId(), i.A{channel, senderID, "", message, message, ""}},
 		"lib194":        {modernSid, modern.GetId(), i.A{channel, senderID, "", message, message, ""}},
 		"before lib194": {legacySid, legacy.GetId(), i.A{channel, senderID, "", message}},
 	} {
