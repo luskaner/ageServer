@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -325,5 +327,56 @@ func TestChatChannelLoginDropsStaleMemberships_Httptest(t *testing.T) {
 	leaves := channelAnnouncements(t, readSessionMessages(t, h, g, sidB), fmt.Sprint(testChannelID))["ChannelLeaveMessage"]
 	if len(leaves) != 1 || leaves[0] != uA.GetId() {
 		t.Fatalf("remaining member leave deltas = %v, want exactly [%d]", leaves, uA.GetId())
+	}
+}
+
+// TestSendTextChannelMessageLayout_Httptest checks every position of the
+// ChannelChatMessage push for both AoE3 layouts: clients from lib194 on get the
+// message in slots 3 and 4 and an empty slot 5, older ones get four fields.
+func TestSendTextChannelMessageLayout_Httptest(t *testing.T) {
+	const message = "hello there"
+	g := chatChannelTestGame(t)
+	h := gameHandler(game.AoE3)
+	sender, senderSid := createUserAndSessionForGame(t, g, 76561198000005001, "sender")
+	modern, modernSid := createUserAndSessionForGame(t, g, 76561198000005002, "modern")
+	legacy, legacySid := createUserAndSessionForGame(t, g, 76561198000005003, "legacy")
+	// The helper signs in with lib200, which the sender keeps. Replace the other
+	// sessions, because a push goes to any session of the user.
+	g.Sessions().Delete(modernSid)
+	g.Sessions().Delete(legacySid)
+	modernSid = g.Sessions().Create(modern.GetId(), i.V194)
+	legacySid = g.Sessions().Create(legacy.GetId(), i.V194-1)
+	for _, sid := range []string{senderSid, modernSid, legacySid} {
+		joinChannel(t, h, g, sid, testChannelID)
+	}
+
+	rr := doRequest(h, "POST", "/game/chat/sendText", g, senderSid,
+		fmt.Sprintf("chatroomID=%d&message=%s", testChannelID, url.QueryEscape(message)), nil)
+	if body := strings.TrimSpace(rr.Body.String()); body != "[0]" {
+		t.Fatalf("sendText response = %q, want [0]", body)
+	}
+
+	channel, senderID := fmt.Sprint(testChannelID), fmt.Sprint(sender.GetId())
+	for name, tc := range map[string]struct {
+		sid       string
+		recipient int32
+		want      i.A
+	}{
+		"lib200":        {senderSid, sender.GetId(), i.A{channel, senderID, "", message, message, ""}},
+		"lib194":        {modernSid, modern.GetId(), i.A{channel, senderID, "", message, message, ""}},
+		"before lib194": {legacySid, legacy.GetId(), i.A{channel, senderID, "", message}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var pushes []i.A
+			for _, raw := range readSessionMessages(t, h, g, tc.sid) {
+				if push, ok := raw.(i.A); ok && len(push) > 1 && push[1] == "ChannelChatMessage" {
+					pushes = append(pushes, push)
+				}
+			}
+			want := []i.A{{float64(0), "ChannelChatMessage", float64(tc.recipient), tc.want}}
+			if !reflect.DeepEqual(pushes, want) {
+				t.Fatalf("pushes = %#v, want %#v", pushes, want)
+			}
+		})
 	}
 }
