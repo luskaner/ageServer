@@ -41,6 +41,8 @@ func (ct *CustomTime) UnmarshalJSON(b []byte) error {
 	case strings.HasSuffix(s, "+00:00"), strings.HasSuffix(s, "-00:00"):
 		ct.Format = CustomTimeOffsetFormat
 	case strings.HasSuffix(s, "Z"):
+		// Captures also carry two fractional digits, not only three; the
+		// instant is kept and the value is written back with three.
 		ct.Format = CustomTimeFormat
 	}
 	return nil

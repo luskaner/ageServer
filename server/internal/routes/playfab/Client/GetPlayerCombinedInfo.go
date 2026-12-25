@@ -76,6 +76,8 @@ func GetPlayerCombinedInfo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// No captured GetPlayerCombinedInfo request asks for the inventory; this
+	// projects the game-wide item catalogue, not a captured per-user inventory.
 	if params.GetUserInventory {
 		if athensGame, ok := genericGame.(*athens.Game); ok {
 			payload.UserInventory = make([]any, len(athensGame.InventoryItems))
