@@ -18,6 +18,9 @@ import (
 // A missing or malformed crc is refused the same way instead of being signed as
 // 0. That is this server's choice: no official reply to such a request is known.
 //
+// The crc contract is captured for AoE2, AoE3, AoE4 and AoM. No AoE1 signItems
+// request has been captured, so the AoE1 behaviour is not described as captured.
+//
 // If the requesting user's platform user ID is in SignConfigRuntime.PlatformUserIdExceptions,
 // the signing behavior is inverted: users in the exception list get the opposite
 // of the global Enabled setting.
