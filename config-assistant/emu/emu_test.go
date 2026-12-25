@@ -55,7 +55,7 @@ func planFor(t *testing.T, sourceDir string, fullDir string, gameID string) Plan
 		t.Fatal(err)
 	}
 	return Plan{
-		Target:         targetos.Windows,
+		Target:         targetos.Current(),
 		GameID:         gameID,
 		GameDir:        gameDir,
 		EmuDir:         emuDir,
@@ -256,17 +256,34 @@ func TestValidateEmuDirRefusesTheGameFolder(t *testing.T) {
 	if err := os.MkdirAll(gameDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := ValidateEmuDir(filepath.Join(gameDir, "emu"), gameDir, targetos.Windows); err == nil {
+	target := targetos.Current()
+	if err := ValidateEmuDir(filepath.Join(gameDir, "emu"), gameDir, target); err == nil {
 		t.Fatal("the emulator folder cannot be inside the game")
 	}
-	if err := ValidateEmuDir(filepath.Join(root, "emu"), gameDir, targetos.Windows); err != nil {
+	if err := ValidateEmuDir(filepath.Join(root, "emu"), gameDir, target); err != nil {
 		t.Fatalf("a sibling folder is fine: %v", err)
 	}
 }
 
 func TestValidateEmuDirSkipsTheFilesystemForAnotherTarget(t *testing.T) {
-	// A Windows path on a Unix host must not be created or stat'ed.
+	// A path from another target must not be created or stat'ed, and is
+	// judged by that target's conventions.
+	if targetos.Current() == targetos.Windows {
+		if err := ValidateEmuDir("/emu", "/game", targetos.Unix); err != nil {
+			t.Fatalf("syntactic validation only: %v", err)
+		}
+		return
+	}
 	if err := ValidateEmuDir(`D:\emu`, `D:\game`, targetos.Windows); err != nil {
 		t.Fatalf("syntactic validation only: %v", err)
+	}
+	if err := ValidateEmuDir(`D:\game\emu`, `D:\game`, targetos.Windows); err == nil {
+		t.Fatal("the emulator folder cannot be inside the game")
+	}
+	if err := ValidateEmuDir("relative", "D:\\game", targetos.Windows); err == nil {
+		t.Fatal("a relative Windows path has to be rejected")
+	}
+	if err := ValidateEmuDir("relative", "/game", targetos.Unix); err == nil {
+		t.Fatal("a relative Unix path has to be rejected")
 	}
 }
