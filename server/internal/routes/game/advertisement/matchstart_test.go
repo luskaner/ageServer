@@ -6,6 +6,7 @@ import (
 
 	"github.com/luskaner/ageServer/common/game"
 	i "github.com/luskaner/ageServer/server/internal"
+	"github.com/luskaner/ageServer/server/internal/models"
 	challengeShared "github.com/luskaner/ageServer/server/internal/routes/game/challenge/shared"
 )
 
@@ -81,5 +82,109 @@ func TestMatchStartProgress(t *testing.T) {
 	small := makeProgress(3, 10)
 	if got := matchStartProgress(game.AoE4, 1, small); listLen(t, got[0]) != 10 || listLen(t, got[2]) != 10 {
 		t.Errorf("short lists were trimmed: %v", got)
+	}
+}
+
+type stubMatchStartUser struct {
+	models.User
+	progress *models.PersistentJsonData[*[]models.ChallengeProgress]
+}
+
+func (u stubMatchStartUser) GetChallengeProgress() *models.PersistentJsonData[*[]models.ChallengeProgress] {
+	return u.progress
+}
+
+type memMatchStartStore struct{}
+
+func (memMatchStartStore) Load() (map[string]models.StoredValue, error) {
+	return map[string]models.StoredValue{}, nil
+}
+func (memMatchStartStore) Put(string, models.StoredValue) error { return nil }
+
+type stubMatchStartProgressUpgrader struct {
+	models.InitialUpgradableDefaultData[*[]models.ChallengeProgress]
+	entries []models.ChallengeProgress
+}
+
+func (u stubMatchStartProgressUpgrader) Default() *[]models.ChallengeProgress {
+	cp := make([]models.ChallengeProgress, len(u.entries))
+	copy(cp, u.entries)
+	return &cp
+}
+
+func newMatchStartTestUser(t *testing.T, count int) models.User {
+	t.Helper()
+	entries := make([]models.ChallengeProgress, count)
+	for idx := range count {
+		entries[idx] = models.ChallengeProgress{
+			"progressID":                                   int64(idx + 1),
+			models.ChallengeProgressFieldDefinitionID:      int64(100 + idx),
+			models.ChallengeProgressFieldCompletionCount:   int64(1),
+			models.ChallengeProgressFieldProgress:          int64(0),
+			models.ChallengeProgressFieldExpiryTime:        nil,
+			models.ChallengeProgressFieldLastCompletedTime: int64(1700000100),
+			models.ChallengeProgressFieldAssignedTime:      int64(1700000000),
+		}
+	}
+	store, err := models.NewPersistentStringMap(memMatchStartStore{})
+	if err != nil {
+		t.Fatalf("NewPersistentStringMap: %v", err)
+	}
+	data, err := models.NewPersistentJsonData[*[]models.ChallengeProgress](store, "challengeProgress", &stubMatchStartProgressUpgrader{entries: entries})
+	if err != nil {
+		t.Fatalf("NewPersistentJsonData: %v", err)
+	}
+	return stubMatchStartUser{progress: data}
+}
+
+func TestMatchStartProgressForRecipientMixedLibraryLobby(t *testing.T) {
+	owner := newMatchStartTestUser(t, 2)
+	peer := newMatchStartTestUser(t, 2)
+	userIDs := []string{"10", "20"}
+	users := []models.User{owner, peer}
+
+	// Recipient 0 is AoE3 lib162: every peer's progress must be 6-field rows.
+	forLib162 := matchStartProgressForRecipient(game.AoE3, 0, 162, userIDs, users)
+	// Recipient 1 is AoE3 lib194: the same progress owner must be 7-field rows.
+	forLib194 := matchStartProgressForRecipient(game.AoE3, 1, 194, userIDs, users)
+
+	assertRowWidth := func(t *testing.T, payload []i.A, wantWidth int) {
+		t.Helper()
+		if len(payload) != 2 {
+			t.Fatalf("got %d peer entries, want 2", len(payload))
+		}
+		for peerIdx, entry := range payload {
+			rows, ok := entry[1].(i.A)
+			if !ok || len(rows) != 2 {
+				t.Fatalf("peer %d rows = %#v, want 2 rows", peerIdx, entry[1])
+			}
+			for rowIdx, raw := range rows {
+				fields, ok := raw.([]any)
+				if !ok || len(fields) != wantWidth {
+					t.Fatalf("peer %d row %d has %d fields, want %d: %#v", peerIdx, rowIdx, len(fields), wantWidth, raw)
+				}
+			}
+		}
+	}
+
+	assertRowWidth(t, forLib162, 6)
+	assertRowWidth(t, forLib194, 7)
+
+	// AoE4 3-player lobby still trims remote lists to MatchStartRemoteProgressCap (#719)
+	// and preserves 7-field rows.
+	u1 := newMatchStartTestUser(t, challengeShared.MatchStartRemoteProgressCap+10)
+	u2 := newMatchStartTestUser(t, challengeShared.MatchStartRemoteProgressCap+10)
+	u3 := newMatchStartTestUser(t, challengeShared.MatchStartRemoteProgressCap+10)
+	aoe4 := matchStartProgressForRecipient(game.AoE4, 0, 197, []string{"1", "2", "3"}, []models.User{u1, u2, u3})
+	ownRows := aoe4[0][1].(i.A)
+	remoteRows := aoe4[1][1].(i.A)
+	if len(ownRows) != challengeShared.MatchStartRemoteProgressCap+10 {
+		t.Fatalf("own AoE4 list trimmed: got %d", len(ownRows))
+	}
+	if len(remoteRows) != challengeShared.MatchStartRemoteProgressCap {
+		t.Fatalf("remote AoE4 list not trimmed: got %d, want %d", len(remoteRows), challengeShared.MatchStartRemoteProgressCap)
+	}
+	if fields := remoteRows[0].([]any); len(fields) != 7 {
+		t.Fatalf("AoE4 remote row width = %d, want 7", len(fields))
 	}
 }

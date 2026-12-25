@@ -3,8 +3,29 @@ package advertisement
 import (
 	"github.com/luskaner/ageServer/common/game"
 	i "github.com/luskaner/ageServer/server/internal"
+	"github.com/luskaner/ageServer/server/internal/models"
 	challengeShared "github.com/luskaner/ageServer/server/internal/routes/game/challenge/shared"
 )
+
+// matchStartProgressForRecipient encodes every starting peer's challenge
+// progress for the recipient session's client library version and then applies
+// any per-recipient MatchStart trimming (issue #719).
+func matchStartProgressForRecipient(
+	gameTitle string,
+	recipientIndex int,
+	recipientClientLibVersion uint16,
+	userIDStrs []string,
+	users []models.User,
+) []i.A {
+	challengeProgress := make([]i.A, 0, len(users))
+	for j, user := range users {
+		challengeProgress = append(
+			challengeProgress,
+			i.A{userIDStrs[j], challengeShared.GetChallengeProgressDataFor(user, gameTitle, recipientClientLibVersion)},
+		)
+	}
+	return matchStartProgress(gameTitle, recipientIndex, challengeProgress)
+}
 
 // matchStartProgress returns the challenge progress element (6th payload
 // element) of the MatchStartMessage for the recipient at recipientIndex of
