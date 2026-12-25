@@ -275,7 +275,7 @@ func TestTrayThatNeverGotAnIconIsInertAndSafe(t *testing.T) {
 	// Replace the icon with one that panics on creation, which is what a platform
 	// without a notification area does. The tray must still come back to the run.
 	newIconFn = func() trayIcon { return &panickingIcon{} }
-	defer func() { newIconFn = func() trayIcon { return &systrayIcon{icon: systrayNew()} } }()
+	defer func() { newIconFn = newSystrayIcon }()
 
 	systemTray := Start("age2", func() { t.Error("nothing can click an icon that was never shown") })
 	internal.SetActivity("Waiting for the game to start", "age2")
@@ -369,7 +369,7 @@ func TestStartReturnsWithTheIconAlreadyUp(t *testing.T) {
 // on as if there had never been an icon.
 func TestStartReturnsOnIconPanic(t *testing.T) {
 	newIconFn = func() trayIcon { return &panickingIcon{} }
-	defer func() { newIconFn = func() trayIcon { return &systrayIcon{icon: systrayNew()} } }()
+	defer func() { newIconFn = newSystrayIcon }()
 
 	// Start returning at all is the assertion: it waits on a channel the panicking
 	// icon never reaches, so a Start that blocked here would hang the test rather
@@ -398,7 +398,7 @@ func TestTrayMethodsAreSafeWhenNoIcon(t *testing.T) {
 
 	// Replace the icon with one that panics on creation.
 	newIconFn = func() trayIcon { return &panickingIcon{} }
-	defer func() { newIconFn = func() trayIcon { return &systrayIcon{icon: systrayNew()} } }()
+	defer func() { newIconFn = newSystrayIcon }()
 
 	systemTray := Start("age2", func() { t.Error("nothing can click an icon that was never shown") })
 	internal.SetActivity("Waiting for the game to start", "age2")
