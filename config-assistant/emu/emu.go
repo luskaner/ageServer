@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -134,10 +135,10 @@ func ValidateEmuDir(emuDir string, gameDir string, target targetos.OS) error {
 	if strings.TrimSpace(emuDir) == "" {
 		return errors.New("choose the folder where the emulator will be installed")
 	}
-	if !filepath.IsAbs(emuDir) {
+	if !isAbsoluteForTarget(emuDir, target) {
 		return fmt.Errorf("%s is not an absolute path", emuDir)
 	}
-	if gameDir != "" && within(emuDir, gameDir) {
+	if gameDir != "" && within(emuDir, gameDir, target) {
 		return fmt.Errorf("the emulator folder cannot be inside the game folder (%s)", gameDir)
 	}
 	if !target.RealValidation() {
@@ -156,13 +157,34 @@ func ValidateEmuDir(emuDir string, gameDir string, target targetos.OS) error {
 	return nil
 }
 
-// within reports whether path is base or under it.
-func within(path string, base string) bool {
-	relative, err := filepath.Rel(base, path)
-	if err != nil {
-		return false
+// isAbsoluteForTarget reports whether value is an absolute path in the target's
+// conventions, so a Windows path is judged as Windows even when the assistant
+// runs on Unix (and the other way around).
+func isAbsoluteForTarget(value string, target targetos.OS) bool {
+	if target == targetos.Windows {
+		if strings.HasPrefix(value, `\\`) || strings.HasPrefix(value, "//") {
+			return true
+		}
+		return len(value) >= 3 &&
+			((value[0] >= 'a' && value[0] <= 'z') || (value[0] >= 'A' && value[0] <= 'Z')) &&
+			value[1] == ':' && (value[2] == '\\' || value[2] == '/')
 	}
-	return relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)))
+	return strings.HasPrefix(value, "/")
+}
+
+// within reports whether path is base or under it, both interpreted for target.
+func within(value string, base string, target targetos.OS) bool {
+	if target == targetos.Windows {
+		p := strings.TrimRight(strings.ToLower(strings.ReplaceAll(value, "/", `\`)), `\`)
+		b := strings.TrimRight(strings.ToLower(strings.ReplaceAll(base, "/", `\`)), `\`)
+		return p == b || strings.HasPrefix(p, b+`\`)
+	}
+	p := pathpkg.Clean(strings.ReplaceAll(value, `\`, "/"))
+	b := pathpkg.Clean(strings.ReplaceAll(base, `\`, "/"))
+	if b == "/" {
+		return strings.HasPrefix(p, "/")
+	}
+	return p == b || strings.HasPrefix(p, b+"/")
 }
 
 // Apply writes the emulator configuration.

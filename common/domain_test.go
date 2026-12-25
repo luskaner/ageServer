@@ -39,6 +39,7 @@ func TestGameHostsAoE4Union(t *testing.T) {
 	for _, want := range []string{
 		aoe4SubDomainPrefix + "1" + apiWorldsEdge,
 		aoe4SubDomainPrefix + "2" + apiWorldsEdge,
+		preReleaseDomain,
 		relicDomain,
 		SubDomain + worldsEdge + dotTld,
 	} {
@@ -46,18 +47,18 @@ func TestGameHostsAoE4Union(t *testing.T) {
 			t.Errorf("AoE4 domains missing %q (got %v)", want, domains)
 		}
 	}
-	if len(domains) != 4 {
-		t.Errorf("AoE4 domains = %v, want exactly 4 entries", domains)
+	if len(domains) != 5 {
+		t.Errorf("AoE4 domains = %v, want exactly 5 entries", domains)
 	}
 }
 
 func TestGameHostsSharedGames(t *testing.T) {
 	seedGeneratedDomains(t)
-	want := []string{relicDomain, SubDomain + worldsEdge + dotTld}
+	want := []string{preReleaseDomain, relicDomain, SubDomain + worldsEdge + dotTld}
 	for _, g := range []string{commonGame.AoE1, commonGame.AoE2, commonGame.AoE3} {
 		got := GameHosts(g, false)
-		if !slices.Equal(got[:2], want) {
-			t.Errorf("%s: got %v, want prefix %v", g, got[:2], want)
+		if !slices.Equal(got[:3], want) {
+			t.Errorf("%s: got %v, want prefix %v", g, got[:3], want)
 		}
 	}
 }
