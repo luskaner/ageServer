@@ -1,6 +1,7 @@
 package data
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -31,5 +32,58 @@ func TestBaseValueUpdateModifiesValueAndTimestamp(t *testing.T) {
 	bv.Update(func(v *string) { *v = "new" })
 	if *bv.Value != "new" {
 		t.Fatalf("value = %q, want %q", *bv.Value, "new")
+	}
+}
+
+func TestCustomTimeMarshalJSONHonorsFormat(t *testing.T) {
+	ts := time.Date(2024, 5, 2, 3, 34, 0, 0, time.UTC)
+
+	tests := []struct {
+		name   string
+		format string
+		want   string
+	}{
+		{
+			name:   "empty format defaults to milliseconds Z",
+			format: "",
+			want:   `"2024-05-02T03:34:00.000Z"`,
+		},
+		{
+			name:   "explicit offset format",
+			format: "2006-01-02T15:04:05-07:00",
+			want:   `"2024-05-02T03:34:00+00:00"`,
+		},
+		{
+			name:   "explicit RFC3339 format",
+			format: time.RFC3339,
+			want:   `"2024-05-02T03:34:00Z"`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(CustomTime{Time: ts, Format: tc.format})
+			if err != nil {
+				t.Fatalf("MarshalJSON: %v", err)
+			}
+			if string(raw) != tc.want {
+				t.Fatalf("got %s, want %s", raw, tc.want)
+			}
+		})
+	}
+}
+
+func TestCustomTimeRoundTripPreservesOffsetFormat(t *testing.T) {
+	var ct CustomTime
+	if err := json.Unmarshal([]byte(`"2024-05-02T03:34:00+00:00"`), &ct); err != nil {
+		t.Fatalf("UnmarshalJSON: %v", err)
+	}
+	raw, err := json.Marshal(ct)
+	if err != nil {
+		t.Fatalf("MarshalJSON: %v", err)
+	}
+	want := `"2024-05-02T03:34:00+00:00"`
+	if string(raw) != want {
+		t.Fatalf("round-trip got %s, want %s", raw, want)
 	}
 }
