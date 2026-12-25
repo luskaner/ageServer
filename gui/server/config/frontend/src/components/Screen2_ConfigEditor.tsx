@@ -46,6 +46,7 @@ import {
     IconSignature,
     IconSpeakerphone,
     IconTrash,
+    IconTrendingUp,
     IconWorld,
 } from '@tabler/icons-react';
 import { AppConfig, AVAILABLE_GAMES, EmbeddedBattleServerDefaults, ValidationErrors, errorMessage, fieldLabel, humanMessage } from '../types';
@@ -87,6 +88,21 @@ function toServiceConfiguration(config: AppConfig): Configuration {
         GeneratePlatformUserId: config.GeneratePlatformUserId,
         Sign: { Enabled: config.Sign.Enabled, PlatformUserIdExceptions: config.Sign.PlatformUserIdExceptions },
         Safe: { Enabled: config.Safe.Enabled, PlatformUserIdExceptions: config.Safe.PlatformUserIdExceptions },
+        Progression: config.Progression ?? {
+            Enabled: false,
+            XP: false,
+            Ratings: false,
+            Achievements: false,
+            Challenges: false,
+            Items: false,
+            Currency: false,
+            AvatarStats: false,
+            PlayFabStory: false,
+            PlayFabDaily: false,
+            PlayFabGauntlet: false,
+            PlayFabInventory: false,
+            PlayFabPunchCard: false,
+        },
         Authentication: config.Authentication,
         Internet: { Enabled: config.Internet.Enabled, IP: config.Internet.IP },
         Proxy: {
@@ -132,7 +148,8 @@ type StaticSectionKey =
     | 'api'
     | 'replays'
     | 'sign'
-    | 'safe';
+    | 'safe'
+    | 'progression';
 type SectionKey = StaticSectionKey | GameSectionKey;
 const PROXY_SERVICES: Array<{ key: ProxyServiceKey; title: string; description: string }> = [
     {
@@ -165,6 +182,10 @@ const SECTION_LABELS: Record<StaticSectionKey, { title: string; subtitle: string
     replays: { title: 'Replays', subtitle: 'Uploads of the replays the game records after a match.' },
     sign: { title: 'Sign', subtitle: 'Configure catalogue signing and platform user exceptions.' },
     safe: { title: 'Safe', subtitle: 'Keep official accounts from syncing progress this server fabricates.' },
+    progression: {
+        title: 'Progression',
+        subtitle: 'Opt-in server-validated persistent progression. Every category is off by default.',
+    },
 };
 function isGameSection(section: SectionKey): section is GameSectionKey {
     return section.startsWith('game:');
@@ -221,6 +242,7 @@ const AUTH_OPTIONS = [
     if (field.startsWith('Replays.')) return 'replays';
     if (field.startsWith('Sign.')) return 'sign';
     if (field.startsWith('Safe.')) return 'safe';
+    if (field.startsWith('Progression.')) return 'progression';
     return 'general';
 }
 /** Splits the result of the Go validation into blocking errors and warnings. */ function splitIssues(
@@ -625,6 +647,7 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
               { key: 'replays', label: 'Replays', icon: <IconMovie size={18} stroke={1.6} /> },
               { key: 'sign', label: 'Sign', icon: <IconSignature size={18} stroke={1.6} /> },
               { key: 'safe', label: 'Safe', icon: <IconShieldCheck size={18} stroke={1.6} /> },
+              { key: 'progression', label: 'Progression', icon: <IconTrendingUp size={18} stroke={1.6} /> },
           ];
     // A page whose whole feature hangs on one switch carries it next to the
     // title, the way a game page carries the game's, so the page itself only
@@ -637,6 +660,8 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                 return { ...toggleProps('Api.Enabled'), ariaLabel: 'Age of Empires API' };
             case 'replays':
                 return { ...toggleProps('Replays.Enabled'), ariaLabel: 'Replay uploads' };
+            case 'progression':
+                return { ...toggleProps('Progression.Enabled'), ariaLabel: 'Persistent progression' };
             default:
                 return null;
         }
@@ -1338,6 +1363,119 @@ export const Screen2_ConfigEditor: React.FC<Screen2Props> = ({
                                 onToggle={safeExceptionsExpandedHandlers.toggle}
                                 onChange={(ids) => form.setFieldValue('Safe.PlatformUserIdExceptions', ids)}
                                 onCommit={requestValidation}
+                            />
+                        </Stack>
+                    )}
+                    {/* SECTION 10: PROGRESSION */}
+                    {activeSection === 'progression' && (
+                        <Stack gap="sm">
+                            <CheckboxSettingCard
+                                icon={<IconTrendingUp size={20} stroke={1.6} />}
+                                title="XP and levels"
+                                description="Server-authoritative profile XP and level progression from finalized matches."
+                                error={allErrors['Progression.XP']}
+                                ariaLabel="XP and levels"
+                                {...toggleProps('Progression.XP')}
+                                disabled={!config.Progression.Enabled}
+                            />
+                            <CheckboxSettingCard
+                                icon={<IconTrendingUp size={20} stroke={1.6} />}
+                                title="Rated ratings and seasons"
+                                description="Allow new rated ELO/MMR, placement and season changes. Match history is still stored when this is off."
+                                error={allErrors['Progression.Ratings']}
+                                ariaLabel="Rated ratings and seasons"
+                                {...toggleProps('Progression.Ratings')}
+                                disabled={!config.Progression.Enabled}
+                            />
+                            <CheckboxSettingCard
+                                icon={<IconTrendingUp size={20} stroke={1.6} />}
+                                title="Achievements"
+                                description="Persist server-validated achievement eligibility and earned timestamps."
+                                error={allErrors['Progression.Achievements']}
+                                ariaLabel="Achievements"
+                                {...toggleProps('Progression.Achievements')}
+                                disabled={!config.Progression.Enabled}
+                            />
+                            <CheckboxSettingCard
+                                icon={<IconTrendingUp size={20} stroke={1.6} />}
+                                title="Challenges"
+                                description="Persist pending challenge progress and completion from trusted match activity."
+                                error={allErrors['Progression.Challenges']}
+                                ariaLabel="Challenges"
+                                {...toggleProps('Progression.Challenges')}
+                                disabled={!config.Progression.Enabled}
+                            />
+                            <CheckboxSettingCard
+                                icon={<IconTrendingUp size={20} stroke={1.6} />}
+                                title="Items"
+                                description="Persist RelicLink item ownership and the /game plus /community inventory projections."
+                                error={allErrors['Progression.Items']}
+                                ariaLabel="Items"
+                                {...toggleProps('Progression.Items')}
+                                disabled={!config.Progression.Enabled}
+                            />
+                            <CheckboxSettingCard
+                                icon={<IconTrendingUp size={20} stroke={1.6} />}
+                                title="Currency"
+                                description="Persist RelicLink reward currencies. AoM Gauntlet Favour stays under PlayFabGauntlet."
+                                error={allErrors['Progression.Currency']}
+                                ariaLabel="Currency"
+                                {...toggleProps('Progression.Currency')}
+                                disabled={!config.Progression.Enabled}
+                            />
+                            <CheckboxSettingCard
+                                icon={<IconTrendingUp size={20} stroke={1.6} />}
+                                title="Avatar stats"
+                                description="Derive lifetime and match avatar stats from trusted match reports."
+                                error={allErrors['Progression.AvatarStats']}
+                                ariaLabel="Avatar stats"
+                                {...toggleProps('Progression.AvatarStats')}
+                                disabled={!config.Progression.Enabled}
+                            />
+                            <CheckboxSettingCard
+                                icon={<IconTrendingUp size={20} stroke={1.6} />}
+                                title="AoM story missions"
+                                description="Persist Season0 story-mission state, difficulty completion and mission rewards."
+                                error={allErrors['Progression.PlayFabStory']}
+                                ariaLabel="AoM story missions"
+                                {...toggleProps('Progression.PlayFabStory')}
+                                disabled={!config.Progression.Enabled}
+                            />
+                            <CheckboxSettingCard
+                                icon={<IconTrendingUp size={20} stroke={1.6} />}
+                                title="AoM daily missions"
+                                description="Persist DailySkirmishPlus reward transactions. Daily read models remain evidence-gated."
+                                error={allErrors['Progression.PlayFabDaily']}
+                                ariaLabel="AoM daily missions"
+                                {...toggleProps('Progression.PlayFabDaily')}
+                                disabled={!config.Progression.Enabled}
+                            />
+                            <CheckboxSettingCard
+                                icon={<IconTrendingUp size={20} stroke={1.6} />}
+                                title="AoM Gauntlet"
+                                description="Persist labyrinth/run state, lives, mission completion and Gauntlet reward stats."
+                                error={allErrors['Progression.PlayFabGauntlet']}
+                                ariaLabel="AoM Gauntlet"
+                                {...toggleProps('Progression.PlayFabGauntlet')}
+                                disabled={!config.Progression.Enabled}
+                            />
+                            <CheckboxSettingCard
+                                icon={<IconTrendingUp size={20} stroke={1.6} />}
+                                title="AoM inventory"
+                                description="Persist per-user PlayFab item/blessing ownership and its inventory projection."
+                                error={allErrors['Progression.PlayFabInventory']}
+                                ariaLabel="AoM inventory"
+                                {...toggleProps('Progression.PlayFabInventory')}
+                                disabled={!config.Progression.Enabled}
+                            />
+                            <CheckboxSettingCard
+                                icon={<IconTrendingUp size={20} stroke={1.6} />}
+                                title="AoM punch card"
+                                description="Persist PunchCard holes and dates for AoM progression."
+                                error={allErrors['Progression.PlayFabPunchCard']}
+                                ariaLabel="AoM punch card"
+                                {...toggleProps('Progression.PlayFabPunchCard')}
+                                disabled={!config.Progression.Enabled}
                             />
                         </Stack>
                     )}

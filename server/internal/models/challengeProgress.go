@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	i "github.com/luskaner/ageServer/server/internal"
 	"github.com/luskaner/ageServer/server/internal/logger"
 )
 
@@ -250,10 +251,29 @@ func (d *ChallengeProgressUpgradableDefaultData) Default() *[]ChallengeProgress 
 	}
 	now := time.Now().Unix()
 	progress := make([]ChallengeProgress, 0, len(definitions))
+	progressive := i.ProgressionMasterEnabled()
 	for index, definition := range definitions {
-		progress = append(progress, completedChallengeProgress(index+1, definition.id, now))
+		if progressive {
+			progress = append(progress, pendingChallengeProgress(index+1, definition.id, now))
+		} else {
+			progress = append(progress, completedChallengeProgress(index+1, definition.id, now))
+		}
 	}
 	return &progress
+}
+
+// pendingChallengeProgress builds the initial progressive record: assigned
+// but not completed, with no progress and no completion time.
+func pendingChallengeProgress(progressID int, definitionID int64, now int64) ChallengeProgress {
+	return ChallengeProgress{
+		"progressID":                            progressID,
+		ChallengeProgressFieldDefinitionID:      definitionID,
+		ChallengeProgressFieldCompletionCount:   0,
+		ChallengeProgressFieldProgress:          0,
+		ChallengeProgressFieldExpiryTime:        nil,
+		ChallengeProgressFieldLastCompletedTime: nil,
+		ChallengeProgressFieldAssignedTime:      now - 1,
+	}
 }
 
 // completedChallengeProgress builds the record of a completed challenge. It
@@ -339,6 +359,7 @@ func challengeCompletionCount(entry ChallengeProgress) int64 {
 func reconcileChallengeProgress(stored []ChallengeProgress, defaults *ChallengeProgressUpgradableDefaultData) []ChallengeProgress {
 	defs := defaults.Default()
 	now := time.Now().Unix()
+	progressive := i.ProgressionMasterEnabled()
 	saved := make(map[int64]ChallengeProgress, len(stored))
 	others := make([]ChallengeProgress, 0, len(stored))
 	for _, entry := range stored {
@@ -356,7 +377,14 @@ func reconcileChallengeProgress(stored []ChallengeProgress, defaults *ChallengeP
 		}
 		if entry, exists := saved[id]; exists {
 			delete(saved, id)
-			merged = append(merged, unlockChallengeProgress(entry, now))
+			if progressive {
+				// Progressive mode preserves the stored state: a pending
+				// challenge stays pending and a completed one keeps its
+				// original completion timestamp.
+				merged = append(merged, entry)
+			} else {
+				merged = append(merged, unlockChallengeProgress(entry, now))
+			}
 			continue
 		}
 		merged = append(merged, definition)
@@ -369,12 +397,20 @@ func reconcileChallengeProgress(stored []ChallengeProgress, defaults *ChallengeP
 			continue
 		}
 		if kept, exists := saved[id]; exists {
-			merged = append(merged, unlockChallengeProgress(kept, now))
+			if progressive {
+				merged = append(merged, kept)
+			} else {
+				merged = append(merged, unlockChallengeProgress(kept, now))
+			}
 			delete(saved, id)
 		}
 	}
 	for _, entry := range others {
-		merged = append(merged, unlockChallengeProgress(entry, now))
+		if progressive {
+			merged = append(merged, entry)
+		} else {
+			merged = append(merged, unlockChallengeProgress(entry, now))
+		}
 	}
 	for index, entry := range merged {
 		entry["progressID"] = index + 1

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"testing"
 
+	"github.com/luskaner/ageServer/server/internal"
 	"github.com/luskaner/ageServer/server/internal/models"
 )
 
@@ -64,5 +65,36 @@ func TestGenerateKeepsTheUserWhenPlayfabCannotBeOpened(t *testing.T) {
 	}
 	if store.values["playfab"].Version != 99 {
 		t.Errorf("the future playfab document was rewritten: %+v", store.values["playfab"])
+	}
+}
+
+func TestPlayfabProgressiveDefaultIsEmpty(t *testing.T) {
+	old := internal.ProgressionConfigRuntime
+	t.Cleanup(func() { internal.ProgressionConfigRuntime = old })
+	internal.ProgressionConfigRuntime = internal.Progression{Enabled: true, PlayFabStory: true}
+
+	data := NewAvatarStatsUpgradableDefaultData().Default()
+	if len(data.StoryMissions) != 0 {
+		t.Fatalf("progressive story missions = %d, want 0", len(data.StoryMissions))
+	}
+	if data.PunchCardProgress.Value == nil || data.PunchCardProgress.Value.Holes != 0 {
+		t.Fatalf("progressive punch card = %+v, want 0 holes", data.PunchCardProgress.Value)
+	}
+	if data.Challenge.Progress != nil || data.Challenge.Labyrinth != nil {
+		t.Fatal("progressive default must not pre-create a Gauntlet run")
+	}
+	if len(data.Inventory) != 0 {
+		t.Fatalf("progressive inventory = %d items, want 0", len(data.Inventory))
+	}
+
+	internal.ProgressionConfigRuntime = internal.Progression{}
+	legacy := NewAvatarStatsUpgradableDefaultData().Default()
+	if len(legacy.StoryMissions) == 0 {
+		t.Fatal("legacy default must keep the pre-completed story missions")
+	}
+	for id, mission := range legacy.StoryMissions {
+		if mission.Value == nil || mission.Value.State != "Completed" || mission.Value.RewardsAwarded != "Hard" {
+			t.Fatalf("legacy mission %s = %+v, want Completed/Hard", id, mission.Value)
+		}
 	}
 }
