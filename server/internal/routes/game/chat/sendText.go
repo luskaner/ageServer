@@ -38,6 +38,9 @@ func SendText(w http.ResponseWriter, r *http.Request) {
 	for existingUser := range chatChannel.GetUsers() {
 		var existingUserSession models.Session
 		existingUserSession, ok = sessions.GetByUserId(existingUser.GetId())
+		if !ok {
+			continue
+		}
 		var msg i.A
 		if i.SinceTheBalticPowers(gameTitle, existingUserSession.GetClientLibVersion()) {
 			msg = modernStaticResponse

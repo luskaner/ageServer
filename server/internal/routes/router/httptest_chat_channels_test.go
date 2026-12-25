@@ -288,6 +288,40 @@ func TestChatChannelLeaveNotifiesMembersOnly_Httptest(t *testing.T) {
 	_ = uB
 }
 
+// TestSendTextSkipsMembersWithoutSession_Httptest checks that a member whose
+// session expired while it was in the channel does not stop the message from
+// reaching the others.
+func TestSendTextSkipsMembersWithoutSession_Httptest(t *testing.T) {
+	g := chatChannelTestGame(t)
+	h := gameHandler(game.AoE3)
+	_, senderSid := createUserAndSessionForGame(t, g, 76561198000006001, "sender")
+	_, expiredSid := createUserAndSessionForGame(t, g, 76561198000006002, "expired")
+	_, otherSid := createUserAndSessionForGame(t, g, 76561198000006003, "other")
+	for _, sid := range []string{senderSid, expiredSid, otherSid} {
+		joinChannel(t, h, g, sid, testChannelID)
+	}
+	// Expiry removes the session but not the channel membership.
+	g.Sessions().Delete(expiredSid)
+
+	rr := doRequest(h, "POST", "/game/chat/sendText", g, senderSid,
+		fmt.Sprintf("chatroomID=%d&message=hello", testChannelID), nil)
+	if body := strings.TrimSpace(rr.Body.String()); body != "[0]" {
+		t.Fatalf("sendText response = %q, want [0]", body)
+	}
+
+	for name, sid := range map[string]string{"sender": senderSid, "other": otherSid} {
+		received := 0
+		for _, raw := range readSessionMessages(t, h, g, sid) {
+			if push, ok := raw.(i.A); ok && len(push) > 1 && push[1] == "ChannelChatMessage" {
+				received++
+			}
+		}
+		if received != 1 {
+			t.Errorf("%s received %d channel messages, want 1", name, received)
+		}
+	}
+}
+
 // TestChatChannelLoginDropsStaleMemberships_Httptest checks the other half of
 // "Channels might show incorrect number of people inside": when the game is
 // closed without logging out (crash, force close, expired session) the player
