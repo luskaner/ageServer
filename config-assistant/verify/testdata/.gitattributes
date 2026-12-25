@@ -1,0 +1,3 @@
+# The published release checksum file is signed with CRLF line endings; keep
+# the exact signed bytes on every checkout so the signature verifies anywhere.
+ageServerLauncherCompanion_checksums_release_v1.5.0.0.txt -text
