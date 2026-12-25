@@ -52,7 +52,7 @@ Requests sent to the official services can omit chosen request headers. The sett
 
 ### Partially proxied
 
-- `api.ageofempires.com`: the mods API (`/api/v4/Mods/...`, `/api/v1/Mods/...` and `/Poll/...`) is served
+- `api.ageofempires.com`: the mods API (`/api/v4/Mods/...`, `/api/v1/Mods/...`, `/Poll/...` and `/textmoderation`) is served
   locally when `[Mods] Enabled=true` and falls back to the official proxy when it is false; the `MatchContent`
   endpoints follow the official-client condition; see [Mods](#mods) and [Custom files](#custom-files).
 - `cdn.ageofempires.com`: except server status so it always shows online.
