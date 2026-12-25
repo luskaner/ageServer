@@ -544,9 +544,9 @@ components:
             minItems: 4
             maxItems: 6
             description: |
-              Legacy layout has four slots; client library 1.90 and later append
-              `""` and the message again.
-            x-positions: [chatroomId, userId, emptyString, message, emptyString, message]
+              Legacy layout has four slots; client library 194 and later append
+              the message again and `""`.
+            x-positions: [chatroomId, userId, emptyString, message, message, emptyString]
             items: {}
     PersonalChat:
       name: PersonalChatMessage
