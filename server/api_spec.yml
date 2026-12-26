@@ -115,8 +115,8 @@ info:
     \ it (FakeSignature.dll) — without that, it\nverifies against Microsoft's key\
     \ and rejects anything signed here. With\n`[Sign] Enabled=true` the catalogues\
     \ are re-signed with this key at\nstartup; when it is false the captured body\
-    \ and signature are replayed\nverbatim. For short-parameter requests the signature\
-    \ is served raw\n(`POST /game/item/signItems`). The `[Sign] PlatformUserIdExceptions`\n\
+    \ and signature are replayed\nverbatim. `POST /game/item/signItems` signs the `crc`\
+    \ the\nclient sends, as received, and serves the signature raw. The `[Sign] PlatformUserIdExceptions`\n\
     list inverts the setting per user; the user is resolved from the login\ncontext or the session,\
     \ so the exception is observed on every game route (the user is resolved from the session when the login context is absent).\n\n## Safe mode\n\n`[Safe] Enabled` accepts `auto`, `true` or `false`. `auto` resolves to safe\nexactly for a non-official client (`Session.Official() == false`); the other\nvalues force it. `[Safe] PlatformUserIdExceptions` inverts the result per\nplatform user, like the `[Sign]` list. A safe session receives no\nachievements, receives challenge progress as pending without persisting it,\nand has avatar-stat writes acknowledged without storing or announcing them.\n`/test/root` publishes the resolved mode so the launcher can warn before it\nchanges the machine.\n\n## Errors\n\n* HTTP\
     \ `401 Unauthorized` (plain text, from the session middleware) for a\n  missing\
@@ -10356,28 +10356,25 @@ paths:
     post:
       tags:
       - Game
-      summary: Signs an item list
-      description: 'Signs the raw `itemIDs` form value with the Server''s signing
-        key
+      summary: Signs the crc the client computed
+      description: 'Signs the received `crc` with the Server''s signing key (decimal
 
-        (crc32 → SHA-512 → the RelicLink PKCS#1 v1.5 variant, the same
+        ASCII → SHA-512 → the RelicLink PKCS#1 v1.5 variant, the same
 
-        344-char signature family) and answers `[0, "<signature>"]`. With
+        344-char signature family) and answers `[0, "<signature>"]`. No
 
-        `[Sign]` disabled (or the per-user inversion) the answer is the
+        second crc32 is computed. The `crc` is read from the body or the
 
-        official refusal shape `[2, ""]`.
+        query string (AoE3 sometimes repeats it in both); the body wins.
 
 
-        Differences from the official service: the official client sends
+        With `[Sign]` disabled (or the per-user inversion) the answer is
 
-        `crc=<decimal>` — the CRC its client computed — and the server
+        `[2, ""]`. A missing or malformed `crc` gets the same answer, which
 
-        signs that; the local handler never reads `crc`, so a patched
+        is a local choice: no official reply to such a request is known.
 
-        client verifying against its own crc fails (the empty-`itemIDs`
-
-        value gets signed instead).
+        No AoE1 request has been captured.
 
         '
       operationId: gameSignItems
@@ -10390,7 +10387,8 @@ paths:
       - AoM
       x-response-positions:
       - name: resultCode
-        description: 0 on success; 2 when signing is disabled or the key is unusable.
+        description: 0 on success; 2 when signing is disabled, the key is unusable
+          or `crc` is missing or malformed.
         value: 0
       - name: signature
         description: the 344-char signature; "" on refusal.
@@ -10403,16 +10401,17 @@ paths:
             schema:
               type: object
               required:
-              - itemIDs
+              - crc
               properties:
-                itemIDs:
-                  type: string
-                  description: the raw value is signed verbatim (crc32 of the string).
+                crc:
+                  type: integer
+                  format: int64
+                  description: uint32 in decimal, signed as received.
             examples:
               lanRequest:
                 summary: LAN launcher request
                 value:
-                  itemIDs: '[74000001]'
+                  crc: 2744748663
       responses:
         '200':
           description: Positional JSON array; the slot order is in the operation's

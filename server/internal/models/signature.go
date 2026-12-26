@@ -183,13 +183,14 @@ func validateRSA(key *rsa.PrivateKey) (*rsa.PrivateKey, error) {
 	return key, nil
 }
 
-// SignTag signs the decimal crc32 the client will derive from body.
+// SignTag signs a crc32 the client derives on its side: from a catalogue body, or
+// the one it sends to signItems.
 //
 // crypto.Hash(0) is what makes this correct: it tells the rsa package to sign
 // the 64 bytes as given instead of prepending an ASN.1 DigestInfo, which is
 // exactly the variant RelicLink uses. The resulting block is
 // 0x00 0x01 FF...FF 0x00 digest with maximum-length padding.
-func signTag(crc uint32) (string, error) {
+func SignTag(crc uint32) (string, error) {
 	signingKeyOnce.Do(loadSigningKey)
 	if !signingKeyOK {
 		// Always a non-nil error: an empty signature with a nil error would look
@@ -230,7 +231,7 @@ func StampSignature(body []byte) ([]byte, string, error) {
 	stripped := StripSignature(body)
 	crc := crc32.ChecksumIEEE(stripped)
 
-	sig, err := signTag(crc)
+	sig, err := SignTag(crc)
 	if err != nil {
 		return nil, "", fmt.Errorf("cannot sign body: %w", err)
 	}
@@ -245,17 +246,4 @@ func SignatureOf(body []byte) string {
 		return ""
 	}
 	return string(probe[2])
-}
-
-// SignPayload signs a payload the caller already holds verbatim, using the same
-// scheme as a catalogue body: crc32 of the payload, decimal ASCII, SHA-512, and
-// the same signature block.
-//
-// Taking the caller's bytes rather than a struct keeps the contract honest. A
-// catalogue body is signed over itself, so the client can recover the exact
-// bytes by splicing the signature out of what it already received; anything
-// signed from a Go value would need the client to re-serialise identically,
-// which is a coupling this scheme does not otherwise have.
-func SignPayload(payload []byte) (string, error) {
-	return signTag(crc32.ChecksumIEEE(payload))
 }
