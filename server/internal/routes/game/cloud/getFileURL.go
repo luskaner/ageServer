@@ -33,7 +33,7 @@ func GetFileURL(w http.ResponseWriter, r *http.Request) {
 	for j, name := range req.Names.Data {
 		fileData, ok := cloudFiles.Get(models.CloudBuiltinPrefix + name)
 		if !ok {
-			descriptions[j] = i.A{nil}
+			descriptions[j] = nil
 			errorCode = 2
 			continue
 		}
@@ -44,7 +44,7 @@ func GetFileURL(w http.ResponseWriter, r *http.Request) {
 			fileData.Id,
 			fmt.Sprintf("https://%s/cloudfiles/%s", r.Host, finalPart),
 		}
-		if gameTitle == game.AoE2 {
+		if gameTitle == game.AoE2 || gameTitle == game.AoM {
 			description = append(
 				description,
 				finalPart,
