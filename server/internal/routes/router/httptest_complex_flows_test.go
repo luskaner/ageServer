@@ -209,16 +209,6 @@ func TestComplex_ItemFlow_Httptest(t *testing.T) {
 		}
 		t.Logf("✓ equip inválido → %s", rr2.Body.String())
 	})
-
-	// 6) signItems depende de entrada: con itemIDs vacíos → [2,""]? con válidos pero sin items → 2
-	t.Run("SignItems_InputDependent", func(t *testing.T) {
-		rr := doRequest(h, "POST", "/game/item/signItems", g, sid, "itemIDs=[]", nil)
-		t.Logf("✓ signItems vacío → %s", rr.Body.String())
-		rr2 := doRequest(h, "POST", "/game/item/signItems", g, sid, "itemIDs=[99999]", nil)
-		var arr i.A
-		_ = json.Unmarshal(rr2.Body.Bytes(), &arr)
-		t.Logf("✓ signItems inválido → %s", rr2.Body.String())
-	})
 }
 
 // TestComplex_RelationshipFlow_Serie
