@@ -208,7 +208,7 @@ func TestRouteExpectedValues_Httptest(t *testing.T) {
 			{"getFileURL", game.AoE2, "GET", "/game/cloud/getFileURL?names=[\"test\"]", "", 2, nil},
 
 			// cloud / msstore
-			{"getTempCredentials", game.AoE2, "GET", "/game/cloud/getTempCredentials?key=/cloudfiles/test", "", 2, nil}, // sin sig pero handler devuelve 2,t,"",key
+			{"getTempCredentials", game.AoE2, "GET", "/game/cloud/getTempCredentials?key=/cloudfiles/test", "", 2, nil}, // sin sig pero handler devuelve 2,t,null,key
 			{"getStoreTokens", game.AoE2, "GET", "/game/msstore/getStoreTokens", "", 0, nil},                            // anonymous
 		}
 

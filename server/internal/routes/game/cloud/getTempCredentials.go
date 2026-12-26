@@ -14,7 +14,7 @@ func GetTempCredentials(w http.ResponseWriter, r *http.Request) {
 	game := models.G(r)
 	cloudfiles := game.Resources().CloudFiles()
 	if cloudfiles == nil || !cloudfiles.Enabled() || cloudfiles.Credentials == nil {
-		i.JSON(&w, i.A{2, 0, "", fullKey})
+		i.JSON(&w, i.A{2, 0, nil, fullKey})
 		return
 	}
 	// The credential is issued only once the key is known to exist: creating it
@@ -29,10 +29,10 @@ func GetTempCredentials(w http.ResponseWriter, r *http.Request) {
 		i.JSON(&w, i.A{
 			0,
 			expiry.Unix(),
-			"title=" + game.Title() + "&" + models.SasQuery(cred.Id(), expiry, file.Version, "r"),
+			models.SasQuery(cred.Id(), expiry, file.Version, "r"),
 			fullKey,
 		})
 		return
 	}
-	i.JSON(&w, i.A{2, models.CredentialExpiry(), "", fullKey})
+	i.JSON(&w, i.A{2, models.CredentialExpiry(), nil, fullKey})
 }
