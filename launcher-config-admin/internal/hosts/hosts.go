@@ -29,20 +29,38 @@ func readAllContents(f *os.File) ([]byte, error) {
 	return buf, nil
 }
 
-func restoreBackup(backFile *os.File, mainLock *fileLock.Lock) error {
+// A match compares stripped contents. It does not prove that the bytes we
+// would copy back are free of old mappings. Setup usually cleans these up,
+// but a standalone revert can run with a backup from an older version.
+func canRestoreBackup(current, backup []byte, missing bool) (bool, error) {
+	state, err := commonHosts.ClassifyBackup(current, backup)
+	if err != nil {
+		return false, err
+	}
+	owned, err := commonHosts.ContainsOwnedLines(backup)
+	if err != nil {
+		return false, err
+	}
+	if !owned && state != commonHosts.BackupForeign {
+		return true, nil
+	}
+	// Fall back to the existing file. A prior cleanup may have removed the
+	// last mapping, leaving an empty file with no user lines to recover.
+	if len(current) > 0 || (!missing && state == commonHosts.BackupPreEmpty) {
+		return false, nil
+	}
+	return false, errors.New("cannot recover an empty or missing hosts file from an unverified hosts.bak")
+}
+
+// Write only the snapshot we validated. Another writer need not honor an
+// advisory lock on the backup.
+func restoreBackup(backup []byte, mainLock *fileLock.Lock) error {
 	return commonHosts.UpdateHosts(mainLock, func(f *os.File) error {
-		if _, err := backFile.Seek(0, io.SeekStart); err != nil {
-			return err
-		}
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return err
 		}
-		var written int64
-		written, err := io.Copy(f, backFile)
-		if err != nil {
-			return err
-		}
-		return f.Truncate(written)
+		_, err := f.Write(backup)
+		return err
 	}, FlushDns)
 }
 
@@ -130,6 +148,7 @@ func restoreInPlace(mainLock *fileLock.Lock) error {
 		for _, line := range lines {
 			ok, _, parsedLine := commonHosts.ParseLine(line, true)
 			if !ok {
+				kept = append(kept, line)
 				continue
 			}
 			var ignoreLine bool
@@ -203,11 +222,9 @@ func openForRemoval(open func(int) (*fileLock.Lock, error)) (*fileLock.Lock, err
 }
 
 func RemoveHosts() error {
-	var bakExists bool
 	var removeBak bool
-	bakLock, err := commonHosts.OpenLockedBackup(os.O_RDWR)
-	if err == nil {
-		bakExists = true
+	bakLock, bakErr := commonHosts.OpenLockedBackup(os.O_RDWR)
+	if bakErr == nil {
 		defer func() {
 			backLockName := bakLock.File.Name()
 			_ = bakLock.Unlock()
@@ -217,55 +234,69 @@ func RemoveHosts() error {
 		}()
 	}
 	mainLock, err := openForRemoval(commonHosts.OpenLockedMain)
-	var createdMain bool
+	missing := errors.Is(err, os.ErrNotExist)
+	if err != nil && !missing {
+		return err
+	}
+	if errors.Is(bakErr, os.ErrNotExist) {
+		if missing {
+			return nil
+		}
+		return restoreInPlace(mainLock)
+	}
+	var current []byte
+	if !missing {
+		current, err = readAllContents(mainLock.File)
+		if err != nil {
+			_ = mainLock.Unlock()
+			return err
+		}
+		// An earlier revert may have completed before its journal was cleared.
+		// Never normalize a clean file or discard an unused backup on retry.
+		if len(current) > 0 {
+			owned, readErr := commonHosts.ContainsOwnedLines(current)
+			if readErr != nil {
+				_ = mainLock.Unlock()
+				return readErr
+			}
+			if !owned {
+				return mainLock.Unlock()
+			}
+		}
+	}
+
+	if bakErr != nil {
+		if missing {
+			return bakErr
+		}
+		if len(current) == 0 {
+			_ = mainLock.Unlock()
+			return bakErr
+		}
+		return restoreInPlace(mainLock)
+	}
+	backup, err := readAllContents(bakLock.File)
+	var restore bool
+	if err == nil {
+		restore, err = canRestoreBackup(current, backup, missing)
+	}
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			if bakExists {
-				mainLock, err = commonHosts.OpenLockedMain(os.O_RDWR | os.O_CREATE)
-				if err != nil {
-					return err
-				}
-				createdMain = true
-			} else {
-				return nil
-			}
-		} else {
+		if !missing {
+			_ = mainLock.Unlock()
+		}
+		return err
+	}
+	if !restore {
+		return restoreInPlace(mainLock)
+	}
+	if missing {
+		// Validate first and never overwrite a file created in the meantime.
+		mainLock, err = commonHosts.OpenLockedMain(os.O_RDWR | os.O_CREATE | os.O_EXCL)
+		if err != nil {
 			return err
 		}
 	}
-	if bakExists {
-		var doRestoreBak bool
-		if createdMain {
-			doRestoreBak = true
-		} else {
-			currentBytes, readErr := readAllContents(mainLock.File)
-			if readErr != nil {
-				_ = mainLock.Unlock()
-				return readErr
-			}
-			backupBytes, readErr := readAllContents(bakLock.File)
-			if readErr != nil {
-				_ = mainLock.Unlock()
-				return readErr
-			}
-			// Only a validated backup may replace the whole hosts file. When the
-			// backup is foreign the file is cleaned in place instead, so an
-			// unrelated hosts.bak can never truncate the user's mappings.
-			if state, classifyErr := commonHosts.ClassifyBackup(currentBytes, backupBytes); classifyErr == nil {
-				switch state {
-				case commonHosts.BackupMatches, commonHosts.BackupPreEmpty, commonHosts.BackupCurrentLost:
-					doRestoreBak = true
-				}
-			}
-		}
-		if doRestoreBak {
-			err = restoreBackup(bakLock.File, mainLock)
-			if err == nil {
-				removeBak = true
-			}
-			return err
-		}
-		removeBak = true
-	}
-	return restoreInPlace(mainLock)
+	err = restoreBackup(backup, mainLock)
+	removeBak = err == nil
+	return err
 }

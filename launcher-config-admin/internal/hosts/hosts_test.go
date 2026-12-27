@@ -177,9 +177,9 @@ func TestRemoveHostsWithBackupOlderDoesInPlace(t *testing.T) {
 	if err := RemoveHosts(); err != nil {
 		t.Fatalf("RemoveHosts with backup older failed: %v", err)
 	}
-	// Backup should be removed, and hosts should have owned line removed via in-place
-	if _, err := os.Stat(bakPath); !os.IsNotExist(err) {
-		t.Fatalf("backup should be removed after in-place, err %v", err)
+	// This backup belongs to a different file. Leave it intact.
+	if b, err := os.ReadFile(bakPath); err != nil || string(b) != bakContent {
+		t.Fatalf("foreign backup changed to %q (%v)", b, err)
 	}
 	data, _ := os.ReadFile(hostsPath)
 	if contains(string(data), "owned2.com") {
@@ -424,8 +424,8 @@ func TestRemoveHostsRefusesForeignBackupAndFallsBackInPlace(t *testing.T) {
 	if strings.Contains(string(data), host) {
 		t.Fatalf("owned mapping not removed: %q", data)
 	}
-	if _, err := os.Stat(bakPath); !os.IsNotExist(err) {
-		t.Fatalf("backup should be removed after an in-place revert, err=%v", err)
+	if b, err := os.ReadFile(bakPath); err != nil || string(b) != "#ageServer\r\n" {
+		t.Fatalf("foreign backup changed to %q (%v)", b, err)
 	}
 }
 
