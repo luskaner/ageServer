@@ -87,6 +87,21 @@ func TestOpenForRemovalRetriesOnlySharingConflicts(t *testing.T) {
 	}
 }
 
+func TestRepeatedRemovalKeepsUnrelatedHostsBytes(t *testing.T) {
+	path, _ := setupHostsEnv(t)
+	want := "# custom file\n127.0.0.1 local.example\n\n"
+	if err := os.WriteFile(path, []byte(want), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveHosts(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != want {
+		t.Fatalf("got %q (%v), want %q", got, err, want)
+	}
+}
+
 func TestRemoveHostsOnlyHostsNoBackup(t *testing.T) {
 	hostsPath, _ := setupHostsEnv(t)
 	// Create hosts with an owned line

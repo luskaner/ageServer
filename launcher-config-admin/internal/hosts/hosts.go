@@ -106,6 +106,18 @@ func restoreInPlace(mainLock *fileLock.Lock) error {
 		_ = mainLock.Unlock()
 		return err
 	}
+	// A previous partial revert may already have restored the exact file.
+	// Do not re-encode unrelated lines, line endings or a final newline.
+	owned := false
+	for _, line := range lines {
+		if ok, _, parsed := commonHosts.ParseLine(line, true); ok && parsed.Own() {
+			owned = true
+			break
+		}
+	}
+	if !owned {
+		return mainLock.Unlock()
+	}
 	activeOwned := ownedActiveHosts(lines)
 
 	return commonHosts.UpdateHosts(mainLock, func(f *os.File) error {
