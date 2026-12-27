@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/luskaner/ageServer/common/fileLock"
 	commonHosts "github.com/luskaner/ageServer/common/hosts"
@@ -175,6 +176,20 @@ func restoreInPlace(mainLock *fileLock.Lock) error {
 	}, FlushDns)
 }
 
+// Retry a short sharing conflict before any write, never the entire revert.
+// The same backup lock stays held while the main file is being acquired.
+func openForRemoval(open func(int) (*fileLock.Lock, error)) (*fileLock.Lock, error) {
+	lock, err := open(os.O_RDWR)
+	for _, delay := range [...]time.Duration{100, 200, 400, 800} {
+		if !sharingConflict(err) {
+			break
+		}
+		time.Sleep(delay * time.Millisecond)
+		lock, err = open(os.O_RDWR)
+	}
+	return lock, err
+}
+
 func RemoveHosts() error {
 	var bakExists bool
 	var removeBak bool
@@ -189,7 +204,7 @@ func RemoveHosts() error {
 			}
 		}()
 	}
-	mainLock, err := commonHosts.OpenLockedMain(os.O_RDWR)
+	mainLock, err := openForRemoval(commonHosts.OpenLockedMain)
 	var createdMain bool
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {

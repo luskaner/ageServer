@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"os"
 	"slices"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -152,14 +153,24 @@ func testWindowsCertStoreRoundTripMock(t *testing.T) {
 	if containsCert(found, cert) {
 		t.Fatal("certificate still present after untrust (mock)")
 	}
-	// Untrust again on empty store should return empty without error (iterateContext clears err when certs>0 logic)
-	// Here empty, so should return empty slice, no error
+	// A previous attempt may already have removed the certificate.
 	removed, err = untrustCertificatesFromStore(true, storeName)
 	if err != nil {
 		t.Fatalf("second untrust (mock) should not error: %v", err)
 	}
 	if len(removed) != 0 {
 		t.Fatalf("second untrust should return empty, got %d", len(removed))
+	}
+}
+
+func TestUntrustPropagatesFindFailure(t *testing.T) {
+	restore := installFakeStore(t)
+	defer restore()
+	certFindCertificateInStoreFn = func(windows.Handle, uint32, uint32, uint32, unsafe.Pointer, *windows.CertContext) (*windows.CertContext, error) {
+		return nil, windows.ERROR_ACCESS_DENIED
+	}
+	if _, err := untrustCertificatesFromStore(false, "CA"); !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		t.Fatalf("find failure lost: %v", err)
 	}
 }
 
@@ -380,7 +391,7 @@ func installFakeStore(t *testing.T) func() {
 			}
 		}
 		delete(fakeFindCursor, store)
-		return nil, nil
+		return nil, syscall.Errno(windows.CRYPT_E_NOT_FOUND)
 	}
 	certDeleteCertificateFromStoreFn = func(ctx *windows.CertContext) error {
 		b, ok := fakeContextBytes[ctx]

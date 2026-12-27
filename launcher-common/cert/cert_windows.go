@@ -2,6 +2,8 @@ package cert
 
 import (
 	"crypto/x509"
+	"errors"
+	"syscall"
 	"unsafe"
 
 	"github.com/luskaner/ageServer/common"
@@ -100,7 +102,10 @@ func iterateContext(userStore bool, storeName string, contextGetter func(store w
 	for {
 		certContext, err = contextGetter(store, certContext)
 		if certContext == nil || err != nil {
-			if len(certs) > 0 {
+			// Windows reports the end of a search even on its first call.
+			// A partial revert may have removed the certificate before the
+			// hosts step failed. Keep actual store and deletion errors visible.
+			if certContext == nil && errors.Is(err, syscall.Errno(windows.CRYPT_E_NOT_FOUND)) {
 				err = nil
 			}
 			break
