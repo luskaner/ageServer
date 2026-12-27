@@ -105,8 +105,8 @@ func ClassifyBackup(current, backup []byte) (BackupState, error) {
 	return BackupForeign, nil
 }
 
-// containsOwnedLines reports whether any line carries an AgeServer marker.
-func containsOwnedLines(contents []byte) (bool, error) {
+// ContainsOwnedLines reports whether any line carries an AgeServer marker.
+func ContainsOwnedLines(contents []byte) (bool, error) {
 	decoded, _, err := text.Decode(contents)
 	if err != nil {
 		return false, err

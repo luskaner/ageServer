@@ -475,7 +475,7 @@ func ensureHostsBackup(current []byte) error {
 				// A backup written by an older version may still contain our
 				// own lines. Reusing it as-is would bring stale mappings back
 				// on revert, so clean it in place.
-				if contaminated, ownedErr := containsOwnedLines(backup); ownedErr == nil && contaminated {
+				if contaminated, ownedErr := ContainsOwnedLines(backup); ownedErr == nil && contaminated {
 					return createHostsBackup(backup)
 				}
 				return nil
