@@ -3,13 +3,17 @@
 package hosts
 
 import (
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/luskaner/ageServer/common/fileLock"
 	commonHosts "github.com/luskaner/ageServer/common/hosts"
 	"github.com/luskaner/ageServer/launcher-config-admin/internal"
 )
@@ -40,6 +44,46 @@ func TestRemoveHostsNoFiles(t *testing.T) {
 	_ = os.Remove(hostsPath + ".bak")
 	if err := RemoveHosts(); err != nil {
 		t.Fatalf("expected nil when no hosts, got %v", err)
+	}
+}
+
+func TestOpenForRemovalRetriesOnlySharingConflicts(t *testing.T) {
+	for _, tt := range []struct {
+		name            string
+		code            syscall.Errno
+		failures, calls int
+	}{
+		{"reader released", 32, 2, 3},
+		{"lock persists", 33, 99, 5},
+		{"access denied", syscall.ERROR_ACCESS_DENIED, 1, 1},
+		{"first open succeeds", 32, 0, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				calls := 0
+				lock := &fileLock.Lock{}
+				got, err := openForRemoval(func(flags int) (*fileLock.Lock, error) {
+					calls++
+					if flags != os.O_RDWR {
+						t.Fatal("unexpected open mode")
+					}
+					if calls <= tt.failures {
+						return nil, &os.PathError{Op: "open", Path: "hosts", Err: tt.code}
+					}
+					return lock, nil
+				})
+				if calls != tt.calls {
+					t.Fatalf("got %d calls, want %d", calls, tt.calls)
+				}
+				if tt.failures >= calls {
+					if !errors.Is(err, tt.code) || got != nil {
+						t.Fatalf("lost error: %v", err)
+					}
+				} else if err != nil || got != lock {
+					t.Fatalf("open failed: %v", err)
+				}
+			})
+		})
 	}
 }
 
