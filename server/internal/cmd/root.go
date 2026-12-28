@@ -269,6 +269,7 @@ func runRoot(fs *pflag.FlagSet) (err error, exitCode int) {
 		exitCode = internal.ErrSafe
 		return
 	}
+	applyProgressionConfig(cfg)
 	internal.ApiEnabled = cfg.Api.Enabled
 	internal.ProxyOmitHeaders = internal.ProxyOmitConfig{
 		Main: cfg.Proxy.Main.OmitHeaders,
@@ -635,6 +636,19 @@ func initConfig(fs *pflag.FlagSet) (*internal.Configuration, string) {
 		"Sign.PlatformUserIdExceptions": []string{},
 		"Safe.Enabled":                  "auto",
 		"Safe.PlatformUserIdExceptions": []string{},
+		"Progression.Enabled":           false,
+		"Progression.XP":                false,
+		"Progression.Ratings":           false,
+		"Progression.Achievements":      false,
+		"Progression.Challenges":        false,
+		"Progression.Items":             false,
+		"Progression.Currency":          false,
+		"Progression.AvatarStats":       false,
+		"Progression.PlayFabStory":      false,
+		"Progression.PlayFabDaily":      false,
+		"Progression.PlayFabGauntlet":   false,
+		"Progression.PlayFabInventory":  false,
+		"Progression.PlayFabPunchCard":  false,
 		"Authentication":                "disabled",
 		"Internet.Enabled":              true,
 		"Internet.IP":                   "auto",

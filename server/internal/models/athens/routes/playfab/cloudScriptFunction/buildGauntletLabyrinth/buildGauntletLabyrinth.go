@@ -1,6 +1,7 @@
 package buildGauntletLabyrinth
 
 import (
+	i "github.com/luskaner/ageServer/server/internal"
 	"github.com/luskaner/ageServer/server/internal/models"
 	"github.com/luskaner/ageServer/server/internal/models/athens"
 	"github.com/luskaner/ageServer/server/internal/models/athens/user"
@@ -23,6 +24,9 @@ type Function struct {
 }
 
 func (b *Function) RunTyped(game models.Game, u models.User, parameters *Parameters) *Result {
+	if i.ProgressionMasterEnabled() && !i.ProgressionActive(i.ProgressionPlayFabGauntlet) {
+		return &Result{}
+	}
 	athensGame, ok := game.(*athens.Game)
 	if !ok {
 		return &Result{}

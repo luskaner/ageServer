@@ -32,6 +32,27 @@ var SafeConfigRuntime struct {
 	PlatformUserIdExceptions []string
 }
 
+// ProgressionConfigRuntime holds the resolved [Progression] configuration.
+var ProgressionConfigRuntime Progression
+
+// ProgressionActive reports whether one [Progression] category may create
+// local progression. The master Enabled=false switch overrides category keys.
+func ProgressionActive(category ProgressionCategory) bool {
+	return ProgressionConfigRuntime.ProgressionActive(category)
+}
+
+// ProgressionAvatarStatsEnabled reports whether server-validated avatar-stat
+// progression is active. [Safe] remains a separate per-session gate.
+func ProgressionAvatarStatsEnabled() bool {
+	return ProgressionActive(ProgressionAvatarStats)
+}
+
+// ProgressionMasterEnabled reports whether progressive mode is active at all.
+// With it false the server keeps the legacy 2.1.0 unlock-all/default policy.
+func ProgressionMasterEnabled() bool {
+	return ProgressionConfigRuntime.ProgressionEnabled()
+}
+
 var CanUseInternet bool
 var Authentication string
 

@@ -710,6 +710,19 @@ func configurationDocument(content []byte, configuration Configuration) ([]byte,
 		{"Sign", "PlatformUserIdExceptions", tomlArray(configuration.Sign.PlatformUserIdExceptions)},
 		{"Safe", "Enabled", tomlString(safeModeString(configuration.Safe.Enabled))},
 		{"Safe", "PlatformUserIdExceptions", tomlArray(configuration.Safe.PlatformUserIdExceptions)},
+		{"Progression", "Enabled", strconv.FormatBool(configuration.Progression.Enabled)},
+		{"Progression", "XP", strconv.FormatBool(configuration.Progression.XP)},
+		{"Progression", "Ratings", strconv.FormatBool(configuration.Progression.Ratings)},
+		{"Progression", "Achievements", strconv.FormatBool(configuration.Progression.Achievements)},
+		{"Progression", "Challenges", strconv.FormatBool(configuration.Progression.Challenges)},
+		{"Progression", "Items", strconv.FormatBool(configuration.Progression.Items)},
+		{"Progression", "Currency", strconv.FormatBool(configuration.Progression.Currency)},
+		{"Progression", "AvatarStats", strconv.FormatBool(configuration.Progression.AvatarStats)},
+		{"Progression", "PlayFabStory", strconv.FormatBool(configuration.Progression.PlayFabStory)},
+		{"Progression", "PlayFabDaily", strconv.FormatBool(configuration.Progression.PlayFabDaily)},
+		{"Progression", "PlayFabGauntlet", strconv.FormatBool(configuration.Progression.PlayFabGauntlet)},
+		{"Progression", "PlayFabInventory", strconv.FormatBool(configuration.Progression.PlayFabInventory)},
+		{"Progression", "PlayFabPunchCard", strconv.FormatBool(configuration.Progression.PlayFabPunchCard)},
 		{"Internet", "Enabled", strconv.FormatBool(configuration.Internet.Enabled)},
 		{"Internet", "IP", tomlString(configuration.Internet.IP)},
 		{"Proxy.Main", "OmitHeaders", tomlArray(configuration.Proxy.Main.OmitHeaders)},
@@ -1064,6 +1077,13 @@ func isConfigurationField(section string, key string) bool {
 			return true
 		}
 	}
+	if section == "Progression" {
+		switch key {
+		case "Enabled", "XP", "Ratings", "Achievements", "Challenges", "Items", "Currency",
+			"AvatarStats", "PlayFabStory", "PlayFabDaily", "PlayFabGauntlet", "PlayFabInventory", "PlayFabPunchCard":
+			return true
+		}
+	}
 	if section == "Internet" {
 		switch key {
 		case "Enabled", "IP", "Authentication":
@@ -1137,6 +1157,7 @@ func serverDefaults() Configuration {
 			Enabled:                  "auto",
 			PlatformUserIdExceptions: []string{},
 		},
+		Progression: ProgressionConfiguration{},
 		Internet: InternetConfiguration{
 			Enabled: true,
 			IP:      "auto",

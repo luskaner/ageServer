@@ -203,14 +203,35 @@ func reportSinglePlayerMatch(w http.ResponseWriter, r *http.Request, history mod
 	}
 	result.CustomUpdates = customUpdates
 	history.ApplyResult(result)
+	progressionResult := models.ApplyMatchProgression(models.G(r), result, models.ProgressionLedgerKey(result, req.MatchKey))
 
 	var replays []i.A
 	if req.IsComplete == 1 {
 		replays = replayDescriptorsFor(r, matchID, singlePlayerReplayKinds(models.G(r).Title()), true)
 	}
+	// Re-encode the profile after progression so the response carries the
+	// updated XP/level instead of the pre-report snapshot.
+	if user, found := models.G(r).Users().GetUserById(profileID); found {
+		profile = user.EncodeProfileInfo(models.SessionOrPanic(r).GetClientLibVersion())
+	}
+	response := singlePlayerResponse(0, 0, nil, profile, replays)
+	if i.ProgressionMasterEnabled() {
+		// Slot 4 carries the 19-field leaderboard row of the profile.
+		if rating := history.GetRatings([]int32{profileID})[profileID]; rating != nil {
+			statGroupID := int32(0)
+			if user, found := models.G(r).Users().GetUserById(profileID); found {
+				statGroupID = user.GetStatGroupID()
+			}
+			response[4] = i.A{models.EncodeLeaderboardStatForGame(models.G(r).Title(), statGroupID, rating.Rating, rating)}
+		}
+		// Slot 9 is the XP awarded by this report in progressive mode.
+		if awarded, ok := progressionResult.XP[profileID]; ok {
+			response[9] = int32(awarded)
+		}
+	}
 	logger.Printf(
 		"party.createOrReportSinglePlayer: reported match=%d profile=%d isComplete=%d results=%v teams=%v races=%v optionsLen=%d slotInfoLen=%d replays=%d\n",
 		matchID, profileID, req.IsComplete, result.Results, result.Teams, result.Races, len(req.Options), len(req.SlotInfo), len(replays),
 	)
-	i.JSON(&w, singlePlayerResponse(0, 0, nil, profile, replays))
+	i.JSON(&w, response)
 }

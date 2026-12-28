@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	i "github.com/luskaner/ageServer/server/internal"
 	"github.com/luskaner/ageServer/server/internal/logger"
 
 	_ "modernc.org/sqlite"
@@ -608,10 +609,14 @@ func (s *MatchHistoryStore) ApplyResult(m MatchResult) (map[int32]*PlayerRating,
 
 	resultRatings := map[int32]*PlayerRating{}
 	rated := false
+	// Progressive mode can disable new rating/MMR/placement changes while
+	// still storing the match result, history and replay flow. Legacy mode
+	// (master switch off) keeps the 2.1.0 behavior unchanged.
+	ratingsEnabled := !i.ProgressionMasterEnabled() || i.ProgressionActive(i.ProgressionRatings)
 	// Hidden MMR: every automatch queue of a seasonal title has one, including
 	// Quick Match, which shows no visible rating but is still matched by skill.
 	// It is applied once per match (mmr_applied) and never reset by a season.
-	if !existingMMRApplied && ok && GameHasRankedSeasons(s.gameID) && m.QueueID > 0 &&
+	if ratingsEnabled && !existingMMRApplied && ok && GameHasRankedSeasons(s.gameID) && m.QueueID > 0 &&
 		len(m.Players) == len(m.Teams) {
 		if s.applyMMRTx(tx, m.QueueID, m, winner) {
 			if _, err = tx.Exec(`UPDATE matches SET mmr_applied = 1 WHERE match_id = ?`, m.MatchID); err != nil {
@@ -620,7 +625,7 @@ func (s *MatchHistoryStore) ApplyResult(m MatchResult) (map[int32]*PlayerRating,
 		}
 	}
 	// Visible ladder: only rated queues have one.
-	if !existingRated && ok && leaderboard > 0 && len(m.Players) == len(m.Teams) && len(m.Players) == len(m.Results) {
+	if ratingsEnabled && !existingRated && ok && leaderboard > 0 && len(m.Players) == len(m.Teams) && len(m.Players) == len(m.Results) {
 		if updated, applied := s.applyEloTx(tx, leaderboard, m, winner); applied {
 			maps.Copy(resultRatings, updated)
 			rated = true

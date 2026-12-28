@@ -62,12 +62,31 @@ type SafeConfig struct {
 	PlatformUserIdExceptions []string `toml:"PlatformUserIdExceptions" json:"PlatformUserIdExceptions"`
 }
 
+// ProgressionConfiguration is the opt-in persistent progression contract. All
+// keys default to false and Enabled is the master switch.
+type ProgressionConfiguration struct {
+	Enabled          bool `toml:"Enabled" json:"Enabled"`
+	XP               bool `toml:"XP" json:"XP"`
+	Ratings          bool `toml:"Ratings" json:"Ratings"`
+	Achievements     bool `toml:"Achievements" json:"Achievements"`
+	Challenges       bool `toml:"Challenges" json:"Challenges"`
+	Items            bool `toml:"Items" json:"Items"`
+	Currency         bool `toml:"Currency" json:"Currency"`
+	AvatarStats      bool `toml:"AvatarStats" json:"AvatarStats"`
+	PlayFabStory     bool `toml:"PlayFabStory" json:"PlayFabStory"`
+	PlayFabDaily     bool `toml:"PlayFabDaily" json:"PlayFabDaily"`
+	PlayFabGauntlet  bool `toml:"PlayFabGauntlet" json:"PlayFabGauntlet"`
+	PlayFabInventory bool `toml:"PlayFabInventory" json:"PlayFabInventory"`
+	PlayFabPunchCard bool `toml:"PlayFabPunchCard" json:"PlayFabPunchCard"`
+}
+
 type Configuration struct {
 	Log                    bool                     `toml:"Log" json:"Log"`
 	GeneratePlatformUserID bool                     `toml:"GeneratePlatformUserId" json:"GeneratePlatformUserId"`
 	Hosts                  HostsConfiguration       `toml:"Hosts" json:"Hosts"`
 	Sign                   SignConfig               `toml:"Sign" json:"Sign"`
 	Safe                   SafeConfig               `toml:"Safe" json:"Safe"`
+	Progression            ProgressionConfiguration `toml:"Progression" json:"Progression"`
 	Authentication         string                   `toml:"Authentication" json:"Authentication"`
 	Internet               InternetConfiguration    `toml:"Internet" json:"Internet"`
 	Proxy                  ProxyConfiguration       `toml:"Proxy" json:"Proxy"`

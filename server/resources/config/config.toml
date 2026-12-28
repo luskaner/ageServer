@@ -46,6 +46,44 @@ Enabled = 'auto'
 # PlatformUserIdExceptions inverts the resolved value, like [Sign].
 PlatformUserIdExceptions = []
 
+# CONFIGURING OPT-IN PROGRESSION
+# Every key is false by default. Enabled=false is the master opt-out and
+# preserves the legacy 2.1.0 policy exactly: category keys have no effect while
+# the master is false. With Enabled=true a category allows new, server-validated
+# local progression only for that category; reads and catalog delivery stay
+# independent, and existing profiles are never reset or relocked.
+[Progression]
+Enabled = false
+
+# Profile XP, level thresholds and level-ups from match activity.
+XP = false
+# Rated ELO/MMR, placement and season progression. Match history is still stored
+# when this is off.
+Ratings = false
+# Achievement eligibility, earned rows and timestamps.
+Achievements = false
+# Normal and CommunityEvent challenge progress, completion and expiry state.
+Challenges = false
+# RelicLink item ownership and /game plus /community inventory projections.
+Items = false
+# RelicLink reward currencies. AoM Gauntlet Favour stays under PlayFabGauntlet.
+Currency = false
+# Lifetime/avatar-stat progression from trusted match reports. In progressive
+# mode new profiles start with no seeded stats; client setAvatarStatValues
+# writes are not proof of progression (their observed updateTypes semantics are
+# unproven and stay disabled), and existing profiles keep their stored stats.
+# AoM STAT_GAUNTLET_REWARD_XP/_FAVOUR are owned by PlayFabGauntlet, not this key.
+AvatarStats = false
+# AoM/Athens PlayFab-backed categories (ignored by other titles).
+PlayFabStory = false
+PlayFabDaily = false
+PlayFabGauntlet = false
+PlayFabInventory = false
+PlayFabPunchCard = false
+
+# [Safe] stays an independent per-session protection and takes precedence over
+# these local-earning flags; official background sync keeps working.
+
 [Internet]
 # Whether to allow the server to use the Internet at all (DNS connectivity check,
 # authentication, and public IP detection). Set to false for fully offline/air-gapped use.
