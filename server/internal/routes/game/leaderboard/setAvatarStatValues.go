@@ -67,37 +67,42 @@ func SetAvatarStatValues(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	values := make(map[int32]int64)
+	statIDs := make([]int32, 0, len(req.AvatarStatIds.Data))
 	for j := 0; j < len(req.AvatarStatIds.Data); j++ {
 		avatarStatId := req.AvatarStatIds.Data[j]
 		if fixedAvatarIds.ContainsOne(avatarStatId) {
 			continue
 		}
+		if _, exists := values[avatarStatId]; !exists {
+			statIDs = append(statIDs, avatarStatId)
+		}
 		values[avatarStatId] = req.Values.Data[j]
 	}
-	if len(values) > 0 {
+	if len(statIDs) > 0 {
 		_ = data.WithReadWrite(func(avatarStats *models.AvatarStats) error {
-			for avatarStatId, value := range values {
+			for _, avatarStatId := range statIDs {
+				value := values[avatarStatId]
 				var avatarStat models.AvatarStat
 				if avatarStat, ok = avatarStats.GetStat(avatarStatId); ok {
 					avatarStat.SetValue(value)
 				} else {
 					avatarStat = models.NewAvatarStat(avatarStatId, value)
-					avatarStats.AddStat(avatarStat)
 				}
+				avatarStats.SetStat(avatarStat)
 				encodedAvatarStats = append(encodedAvatarStats, avatarStat.Encode(u.GetId()))
 			}
 			return nil
 		})
 	}
 	logger.Printf("leaderboard.setAvatarStatValues: user=%d ids=%d values=%d updateTypes=%d\n", u.GetId(), len(req.AvatarStatIds.Data), len(req.Values.Data), len(req.UpdateTypes.Data))
-	if len(encodedAvatarStats) > 0 {
-		// TODO: Do others need to be notified?
-		// TODO: Does client support multiple AvatarStats in one message?
+	for _, encodedAvatarStat := range encodedAvatarStats {
+		// Official captured traffic emits one message per changed stat, each
+		// carrying a single five-field row.
 		wss.SendOrStoreMessage(
 			sess,
 			"AvatarStatsUpdatedMessage",
 			i.A{
-				encodedAvatarStats,
+				i.A{encodedAvatarStat},
 			},
 		)
 	}

@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -252,6 +253,14 @@ func TestAvatarStatsRoundTrip(t *testing.T) {
 	enc := stat.Encode(7)
 	if enc[0].(int32) != 5 || enc[1].(int32) != 7 || enc[2].(int64) != 20 {
 		t.Fatalf("encode = %v", enc)
+	}
+	if metadata, ok := enc[3].(string); !ok || metadata != "" {
+		t.Fatalf("absent metadata = %#v, want empty string", enc[3])
+	}
+	stat.Metadata = json.RawMessage(`"kept"`)
+	enc = stat.Encode(7)
+	if metadata, ok := enc[3].(json.RawMessage); !ok || string(metadata) != `"kept"` {
+		t.Fatalf("nonempty metadata = %#v, want raw JSON preserved", enc[3])
 	}
 
 	stats := newAvatarStats(map[int32]int64{1: 100, 2: 200})

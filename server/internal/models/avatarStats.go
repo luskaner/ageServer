@@ -33,11 +33,15 @@ func (as *AvatarStat) SetValue(value int64) {
 }
 
 func (as *AvatarStat) Encode(profileID int32) i.A {
+	var metadata any = ""
+	if trimmed := strings.TrimSpace(string(as.Metadata)); trimmed != "" && trimmed != "null" {
+		metadata = as.Metadata
+	}
 	return i.A{
 		as.StatID,
 		profileID,
 		as.Value,
-		as.Metadata,
+		metadata,
 		as.LastUpdated.Unix(),
 	}
 }
@@ -73,6 +77,13 @@ func (as *AvatarStats) UnmarshalJSON(b []byte) error {
 
 func (as *AvatarStats) GetStat(id int32) (AvatarStat, bool) {
 	return as.values.Load(id)
+}
+
+// SetStat stores the stat, replacing any existing value with the same id.
+func (as *AvatarStats) SetStat(avatarStat AvatarStat) {
+	as.values.Store(avatarStat.StatID, avatarStat, func(stored AvatarStat) bool {
+		return true
+	})
 }
 
 // AddStat Must be ensured that the stat does not already exist

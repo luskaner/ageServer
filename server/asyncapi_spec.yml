@@ -299,8 +299,9 @@ operations:
       $ref: '#/channels/notificationSocket'
     summary: The avatar statistics of the player changed
     description: |
-      Sent by `POST /game/leaderboard/setAvatarStatValues` to the player that sent
-      the update; nobody else is notified yet.
+      Sent once per changed stat by `POST /game/leaderboard/setAvatarStatValues`
+      to the player that sent the update; each frame carries one five-field row.
+      Nobody else is notified yet.
     messages:
       - $ref: '#/channels/notificationSocket/messages/avatarStatsUpdated'
   pushAutomatch2Game:
@@ -648,7 +649,11 @@ components:
       name: AvatarStatsUpdatedMessage
       title: Avatar stats updated
       summary: The avatar statistics of the player changed
-      description: Sent by `leaderboard/setAvatarStatValues` to that same player.
+      description: |
+        Sent once per changed stat by `leaderboard/setAvatarStatValues` to that
+        same player. The payload contains one five-field stat row; its metadata
+        slot is the empty string when absent and preserves nonempty stored
+        metadata.
       contentType: application/json
       x-games: [A2, A3, A4, AoM]
       payload:
@@ -662,7 +667,7 @@ components:
           - type: array
             minItems: 1
             maxItems: 1
-            description: The encoded avatar statistics that changed.
+            description: The encoded avatar statistic that changed (one row per frame).
             x-positions: [avatarStats]
             items: {}
     Automatch2Game:
