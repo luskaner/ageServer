@@ -8855,19 +8855,54 @@ paths:
     get:
       tags:
       - Game
-      summary: Avatar statistics ladder (stub)
-      description: Always `[0, [], []]` — no avatar-stat ladder is implemented; the
-        official AoE3 answer carries the ranking rows.
+      summary: Avatar statistics ladder
+      description: 'Returns `[0, [entry...], [ProfileInfo...]]` for the requested
+        `avatar_stat_id`, or `[0, [], []]` when no loaded profile has that stat.
+
+
+        Capture-verified for AoE3 lib162 with `start=1&count=1`: each entry has
+        seven fields `[avatarStat_id, profileId, int, str, int, int, int]` and
+        is paired by index with a fourteen-field `ProfileInfo`; `entry[0]`
+        echoes the request and `entry[1]` equals `ProfileInfo[1]` (profile
+        namespace). The remaining entry slots are LAN-local values with the
+        captured types (position, alias, stat value, last-updated time and 0)
+        because their official meanings are not yet proven. `lastCallTime`,
+        general pagination beyond this observed page remain pending until
+        official evidence exists; other libraries, including lib194, keep the
+        empty `[0, [], []]` answer until their layout is captured.
+
+        '
       operationId: gameGetAvatarStatLeaderBoard
-      x-fidelity: Different
+      x-fidelity: Partial
       x-games:
       - A3
+      parameters:
+      - name: avatarStat_id
+        in: query
+        required: true
+        schema:
+          type: integer
+        description: Avatar-stat definition id (capture-proven `entry[0]`).
+      - name: start
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 1
+        description: 1-based page start; only `start=1` is capture-verified.
+      - name: count
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 1
+        description: Page size; only `count=1` is capture-verified.
       x-response-positions:
       - name: resultCode
         value: 0
-      - name: statGroups
+      - name: entries
         value: []
-      - name: leaderboardStats
+      - name: profileInfos
         value: []
       security:
       - GameSession: []
