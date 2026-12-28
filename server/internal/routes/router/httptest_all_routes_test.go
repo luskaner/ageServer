@@ -574,7 +574,7 @@ func buildExpectedRoutes(gameId string) []routeCase {
 	if gameId == game.AoE3 {
 		add("POST", "/game/cloud/getFileURL")
 	}
-	if gameId == game.AoE2 || gameId == game.AoE4 {
+	if gameId == game.AoE2 || gameId == game.AoE4 || gameId == game.AoM {
 		add("GET", "/game/cloud/getFileURL")
 	}
 	add("GET", "/game/cloud/getTempCredentials")

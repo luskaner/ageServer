@@ -7,7 +7,6 @@ import (
 
 	i "github.com/luskaner/ageServer/server/internal"
 	"github.com/luskaner/ageServer/server/internal/models"
-	challengeShared "github.com/luskaner/ageServer/server/internal/routes/game/challenge/shared"
 	"github.com/luskaner/ageServer/server/internal/routes/wss"
 )
 
@@ -50,8 +49,8 @@ func UpdateState(w http.ResponseWriter, r *http.Request) {
 		var userIds []i.A
 		var userIdStr []i.A
 		var races []i.A
-		var unsafeChallengeProgress []i.A
-		var safeChallengeProgress []i.A
+		var peerUserIDStrs []string
+		var peerUsers []models.User
 		var sessions []models.Session
 		var safeSessions []bool
 		gameSessions := game.Sessions()
@@ -69,17 +68,20 @@ func UpdateState(w http.ResponseWriter, r *http.Request) {
 			userIdStr = append(userIdStr, i.A{userIdSingleStr, i.A{}})
 			peerMutable := peer.GetMutable()
 			races = append(races, i.A{userIdSingleStr, strconv.Itoa(int(peerMutable.RaceID))})
-			unsafeChallengeProgress = append(unsafeChallengeProgress, i.A{userIdSingleStr, challengeShared.GetChallengeProgressData(user, false)})
-			safeChallengeProgress = append(safeChallengeProgress, i.A{userIdSingleStr, challengeShared.GetChallengeProgressData(user, true)})
+			peerUserIDStrs = append(peerUserIDStrs, userIdSingleStr)
+			peerUsers = append(peerUsers, user)
 			safeSessions = append(safeSessions, i.SafeEnabled(sess.Official(), user.GetPlatformUserID()))
 			sessions = append(sessions, sess)
 		}
 		for index, session := range sessions {
-			progress := unsafeChallengeProgress
-			if safeSessions[index] {
-				progress = safeChallengeProgress
-			}
-			progress = matchStartProgress(gameTitle, index, progress)
+			progress := matchStartProgressForRecipient(
+				gameTitle,
+				index,
+				session.GetClientLibVersion(),
+				safeSessions[index],
+				peerUserIDStrs,
+				peerUsers,
+			)
 			wss.SendOrStoreMessage(
 				session,
 				"MatchStartMessage",

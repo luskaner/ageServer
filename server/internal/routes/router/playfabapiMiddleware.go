@@ -53,6 +53,17 @@ func PlayfabMiddleware(next http.Handler) http.Handler {
 					return
 				}
 			}
+			if g.Title() == game.AoM {
+				shared.RespondError(
+					&w,
+					401,
+					"Unauthorized",
+					1335,
+					"EntityTokenInvalid",
+					"EntityTokenInvalid",
+				)
+				return
+			}
 			shared.RespondError(
 				&w,
 				401,

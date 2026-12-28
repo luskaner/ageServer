@@ -32,13 +32,19 @@ func nullableData[T any](val *data.Value[T]) any {
 func getValue(key string, userData *user.Data) any {
 	switch {
 	case key == "PunchCardProgress":
+		if userData.PunchCardProgress.Value == nil {
+			return nil
+		}
 		return userData.PunchCardProgress.ToValue()
 	case key == "CurrentGauntletProgress":
 		return nullableData(userData.Challenge.Progress.ToValue())
 	case key == "CurrentGauntletLabyrinth":
 		return nullableData(userData.Challenge.Labyrinth.ToValue())
 	case strings.HasPrefix(key, "Mission_Season0_"):
-		storyMission := userData.StoryMissions[key]
+		storyMission, ok := userData.StoryMissions[key]
+		if !ok || storyMission.Value == nil {
+			return nil
+		}
 		return storyMission.ToValue()
 	default:
 		return nil

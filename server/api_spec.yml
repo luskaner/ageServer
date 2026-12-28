@@ -51,7 +51,7 @@ info:
     \ must carry the header\n  `X-Entitytoken` (AoM) or `X-Sessionticket` (A4) with\
     \ the session token\n  a login operation returned; a missing or unknown token\
     \ is answered\n  with HTTP 200 and a `Unauthorized` error envelope, the way the\
-    \ official\n  service answers (`X-Reporterrorassuccess: true`).\n\n## Hosts\n\n\
+    \ official\n  service answers (`X-Reporterrorassuccess: true`); for AoM it carries errorCode 1335\n  (`EntityTokenInvalid`).\n\n## Hosts\n\n\
     Which host serves which tree (`<tld>` is `.com`):\n\n* Game hosts, never proxied,\
     \ `/game` + `/community` + `/cloudfiles`:\n  `aoe-api.reliclink.com` and `aoe-api.worldsedgelink.com`\
     \ for every\n  title; the release hosts `pb-live-release<N>-api.worldsedgelink.com`\n\
@@ -131,8 +131,7 @@ info:
     (captured in `aoe2*` and `aoe4`), `POST\n/game/CommunityEvent/updateEventChallengeProgressBatched`\
     \ (`aoe4`),\n`POST /game/relationship/acceptFriend` (`aoe4`, `aom`),\n`POST /game/clan/apply`\
     \ (`aoe2*`), `GET /game/clan/getClan` and\n`GET /game/clan/getClanInfoFull` (`aoe2-internal`,\
-    \ `aom`), and\n`GET /game/cloud/getFileURL` for AoM (captured 110× in `aom`, though\
-    \ the\ntitle is not registered for it).\n\n## Notification socket\n\nThe WebSocket\
+    \ `aom`).\n\n## Notification socket\n\nThe WebSocket\
     \ notification socket (`GET /wss/`) is documented in\n`asyncapi_spec.yml`, next\
     \ to this file: it pushes, as\n`[messageId, action, userId, payload]` frames,\
     \ the events the REST calls\nof other clients produce, and the same frames queue\
@@ -140,7 +139,9 @@ info:
     \n## Client versions\n\nA few encodings change with the `clientLibVersion` the\
     \ client sends at\nlogin: sanitized alias in profile rows (`>= 190`), a trailing\
     \ `-1` in the\nlogin `selectProfile` (`>= 193`), and the AoE III \"Baltic Powers\"\
-    \nadvertisement/leaderboard row formats (`>= 194`). The sections below say\nwhich\
+    \nadvertisement/leaderboard row formats (`>= 194`), and the six-field AoE III\
+    \ lib162 challenge progress row (seven fields from lib194 onwards). The sections\
+    \ below say\nwhich\
     \ shape each version gets.\n"
   contact:
     name: luskaner
@@ -855,7 +856,11 @@ components:
 
         everything unlocked, so the rows arrive completed; the official
 
-        service returns pending progress.
+        service returns pending progress. Seven fields by default; AoE3 clients
+
+        with clientLibVersion 162 receive six fields, omitting the trailing
+
+        assignedTime slot.
 
         '
       prefixItems:
@@ -877,7 +882,7 @@ components:
         description: 'lastCompletedTime: unix seconds.'
       - type: integer
         description: 'assignedTime: unix seconds (lastCompleted > assigned, pending
-          officially).'
+          officially); omitted (six-field row) for AoE3 lib162.'
     CommunityEventRow:
       type: array
       description: 'One event of the game-tree CommunityEvent answer. A4 carries its
@@ -1038,9 +1043,7 @@ components:
       description: 'One builtin asset descriptor of cloud/getFileURL. Slot 5 (the
         blob
 
-        key repeated) is appended for A2 (and appears in the official AoM
-
-        answers, although this server does not register the route for AoM).
+        key repeated) is appended for A2 and AoM; A3 and A4 send four slots.
 
         '
       prefixItems:
@@ -1054,7 +1057,7 @@ components:
         description: 'url: `https://<host>/cloudfiles/<key>` (the official answers
           point at Azure blob/CDN hosts).'
       - type: string
-        description: 'finalPart: the key — slot only for A2.'
+        description: 'finalPart: the key — slot for A2 and AoM.'
     AutomatchMapRow:
       type: array
       description: 'One map of the automatch pool, served statically from
@@ -2276,14 +2279,11 @@ paths:
 
         message id the client processed and is echoed when nothing was
 
-        queued. An absent or unparsable `ack` binds as 0.
+        queued. An absent or unparsable `ack` binds as 0. The message counter
 
+        advances once per returned frame, as the official AoE3 counter does:
 
-        Differences from the official service: the message counter advances
-
-        by one per answered batch, while the official AoE3 counter advances
-
-        by one per frame inside the batch.
+        an empty poll echoes `ack`, and a batch of N frames answers `ack+N`.
 
         '
       operationId: gameReadSession
@@ -2296,7 +2296,8 @@ paths:
       - AoM
       x-response-positions:
       - name: messageId
-        description: 'the id of the batch: ack+1 when frames drain, else the ack echoed.'
+        description: 'last processed message id plus the number of returned frames
+          (the ack echoed when the poll is empty).'
       - name: messages
         description: list of queued frames — each `[0, action, subjectUserId, payload]`,
           up to 100 (the queue cap).
@@ -7487,11 +7488,9 @@ paths:
 
         normal for A1/A4/athens) makes every descriptor null with code 2,
 
-        which is exactly what the official A4 captures answer. Known gap:
+        which is exactly what the official A4 captures answer. A2 and AoM
 
-        the AoM client calls this route but the title is not registered
-
-        (the official answers its 5-slot rows).
+        append the fifth slot (the blob key); A3 and A4 send four slots.
 
         '
       operationId: gameCloudGetFileURLGet
@@ -7500,6 +7499,7 @@ paths:
       - A2
       - A3
       - A4
+      - AoM
       x-response-positions:
       - name: resultCode
         description: 0 on success; 2 when the store is disabled (every descriptor
@@ -7603,13 +7603,13 @@ paths:
 
         client-side URL path; a leading `/cloudfiles/` is trimmed for the
 
-        lookup. The local SAS query adds the `title=` parameter first; the
+        lookup. The SAS query starts at `sig=` (no `title=` prefix). An
 
-        official query starts at `sig=`. Rating an unknown key answers the
+        unknown key answers code 2 with the now+5 minute expiry and a null
 
-        failure array whose expiry slot still carries now+5 minutes
+        credential; a disabled store answers code 2 with expiry 0 and a null
 
-        (officially the null slot 2 there — a wire type edge).
+        credential.
 
         '
       operationId: gameCloudGetTempCredentials
@@ -7629,8 +7629,8 @@ paths:
         description: unix seconds of the credential expiry = now + 5 minutes; 0 when
           the store is disabled.
       - name: sasQuery
-        description: the SAS query string `title=<game>&sig=<credential>&se=<RFC3339
-          url-escaped>&sv=2019-02-02&sp=r&sr=b` (download scope; "" on failure).
+        description: the SAS query string `sig=<credential>&se=<RFC3339
+          url-escaped>&sv=2019-02-02&sp=r&sr=b` (download scope; null on failure).
       - name: key
         description: the echoed key.
       security:
@@ -9309,7 +9309,11 @@ paths:
 
         every record pending (`completionCount=0`, `progress=0`,
 
-        `lastCompletedTime=null`); the stored document is not changed. A
+        `lastCompletedTime=null`); the stored document is not changed. AoE3
+
+        clients with clientLibVersion 162 get six-field rows (no
+
+        assignedTime); lib194 and later get seven fields. A
 
         missing user answers `[2, []]`.
 
@@ -9356,7 +9360,8 @@ paths:
       tags:
       - Game
       summary: Challenge progress (POST, legacy form)
-      description: The AoE3 legacy form of the same handler (no parameters).
+      description: The AoE3 legacy form of the same handler (no parameters). AoE3
+        clientLibVersion 162 gets six-field rows; lib194 and later get seven.
       operationId: gameGetChallengeProgressPost
       x-fidelity: Different
       x-games:
@@ -9396,7 +9401,9 @@ paths:
       - Game
       summary: Challenge progress of another profile
       description: The progress rows of `profile_id` (completed or pending according
-        to the caller's Safe mode) or `[0, []]` for an unknown id.
+        to the caller's Safe mode) or `[0, []]` for an unknown id. Rows use the
+        caller's clientLibVersion — AoE3 lib162 gets six fields, lib194 and later
+        get seven.
       operationId: gameGetChallengeProgressByProfileID
       x-fidelity: Different
       x-games:
@@ -11868,25 +11875,14 @@ paths:
       tags:
       - PlayFab
       summary: Account summary
-      description: 'The session''s account card. Local data matches the official capture
-
-        byte for byte in shape: PlayFabId is the 16-hex local id of the bound
-
-        game user, and InfoResultPayload is the empty skeleton.
-
-
-        `InfoRequestParameters` (GetUserData, GetUserInventory,
-
-        GetUserReadOnlyData, GetCharacterList, GetPlayerProfile,
-
-        GetPlayerStatistics, GetTitleData, GetUserAccountInfo,
-
-        GetVirtualCurrency…) is deliberately ignored: the payload always comes
-
-        back complete regardless of which sections the client asked for, with
-
-        UserInventory and CharacterInventories as empty arrays.
-
+      description: 'The session''s account card. PlayFabId is the 16-hex local id
+        of the bound game user. `InfoRequestParameters` is bound: GetUserData
+        answers RLinkProfileID (version 1, filtered by UserDataKeys when present)
+        for A4; GetUserInventory answers the AoM inventory items; GetUserReadOnlyData
+        answers the persisted AoM read-only data and its version (filtered by
+        UserReadOnlyDataKeys when present); UserInventory and CharacterInventories
+        are empty arrays when not requested, and other flags are ignored. Malformed
+        JSON answers the PlayFab 400 parse envelope.
         '
       operationId: playfabGetPlayerCombinedInfo
       x-fidelity: Faithful
@@ -11905,7 +11901,9 @@ paths:
               lanRequest:
                 summary: LAN launcher request
                 value: {}
-        description: Ignored entirely — no field is read.
+        description: '`PlayFabId` is ignored and the session user is used.
+          `InfoRequestParameters` limits which sections are filled (see the
+          operation description).'
       responses:
         '200':
           description: Envelope with the account summary.
@@ -11937,16 +11935,27 @@ paths:
                             UserInventory:
                               type: array
                               items: {}
+                              description: AoM inventory items when GetUserInventory
+                                is true; otherwise empty.
+                            UserData:
+                              type: object
+                              additionalProperties: {}
+                              description: Present when GetUserData is true for A4;
+                                carries RLinkProfileID (Permission Public, Value the
+                                bound local user id as a string).
                             UserDataVersion:
                               type: integer
-                              description: always 0.
+                              description: 1 when GetUserData is true for A4; otherwise
+                                0.
                             UserReadOnlyData:
                               type: object
                               additionalProperties: {}
-                              description: always {}.
+                              description: Persisted AoM read-only KVPs, or {} when
+                                not requested.
                             UserReadOnlyDataVersion:
                               type: integer
-                              description: always 0.
+                              description: Stored AoM DataVersion when GetUserReadOnlyData
+                                is true; otherwise 0.
                             CharacterInventories:
                               type: array
                               items: {}
@@ -12047,13 +12056,13 @@ paths:
       summary: RLink profile id (A4)
       description: "A4's link between the PlayFab account and the Relic profile: one\
         \ entry\nunder the key RLinkProfileID whose Value is the local user id as\
-        \ a\ndecimal string.\n\nDifferences from the official capture:\n* The entry\
+        \ a\ndecimal string.\n\nNotes relative to the official capture:\n* The entry\
         \ key order is LastUpdated, Permission, Value (officially\n  Value, LastUpdated,\
-        \ Permission).\n* DataVersion is always 0 — the official capture reports 1.\n\
+        \ Permission).\n* DataVersion is 1, matching the official capture.\n\
         * The envelope data field order is DataVersion then Data (officially\n  Data\
         \ then DataVersion).\n* The top-level data keys are always built, never filtered\
         \ by Keys —\n  a request for any other key still answers the same single entry.\n\
-        * Permission is 'public' (officially 'Public').\n"
+        * Permission is 'Public', matching the official capture.\n"
       operationId: playfabGetUserData
       x-fidelity: Partial
       x-games:
@@ -12100,7 +12109,7 @@ paths:
                       properties:
                         DataVersion:
                           type: integer
-                          description: always 0.
+                          description: always 1.
                         Data:
                           type: object
                           required:
@@ -12118,7 +12127,7 @@ paths:
                                   description: now, 'yyyy-MM-ddTHH:mm:ss.fffZ'.
                                 Permission:
                                   type: string
-                                  description: always 'public'.
+                                  description: always 'Public'.
                                 Value:
                                   type: string
                                   description: the bound local user id, decimal.
@@ -12206,15 +12215,15 @@ paths:
       summary: Challenge state (AoM)
       description: "The Gauntlet / story-mission state of the bound user, read-only.\n\
         The recognised keys are:\n\n* PunchCardProgress — '{\"Holes\":0,\"DateOfMostRecentHolePunch\"\
-        :\"2024-05-02T03:34:00.000Z\"}'.\n* CurrentGauntletProgress — '\"{\"Lives\"\
+        :\"2024-05-02T03:34:00+00:00\"}'.\n* CurrentGauntletProgress — '\"{\"Lives\"\
         :3,\"CompletedMissions\":[],\"Inventory\":[],\"MissionBeingPlayedRightNow\"\
         :\"\"}'\n  once BuildGauntletLabyrinth has run; before that the key is absent.\n\
         * CurrentGauntletLabyrinth — the labyrinth JSON once\n  BuildGauntletLabyrinth\
         \ has run; before that the key is absent.\n* Mission_Season0_<id> — a whole\
         \ social season served as\n  all-completed: '{\"State\":\"Completed\",\"RewardsAwarded\"\
         :\"Hard\",\"CompletionCountEasy\":0,\"CompletionCountMedium\":0,\"CompletionCountHard\"\
-        :1}'.\n  An unknown Mission_Season0_* spelling answers the zero envelope\n\
-        \  with Value null.\n\nEvery unrecognised key is simply not echoed. All KVPs\
+        :1}'.\n  An unknown Mission_Season0_* spelling is not echoed\n\
+        \  (nor are records with a nil Value).\n\nEvery unrecognised key is simply not echoed. All KVPs\
         \ of a fresh user\ncome with Permission 'Private' and the data is local by\
         \ design — the\nofficial service carries the real Gauntlet progress, which\
         \ this\nserver deliberately grants unlocked.\n\nDifferences from the official\

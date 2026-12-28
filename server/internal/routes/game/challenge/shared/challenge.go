@@ -5,8 +5,8 @@ import (
 	"github.com/luskaner/ageServer/server/internal/models"
 )
 
-// GetChallengeProgressData returns the persisted progress for a specific user,
-// encoded the way the client expects it: one positional array per challenge,
+// GetChallengeProgressData returns the persisted progress for a specific user
+// with the default seven-field layout:
 // [progressID, definitionID, completionCount, progress, expiryTime,
 // lastCompletedTime, assignedTime].
 //
@@ -14,6 +14,12 @@ import (
 // persisted document. A missing/legacy value is represented as an empty list,
 // never as shared state.
 func GetChallengeProgressData(user models.User, safe bool) i.A {
+	return GetChallengeProgressDataFor(user, "", 0, safe)
+}
+
+// GetChallengeProgressDataFor returns the persisted progress for a specific
+// user encoded for the given game title and client library version.
+func GetChallengeProgressDataFor(user models.User, gameTitle string, clientLibVersion uint16, safe bool) i.A {
 	if user == nil || user.GetChallengeProgress() == nil {
 		return i.A{}
 	}
@@ -29,9 +35,9 @@ func GetChallengeProgressData(user models.User, safe bool) i.A {
 	result := i.A{}
 	_ = user.GetChallengeProgress().WithReadOnly(func(data *[]models.ChallengeProgress) error {
 		if safe {
-			result = models.EncodeChallengeProgressPending(*data)
+			result = models.EncodeChallengeProgressPendingFor(*data, gameTitle, clientLibVersion)
 		} else {
-			result = models.EncodeChallengeProgress(*data)
+			result = models.EncodeChallengeProgressFor(*data, gameTitle, clientLibVersion)
 		}
 		return nil
 	})

@@ -127,7 +127,7 @@ func (p *PlayfabUpgradableDefaultData) Default() *Data {
 			Value: &PunchCardProgress{
 				DateOfMostRecentHolePunch: data.CustomTime{
 					Time:   time.Date(2024, 5, 2, 3, 34, 0, 0, time.UTC),
-					Format: time.RFC3339,
+					Format: data.CustomTimeOffsetFormat,
 				},
 			},
 		},

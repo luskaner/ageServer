@@ -267,8 +267,57 @@ func TestPlayfabMiddleware_AuthToken_httptest(t *testing.T) {
 		if nextCalled {
 			t.Fatal("invalid token should not reach next")
 		}
-		if !strings.Contains(rr.Body.String(), `"code":401`) {
-			t.Fatalf("want playfab code 401, got %q", rr.Body.String())
+		var errResp struct {
+			Code         int    `json:"code"`
+			Status       string `json:"status"`
+			ErrorCode    int    `json:"errorCode"`
+			Error        string `json:"error"`
+			ErrorMessage string `json:"errorMessage"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &errResp); err != nil {
+			t.Fatalf("invalid json: %v body=%q", err, rr.Body.String())
+		}
+		if errResp.Code != 401 || errResp.ErrorCode != 401 || errResp.Error != "Invalid X-Sessionticket header" || errResp.ErrorMessage != "" {
+			t.Fatalf("unexpected AoE4 error response: %+v", errResp)
+		}
+	})
+
+	t.Run("InvalidEntityToken_AoM", func(t *testing.T) {
+		fg, _, _ := newTestPlayfabGame(t, game.AoM)
+		for _, path := range []string{
+			"/CloudScript/ExecuteFunction",
+			"/MultiplayerServer/GetCognitiveServicesToken",
+			"/Inventory/GetInventoryItems",
+		} {
+			t.Run(path, func(t *testing.T) {
+				nextCalled := false
+				next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					nextCalled = true
+					w.WriteHeader(http.StatusOK)
+				})
+				h := PlayfabMiddleware(next)
+				req := httptest.NewRequest("POST", path, strings.NewReader(`{}`))
+				req.Header.Set("X-Entitytoken", "does-not-exist")
+				req = req.WithContext(context.WithValue(req.Context(), "game", fg))
+				rr := httptest.NewRecorder()
+				h.ServeHTTP(rr, req)
+				if nextCalled {
+					t.Fatal("invalid AoM entity token should not reach next")
+				}
+				var errResp struct {
+					Code         int    `json:"code"`
+					Status       string `json:"status"`
+					ErrorCode    int    `json:"errorCode"`
+					Error        string `json:"error"`
+					ErrorMessage string `json:"errorMessage"`
+				}
+				if err := json.Unmarshal(rr.Body.Bytes(), &errResp); err != nil {
+					t.Fatalf("invalid json: %v body=%q", err, rr.Body.String())
+				}
+				if errResp.Code != 401 || errResp.Status != "Unauthorized" || errResp.ErrorCode != 1335 || errResp.Error != "EntityTokenInvalid" || errResp.ErrorMessage != "EntityTokenInvalid" {
+					t.Fatalf("unexpected AoM entity token error response: %+v", errResp)
+				}
+			})
 		}
 	})
 }

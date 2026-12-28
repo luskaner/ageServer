@@ -11,8 +11,9 @@ import (
 func GetUserData(w http.ResponseWriter, r *http.Request) {
 	sess := playfab.SessionOrPanic(r)
 	shared.RespondOK(&w, getUserReadOnlyDataResponse{
+		DataVersion: 1,
 		Data: map[string]any{
-			"RLinkProfileID": data.NewBaseValue("public", sess.User().GetId()).ToValue(),
+			"RLinkProfileID": data.NewBaseValue("Public", sess.User().GetId()).ToValue(),
 		},
 	})
 }
