@@ -19,6 +19,10 @@ func UpdateItemLoadout(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !loadoutItemIDsWithinLimit(req.ItemOrLocIDs) {
+		i.JSON(&w, i.A{2, i.A{}})
+		return
+	}
 	var itemLoadoutEncoded i.A
 	loadouts := u.GetItemLoadouts()
 	if loadouts == nil {
@@ -26,6 +30,9 @@ func UpdateItemLoadout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = loadouts.WithReadWrite(func(data *models.MainItemLoadouts) error {
+		if data == nil {
+			return nil
+		}
 		if item := data.Get(req.Id); item != nil {
 			item.Update(req.Name, req.Type, mapset.NewThreadUnsafeSet(req.ItemOrLocIDs...))
 			itemLoadoutEncoded = item.Encode(u.GetId())
