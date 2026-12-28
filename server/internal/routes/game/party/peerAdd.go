@@ -19,7 +19,7 @@ func PeerAdd(w http.ResponseWriter, r *http.Request) {
 	game := models.G(r)
 	gameUsers := game.Users()
 	advertisements := game.Advertisements()
-	var ok bool
+	ok := false
 	advertisements.WithWriteLock(advId, func() {
 		adv, exists := advertisements.GetAdvertisement(advId)
 		if !exists {
@@ -31,9 +31,8 @@ func PeerAdd(w http.ResponseWriter, r *http.Request) {
 		}
 		users := make([]models.User, length)
 		for j := range length {
-			var u models.User
-			u, ok = gameUsers.GetUserById(profileIds[j])
-			if !ok {
+			u, found := gameUsers.GetUserById(profileIds[j])
+			if !found {
 				return
 			}
 			users[j] = u
@@ -46,19 +45,15 @@ func PeerAdd(w http.ResponseWriter, r *http.Request) {
 			if _, alreadyPeer := adv.GetPeers().Load(u.GetId()); alreadyPeer {
 				continue
 			}
-			if peer := advertisements.UnsafeNewPeer(advId, advIp, u.GetId(), u.GetStatGroupID(), -1, raceIds[j], teamIds[j]); peer != nil {
-				addedUserIds = append(addedUserIds, u.GetId())
-			} else {
-				break
+			if peer := advertisements.UnsafeNewPeer(advId, advIp, u.GetId(), u.GetStatGroupID(), -1, raceIds[j], teamIds[j]); peer == nil {
+				for _, userId := range addedUserIds {
+					advertisements.UnsafeRemovePeer(advId, userId)
+				}
+				return
 			}
+			addedUserIds = append(addedUserIds, u.GetId())
 		}
-		if len(addedUserIds) == len(users) {
-			ok = true
-		} else {
-			for _, userId := range addedUserIds {
-				advertisements.UnsafeRemovePeer(advId, userId)
-			}
-		}
+		ok = true
 	})
 	if ok {
 		i.JSON(&w, i.A{0})
