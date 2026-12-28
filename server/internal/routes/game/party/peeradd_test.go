@@ -1,70 +1,286 @@
 package party
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/luskaner/ageServer/common/game"
+	i "github.com/luskaner/ageServer/server/internal"
+	"github.com/luskaner/ageServer/server/internal/models"
+	"github.com/luskaner/ageServer/server/internal/routes/game/advertisement/shared"
 )
 
-// Regression: the peerAdd rollback used to evict pre-existing peers because
-// UnsafeNewPeer returned a non-nil existing peer for already-joined users,
-// causing them to be tracked in addedUserIds and removed on rollback.
-//
-// The fix skips users who are already peers before calling UnsafeNewPeer.
-// Full integration testing requires the advertisement model with write locks;
-// this test documents the expected behaviour at the logic level.
-func TestPreExistingPeerNotEvictedOnRollback(t *testing.T) {
-	// Simulate: match has [Bob (pre-existing)], adding [Bob, Charlie]
-	existingPeers := map[int32]bool{2: true} // Bob's userId = 2
-	var addedUserIds []int32
+type peerAddTestUser struct {
+	models.User
+	id          int32
+	statGroupID int32
+}
 
-	users := []struct {
-		id       int32
-		willFail bool // simulate Charlie failing to join
-	}{
-		{id: 2, willFail: false}, // Bob: already exists → skip
-		{id: 3, willFail: false}, // Charlie: new → add
+func (u *peerAddTestUser) GetId() int32          { return u.id }
+func (u *peerAddTestUser) GetStatGroupID() int32 { return u.statGroupID }
+
+type peerAddTestUsers struct {
+	models.Users
+	users map[int32]models.User
+}
+
+func (u *peerAddTestUsers) GetUserById(id int32) (models.User, bool) {
+	user, ok := u.users[id]
+	return user, ok
+}
+
+type peerAddTestGame struct {
+	models.Game
+	users models.Users
+	ads   models.Advertisements
+}
+
+func (g *peerAddTestGame) Users() models.Users                   { return g.users }
+func (g *peerAddTestGame) Advertisements() models.Advertisements { return g.ads }
+
+type peerAddTestSession struct {
+	models.Session
+	userID int32
+}
+
+func (s *peerAddTestSession) GetUserId() int32 { return s.userID }
+
+// peerAddTestAds wraps a real advertisement store so a mid-batch
+// UnsafeNewPeer failure can be injected deterministically.
+type peerAddTestAds struct {
+	models.Advertisements
+	failUserID int32
+	removed    []int32
+}
+
+func (a *peerAddTestAds) UnsafeNewPeer(advertisementId int32, advertisementIp string, userId int32, statGroupID int32, party int32, raceID int32, teamID int32) models.Peer {
+	if userId == a.failUserID {
+		return nil
 	}
+	return a.Advertisements.UnsafeNewPeer(advertisementId, advertisementIp, userId, statGroupID, party, raceID, teamID)
+}
 
-	for _, u := range users {
-		if existingPeers[u.id] {
-			continue // ← THE FIX: skip pre-existing peers
+func (a *peerAddTestAds) UnsafeRemovePeer(advertisementId int32, userId int32) bool {
+	a.removed = append(a.removed, userId)
+	return a.Advertisements.UnsafeRemovePeer(advertisementId, userId)
+}
+
+type peerAddTestFixture struct {
+	game       *peerAddTestGame
+	baseAds    *models.MainAdvertisements
+	ads        *peerAddTestAds
+	advID      int32
+	hostUserID int32
+}
+
+func newPeerAddTestFixture(t *testing.T, failUserID int32) *peerAddTestFixture {
+	t.Helper()
+	i.InitializeRng(42)
+	baseAds := &models.MainAdvertisements{}
+	baseAds.Initialize(nil, nil)
+	hostReq := &shared.AdvertisementHostRequest{
+		Id:                -1,
+		AppBinaryChecksum: 1,
+		DataChecksum:      2,
+		Party:             -1,
+		Race:              1,
+		Team:              0,
+		RelayRegion:       "550e8400-e29b-41d4-a716-446655440000",
+		HostId:            10,
+		Visible:           true,
+		Joinable:          true,
+		MaxPlayers:        8,
+	}
+	adv := baseAds.Store(hostReq, false, game.AoE2)
+	advID := adv.GetId()
+	baseAds.WithWriteLock(advID, func() {
+		if baseAds.UnsafeNewPeer(advID, adv.GetIp(), 10, 1, -1, 0, 0) == nil {
+			t.Fatalf("could not add host peer")
 		}
-		if u.willFail {
-			break
-		}
-		addedUserIds = append(addedUserIds, u.id)
-	}
-
-	// Simulate rollback of addedUserIds
-	for _, userId := range addedUserIds {
-		delete(existingPeers, userId)
-	}
-
-	// Bob must still be in the match after rollback
-	if !existingPeers[2] {
-		t.Fatal("Bob was incorrectly evicted during rollback")
+	})
+	ads := &peerAddTestAds{Advertisements: baseAds, failUserID: failUserID}
+	users := &peerAddTestUsers{users: map[int32]models.User{
+		11: &peerAddTestUser{id: 11, statGroupID: 101},
+		12: &peerAddTestUser{id: 12, statGroupID: 102},
+		13: &peerAddTestUser{id: 13, statGroupID: 103},
+	}}
+	return &peerAddTestFixture{
+		game:       &peerAddTestGame{users: users, ads: ads},
+		baseAds:    baseAds,
+		ads:        ads,
+		advID:      advID,
+		hostUserID: 10,
 	}
 }
 
-func TestRollbackOnlyRemovesNewlyAdded(t *testing.T) {
-	existingPeers := map[int32]bool{}
-	var addedUserIds []int32
+func (f *peerAddTestFixture) post(t *testing.T, sessionUserID int32, profileIDs ...int32) i.A {
+	t.Helper()
+	profileStrings := make([]string, len(profileIDs))
+	raceStrings := make([]string, len(profileIDs))
+	teamStrings := make([]string, len(profileIDs))
+	for j, id := range profileIDs {
+		profileStrings[j] = fmt.Sprintf("%d", id)
+		raceStrings[j] = "1"
+		teamStrings[j] = "0"
+	}
+	body := fmt.Sprintf(
+		"match_id=%d&profile_ids=[%s]&race_ids=[%s]&teamIDs=[%s]",
+		f.advID,
+		strings.Join(profileStrings, ","),
+		strings.Join(raceStrings, ","),
+		strings.Join(teamStrings, ","),
+	)
+	req := httptest.NewRequest(http.MethodPost, "/game/party/peerAdd", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	ctx := context.WithValue(req.Context(), models.GameContextKey, models.Game(f.game))
+	ctx = context.WithValue(ctx, "session", models.Session(&peerAddTestSession{userID: sessionUserID}))
+	req = req.WithContext(ctx)
+	w := httptest.NewRecorder()
+	PeerAdd(w, req)
+	var response i.A
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatalf("peerAdd answer is not JSON: %v (%q)", err, w.Body.String())
+	}
+	if len(response) != 1 {
+		t.Fatalf("peerAdd answer = %s, want one element", w.Body.String())
+	}
+	return response
+}
 
-	// Add Alice (1) and Bob (2) — both new, both succeed
-	for _, id := range []int32{1, 2} {
-		addedUserIds = append(addedUserIds, id)
-		existingPeers[id] = true
+func (f *peerAddTestFixture) addPeer(t *testing.T, userID int32) {
+	t.Helper()
+	f.baseAds.WithWriteLock(f.advID, func() {
+		adv, ok := f.baseAds.GetAdvertisement(f.advID)
+		if !ok {
+			t.Fatalf("advertisement %d missing", f.advID)
+		}
+		if f.baseAds.UnsafeNewPeer(f.advID, adv.GetIp(), userID, 1, -1, 0, 0) == nil {
+			t.Fatalf("could not add peer %d", userID)
+		}
+	})
+}
+
+func (f *peerAddTestFixture) peerIDs(t *testing.T) map[int32]bool {
+	t.Helper()
+	adv, ok := f.baseAds.GetAdvertisement(f.advID)
+	if !ok {
+		t.Fatalf("advertisement %d missing", f.advID)
+	}
+	peers := make(map[int32]bool)
+	f.baseAds.WithReadLock(f.advID, func() {
+		_, iter := adv.GetPeers().Iter()
+		for userID := range iter {
+			peers[userID] = true
+		}
+	})
+	return peers
+}
+
+func TestPeerAddNormalAddsNewPeer(t *testing.T) {
+	f := newPeerAddTestFixture(t, 0)
+	response := f.post(t, f.hostUserID, 11)
+	if response[0] != float64(0) {
+		t.Fatalf("peerAdd answer = %#v, want 0", response)
+	}
+	peers := f.peerIDs(t)
+	if !peers[10] || !peers[11] {
+		t.Fatalf("peers = %v, want host 10 and new peer 11", peers)
+	}
+	if len(f.ads.removed) != 0 {
+		t.Fatalf("removed users = %v, want none", f.ads.removed)
+	}
+}
+
+func TestPeerAddMixedBatchPreservesPreExistingPeer(t *testing.T) {
+	f := newPeerAddTestFixture(t, 0)
+	// User 12 is already a peer before the mixed batch.
+	f.addPeer(t, 12)
+	response := f.post(t, f.hostUserID, 12, 11)
+	if response[0] != float64(0) {
+		t.Fatalf("peerAdd answer = %#v, want 0", response)
+	}
+	peers := f.peerIDs(t)
+	if !peers[10] || !peers[12] || !peers[11] {
+		t.Fatalf("peers = %v, want host 10, pre-existing 12 and new 11", peers)
+	}
+	if len(f.ads.removed) != 0 {
+		t.Fatalf("removed users = %v, want none", f.ads.removed)
+	}
+}
+
+func TestPeerAddMidBatchFailureRollsBackOnlyNewPeers(t *testing.T) {
+	f := newPeerAddTestFixture(t, 13)
+	f.addPeer(t, 12)
+	response := f.post(t, f.hostUserID, 11, 13)
+	if response[0] != float64(2) {
+		t.Fatalf("peerAdd answer = %#v, want 2", response)
+	}
+	if len(f.ads.removed) != 1 || f.ads.removed[0] != 11 {
+		t.Fatalf("removed users = %v, want [11]", f.ads.removed)
+	}
+	peers := f.peerIDs(t)
+	if !peers[10] || !peers[12] {
+		t.Fatalf("peers = %v, want pre-existing peers 10 and 12 preserved", peers)
+	}
+	if peers[11] || peers[13] {
+		t.Fatalf("peers = %v, want neither 11 (rolled back) nor 13 (failed)", peers)
+	}
+}
+
+func TestPeerAddUnknownUserRejected(t *testing.T) {
+	f := newPeerAddTestFixture(t, 0)
+	response := f.post(t, f.hostUserID, 99)
+	if response[0] != float64(2) {
+		t.Fatalf("peerAdd answer = %#v, want 2", response)
+	}
+	peers := f.peerIDs(t)
+	if len(peers) != 1 || !peers[10] {
+		t.Fatalf("peers = %v, want only host 10", peers)
+	}
+	if len(f.ads.removed) != 0 {
+		t.Fatalf("removed users = %v, want none", f.ads.removed)
+	}
+}
+
+func TestPeerAddUnknownUserAfterValidUserIsAtomic(t *testing.T) {
+	f := newPeerAddTestFixture(t, 0)
+	f.addPeer(t, 12)
+	response := f.post(t, f.hostUserID, 11, 99)
+	if response[0] != float64(2) {
+		t.Fatalf("peerAdd answer = %#v, want 2", response)
+	}
+	peers := f.peerIDs(t)
+	if peers[11] || peers[99] {
+		t.Fatalf("peers = %v, want no partial additions", peers)
+	}
+	if !peers[10] || !peers[12] {
+		t.Fatalf("peers = %v, want pre-existing peers 10 and 12 preserved", peers)
+	}
+	if len(f.ads.removed) != 0 {
+		t.Fatalf("removed users = %v, want none", f.ads.removed)
+	}
+}
+
+func TestPeerAddRejectsNonHostAndMissingAdvertisement(t *testing.T) {
+	f := newPeerAddTestFixture(t, 0)
+	response := f.post(t, 12, 11)
+	if response[0] != float64(2) {
+		t.Fatalf("non-host peerAdd answer = %#v, want 2", response)
+	}
+	peers := f.peerIDs(t)
+	if peers[11] {
+		t.Fatalf("peers = %v, want user 11 not added by non-host", peers)
 	}
 
-	// Charlie (3) fails to join → break
-	_ = 3
-
-	// Rollback removes only newly added peers
-	for _, userId := range addedUserIds {
-		delete(existingPeers, userId)
-		delete(existingPeers, userId)
-	}
-
-	if len(existingPeers) != 0 {
-		t.Fatalf("expected all new peers removed, got %v", existingPeers)
+	missing := newPeerAddTestFixture(t, 0)
+	missing.advID = 99999
+	response = missing.post(t, missing.hostUserID, 11)
+	if response[0] != float64(2) {
+		t.Fatalf("missing advertisement peerAdd answer = %#v, want 2", response)
 	}
 }

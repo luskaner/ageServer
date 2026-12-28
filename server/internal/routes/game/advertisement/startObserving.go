@@ -47,32 +47,39 @@ func StartObserving(w http.ResponseWriter, r *http.Request) {
 		joinReturnStartObservingError(battleServers, r, w)
 		return
 	}
+	var rejected bool
 	advertisements.WithReadLock(adv.GetId(), func() {
 		_, matchesBattleServer := battleServers.Get(adv.GetRelayRegion())
 		peers := adv.GetPeers()
 		_, isPeer := peers.Load(currentUserId)
-		if adv.UnsafeGetJoinable() &&
-			isPeer &&
-			adv.UnsafeGetVisible() &&
-			adv.UnsafeGetAppBinaryChecksum() != q.AppBinaryChecksum &&
-			adv.UnsafeGetDataChecksum() != q.DataChecksum &&
-			(q.MatchType == nil || adv.UnsafeGetMatchType() != *q.MatchType) &&
-			adv.UnsafeGetModDllFile() != q.ModDllFile &&
-			adv.UnsafeGetModDllChecksum() != q.ModDllChecksum &&
-			adv.UnsafeGetModName() != q.ModName &&
-			adv.UnsafeGetModVersion() != q.ModVersion &&
-			adv.UnsafeGetVersionFlags() != q.VersionFlags &&
-			!adv.UnsafeGetObserversEnabled() &&
+		// Any of these conditions rejects the request on its own: observers
+		// are only added to running, observable matches on a known battle
+		// server with the same compatibility values, and never as a player
+		// peer of the lobby.
+		if adv.UnsafeGetJoinable() ||
+			isPeer ||
+			adv.UnsafeGetVisible() ||
+			adv.UnsafeGetAppBinaryChecksum() != q.AppBinaryChecksum ||
+			adv.UnsafeGetDataChecksum() != q.DataChecksum ||
+			(q.MatchType != nil && adv.UnsafeGetMatchType() != *q.MatchType) ||
+			adv.UnsafeGetModDllFile() != q.ModDllFile ||
+			adv.UnsafeGetModDllChecksum() != q.ModDllChecksum ||
+			adv.UnsafeGetModName() != q.ModName ||
+			adv.UnsafeGetModVersion() != q.ModVersion ||
+			adv.UnsafeGetVersionFlags() != q.VersionFlags ||
+			!adv.UnsafeGetObserversEnabled() ||
 			!matchesBattleServer {
-			joinReturnStartObservingError(battleServers, r, w)
-			return
+			rejected = true
 		}
 	})
+	if rejected {
+		joinReturnStartObservingError(battleServers, r, w)
+		return
+	}
 	var response i.A
 	advertisements.WithReadLock(adv.GetId(), func() {
 		battleServer, battleServerExists := game.BattleServers().Get(adv.GetRelayRegion())
 		if !battleServerExists {
-			joinReturnStartObservingError(battleServers, r, w)
 			return
 		}
 		peers := adv.GetPeers()
@@ -94,6 +101,10 @@ func StartObserving(w http.ResponseWriter, r *http.Request) {
 			adv.UnsafeGetStartTime(),
 		)
 	})
+	if response == nil {
+		joinReturnStartObservingError(battleServers, r, w)
+		return
+	}
 	adv.StartObserving(sess.GetUserId())
 	i.JSON(&w, response)
 }
