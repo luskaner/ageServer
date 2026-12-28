@@ -37,6 +37,9 @@ func LoginUserMiddleware(next http.HandlerFunc) http.Handler {
 			req.PlatformUserId,
 			req.Alias,
 		)
+		if u != nil {
+			u.SetLanguage(req.Language)
+		}
 		ctx := context.WithValue(r.Context(), "user", u)
 		ctx = context.WithValue(ctx, "request", req)
 		ctx = context.WithValue(ctx, "time", t)

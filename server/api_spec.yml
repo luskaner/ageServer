@@ -349,14 +349,18 @@ components:
         '
       prefixItems:
       - type: integer
-        description: 'presenceID: the id set by setPresence (1 online at login).'
+        description: 'presenceID: the id set by setPresence (platformlogin emits
+          the observed initial 1; a later AoE2 setPresence(1) is rejected).'
       - type:
         - string
         - 'null'
-        description: 'presenceLocalized: label from presenceData.json (officially
-          localized per client language) or null.'
+        description: 'presenceLocalized: label from presenceData.json resolved
+          for the title and recipient login language (AoE4 `es` maps Online to
+          `En línea`; AoE2/AoE3/AoM labels are null) or null for unknown IDs.'
       - type: array
-        description: 'presencePropertyInfo: [[propertyDefID, value], ...] set by setPresenceProperty.'
+        description: 'presencePropertyInfo: always an array ([] when empty) of
+          [[propertyDefID, value], ...] set by setPresenceProperty; empty-string
+          values are valid state (AoE4).'
     AccountInfoRow:
       type: array
       description: The platform-account block of the platformlogin response.
@@ -2005,13 +2009,28 @@ paths:
 
         ticket), `callNum`, `connect_id`, `country`, `installationType`,
 
-        `language`, `majorVersion`, `minorVersion`, `startGameToken`,
+        `majorVersion`, `minorVersion`, `startGameToken`,
 
         `syncHash`, `timeoutOverride`, `activeMatchId`,
 
         `platformEnvironment`, `storeLicenseToken`, `storetoken` and
 
         `lastCallTime` (the A1/A3 clients).
+
+
+        `language` is bound and retained on the login session/user; presence
+
+        labels are resolved per title and recipient session language (AoE4 `es`
+
+        renders Online as `En línea`, `en` keeps `Online`). The login emits
+
+        presence 1 to every session, including the caller, before any client
+
+        presence update. New users get per-title default properties that are
+
+        persisted: AoE2/AoE3 none, AoE4 `1409823` with an empty-string value,
+
+        and AoM `1` with `RP_In_The_Main_Menu`.
 
 
         Differences from the official service: `selectProfile.leaderboardStats`
@@ -2127,6 +2146,11 @@ paths:
                   type: integer
                   description: drives the row shapes (190 sanitized alias, 193 trailing
                     -1, 194 "The Baltic Powers" formats).
+                language:
+                  type: string
+                  description: login language retained on the session/user for presence
+                    label localization (AoE4 `es`/`en`); not persisted as an account
+                    language.
             examples:
               lanRequest:
                 summary: LAN launcher request
@@ -2137,6 +2161,7 @@ paths:
                   title: age2
                   macAddress: 00:11:22:33:44:55
                   clientLibVersion: 193
+                  language: en
       responses:
         '200':
           description: Positional login answer (or the 2-coded error array); sets
@@ -6127,19 +6152,24 @@ paths:
       tags:
       - Game
       summary: Sets the presence
-      description: 'Stores `presence_id` on the session user (in-memory) and broadcasts
-        a
+      description: 'Stores `presence_id` on the session user and broadcasts a
 
         `PresenceMessage` frame (`[profile row + presence tail]`) to every
 
-        session, including the caller''s own.
+        session, including the caller''s own. The frame label is localized per
+
+        recipient session language.
 
 
-        Differences from the official service: the official capture answers
+        Validation is endpoint/game-specific: platformlogin still emits the
 
-        `[2]` to the first presence 1 of a session and `[0]` afterwards;
+        observed initial presence 1, while a later AoE2 `setPresence(1)` answers
 
-        this server always answers `[0]`.
+        `[2]` without changing state or emitting a frame. Other titles answer
+
+        `[0]` for the observed IDs, including AoE4 ID `3` (appear offline,
+
+        label `Offline`, 18-field row with its property state).
 
         '
       operationId: gameSetPresence
@@ -6152,7 +6182,7 @@ paths:
       - AoM
       x-response-positions:
       - name: resultCode
-        description: 0 on success; 2 on a binding failure.
+        description: 0 on success; 2 on a binding failure or a later AoE2 presence_id=1.
         value: 0
       security:
       - GameSession: []
@@ -6193,9 +6223,13 @@ paths:
       summary: Sets one presence property
       description: 'Stores the `[propertyDefID, value]` pair on the caller''s presence
 
-        (an empty value deletes the property) and broadcasts the same
+        (persisted per user) and broadcasts the same `PresenceMessage` frame so
 
-        `PresenceMessage` frame so the clients see the change.
+        the clients see the change. Empty-string values are stored as state
+
+        (AoE4 property `1409823` keeps `""`); only AoE3 property `-1` with an
+
+        empty value deletes the property.
 
         '
       operationId: gameSetPresenceProperty
@@ -6224,8 +6258,9 @@ paths:
                   AoM 1).: null
                 value:
                   type: string
-                  description: free text ("RP_In_The_Main_Menu"
-                  a session id); "" deletes.: null
+                  description: free text (e.g. "RP_In_The_Main_Menu" or a session
+                    id); "" stores an empty string except AoE3 property -1, where
+                    it deletes the property.
             examples:
               lanRequest:
                 summary: LAN launcher request

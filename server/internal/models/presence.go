@@ -1,6 +1,9 @@
 package models
 
 import (
+	"strings"
+
+	"github.com/luskaner/ageServer/common/game"
 	i "github.com/luskaner/ageServer/server/internal"
 )
 
@@ -69,4 +72,69 @@ func (pd *MainPresenceDefinition) GetId() int32 {
 
 func (pd *MainPresenceDefinition) GetLabel() *string {
 	return pd.label
+}
+
+const (
+	aoe4PresencePropertyID     int32 = 1409823
+	aomPresencePropertyID      int32 = 1
+	aomDefaultPresenceProperty       = "RP_In_The_Main_Menu"
+)
+
+// PresencePropertiesUpgradableDefaultData defines the new-user presence
+// property defaults per title. Official captures do not prove whether an
+// initial property is a new-user default or retained state, so these are the
+// documented LAN-server defaults; later updates are persisted per user.
+type PresencePropertiesUpgradableDefaultData struct {
+	InitialUpgradableDefaultData[*map[int32]string]
+	gameId string
+}
+
+func NewPresencePropertiesUpgradableDefaultData(gameId string) *PresencePropertiesUpgradableDefaultData {
+	return &PresencePropertiesUpgradableDefaultData{
+		InitialUpgradableDefaultData: InitialUpgradableDefaultData[*map[int32]string]{},
+		gameId:                       gameId,
+	}
+}
+
+func (p *PresencePropertiesUpgradableDefaultData) Default() *map[int32]string {
+	properties := map[int32]string{}
+	switch p.gameId {
+	case game.AoE4:
+		// AoE4 captures show property 1409823 with an empty-string value in
+		// 18 of 30 initial pushes; empty strings are valid state for AoE4.
+		properties[aoe4PresencePropertyID] = ""
+	case game.AoM:
+		// AoM captures show property 1 in every initial push, with
+		// RP_In_The_Main_Menu in 65 of 66.
+		properties[aomPresencePropertyID] = aomDefaultPresenceProperty
+	}
+	return &properties
+}
+
+func baseLanguage(language string) string {
+	language = strings.ToLower(strings.TrimSpace(language))
+	if idx := strings.IndexAny(language, "-_"); idx >= 0 {
+		language = language[:idx]
+	}
+	return language
+}
+
+// localizePresenceLabel resolves the label for the title and login language.
+// Only the labels observed localized in the captures are translated: AoE4's
+// online label is "En línea" for Spanish sessions and stays "Online" for
+// English and other languages. Null labels stay null for titles whose
+// captures use null.
+func localizePresenceLabel(gameID, language string, label *string) *string {
+	if label == nil {
+		return nil
+	}
+	switch gameID {
+	case game.AoE2, game.AoE3, game.AoM:
+		return nil
+	}
+	if gameID == game.AoE4 && baseLanguage(language) == "es" && *label == "Online" {
+		translated := "En línea"
+		return &translated
+	}
+	return label
 }

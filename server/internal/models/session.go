@@ -12,6 +12,8 @@ type Session interface {
 	Id() SessionKey
 	GetUserId() int32
 	GetClientLibVersion() uint16
+	GetLanguage() string
+	SetLanguage(language string)
 	AddMessage(message internal.A)
 	WaitForMessages(ackNum uint) (uint, []internal.A)
 	// Official reports whether this session was opened by an official
@@ -42,6 +44,9 @@ type SessionData struct {
 	// official is set by Platformlogin: true for Xbox Live and for Steam
 	// unless the last Steam ticket was plaintext (emulated).
 	official atomic.Bool
+	// language is the login language sent by the client; presence labels are
+	// resolved per recipient session language.
+	language atomic.Pointer[string]
 }
 
 func (s *SessionData) Id() SessionKey {
@@ -54,6 +59,17 @@ func (s *SessionData) GetUserId() int32 {
 
 func (s *SessionData) GetClientLibVersion() uint16 {
 	return s.clientLibVersion
+}
+
+func (s *SessionData) GetLanguage() string {
+	if language := s.language.Load(); language != nil {
+		return *language
+	}
+	return ""
+}
+
+func (s *SessionData) SetLanguage(language string) {
+	s.language.Store(&language)
 }
 
 func (s *SessionData) Official() bool {

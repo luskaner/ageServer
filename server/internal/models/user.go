@@ -4,8 +4,10 @@ import (
 	"encoding/binary"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"math/rand/v2"
 	"net"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -36,6 +38,8 @@ type User interface {
 	GetPresence() int32
 	SetPresence(presence int32)
 	SetPresenceProperty(id int32, value string)
+	GetLanguage() string
+	SetLanguage(language string)
 	GetAvatarMetadata() *PersistentJsonData[*string]
 	GetProfileProperties() *PersistentJsonData[*map[string]string]
 	GetProfileExperience() uint32
@@ -52,6 +56,7 @@ type User interface {
 	GetOfficialData() *PersistentJsonData[*OfficialData]
 	EncodeStats() i.A
 	EncodePresence(definitions PresenceDefinitions) i.A
+	EncodePresenceForLanguage(definitions PresenceDefinitions, language string) i.A
 	// GetRating and SetRating expose the cached 1v1 random map rating that is
 	// embedded in the extra profile info sent to the game client.
 	GetRating() int32
@@ -63,6 +68,7 @@ type MainUser struct {
 	statGroupID       int32
 	alias             string
 	platformUserId    uint64
+	gameId            string
 	profileId         int32
 	profileExperience uint32
 	reliclink         int32
@@ -72,7 +78,8 @@ type MainUser struct {
 	profileProperties  *PersistentJsonData[*map[string]string]
 	avatarMetadata     *PersistentJsonData[*string]
 	presence           atomic.Int32
-	presenceProperties *i.SafeMap[int32, string]
+	presenceProperties *PersistentJsonData[*map[int32]string]
+	language           atomic.Pointer[string]
 	avatarStats        *PersistentJsonData[*AvatarStats]
 	items              *PersistentJsonData[*map[int32]*MainItem]
 	itemLoadouts       *PersistentJsonData[*MainItemLoadouts]
@@ -275,12 +282,18 @@ func (users *MainUsers) Generate(gameId string, persistentData *PersistentString
 		"auth",
 		NewAuthUpgradableDefaultData(),
 	)
-	var presenceProperties *i.SafeMap[int32, string]
+	var presenceProperties *PersistentJsonData[*map[int32]string]
 	if gameId != game.AoE1 {
-		presenceProperties = i.NewSafeMap[int32, string]()
+		presenceProperties = OpenPersistentJsonData[*map[int32]string](
+			persistentData,
+			identifier,
+			"presenceProperties",
+			NewPresencePropertiesUpgradableDefaultData(gameId),
+		)
 	}
 	return &MainUser{
 		id:                 rng.Int32(),
+		gameId:             gameId,
 		statGroupID:        rng.Int32(),
 		profileId:          rng.Int32(),
 		avatarMetadata:     avatarMetadata,
@@ -775,22 +788,33 @@ func EncodeStoredProfileInfo(p *StoredProfile, clientLibVersion uint16) i.A {
 }
 
 func (u *MainUser) EncodePresence(definitions PresenceDefinitions) i.A {
+	return u.EncodePresenceForLanguage(definitions, u.GetLanguage())
+}
+
+func (u *MainUser) EncodePresenceForLanguage(definitions PresenceDefinitions, language string) i.A {
 	if definitions == nil || u.presenceProperties == nil {
 		return i.A{}
 	}
 	presenceID := u.GetPresence()
-	presenceDefinition := definitions.Get(presenceID)
-	if presenceDefinition == nil {
-		return i.A{}
+	var label *string
+	if presenceDefinition := definitions.Get(presenceID); presenceDefinition != nil {
+		label = (*presenceDefinition).GetLabel()
 	}
-	var presencePropertyInfo i.A
-	for id, value := range u.presenceProperties.Iter() {
-		presencePropertyInfo = append(presencePropertyInfo, i.A{id, value})
-	}
+	label = localizePresenceLabel(u.gameId, language, label)
+	presencePropertyInfo := i.A{}
+	_ = u.presenceProperties.WithReadOnly(func(properties *map[int32]string) error {
+		if properties == nil {
+			return nil
+		}
+		for _, id := range slices.Sorted(maps.Keys(*properties)) {
+			presencePropertyInfo = append(presencePropertyInfo, i.A{id, (*properties)[id]})
+		}
+		return nil
+	})
 
 	return i.A{
 		presenceID,
-		(*presenceDefinition).GetLabel(), // presenceLocalized
+		label, // presenceLocalized; nil for unknown IDs or titles with null labels
 		presencePropertyInfo,
 	}
 }
@@ -803,13 +827,39 @@ func (u *MainUser) SetPresence(presence int32) {
 	u.presence.Store(presence)
 }
 
+func (u *MainUser) GetLanguage() string {
+	if language := u.language.Load(); language != nil {
+		return *language
+	}
+	return ""
+}
+
+func (u *MainUser) SetLanguage(language string) {
+	u.language.Store(&language)
+}
+
 func (u *MainUser) SetPresenceProperty(id int32, value string) {
-	if value == "" {
-		u.presenceProperties.Delete(id)
-	} else {
-		u.presenceProperties.Store(id, value, func(_ string) bool {
-			return true
-		})
+	if u.presenceProperties == nil {
+		return
+	}
+	// Empty-string values are valid AoE4 presence state. Only AoE3's observed
+	// property -1 empty value deletes the property.
+	deleteProperty := u.gameId == game.AoE3 && id == -1 && value == ""
+	if err := u.presenceProperties.WithReadWrite(func(properties *map[int32]string) error {
+		if properties == nil {
+			return nil
+		}
+		if *properties == nil {
+			*properties = map[int32]string{}
+		}
+		if deleteProperty {
+			delete(*properties, id)
+		} else {
+			(*properties)[id] = value
+		}
+		return nil
+	}); err != nil {
+		logger.Fail("User %s: presence properties could not be saved (%s)", u.GetPlatformPath(), err)
 	}
 }
 

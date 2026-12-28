@@ -174,9 +174,13 @@ operations:
       $ref: '#/channels/notificationSocket'
     summary: Presence of a player changed
     description: |
-      Sent to every connected player by `relationship/setPresence`,
-      `platformlogin` (presence 1) and `logout` (presence 0). The profile info
-      carries the presence fields appended at the end.
+      Sent to every connected session by `relationship/setPresence`,
+      `platformlogin` (initial presence 1 before any client update) and `logout`
+      (presence 0). The profile info carries the presence fields appended at
+      the end; the localized label is resolved for the recipient session's
+      login language (AoE4 `es` maps Online to `En línea`). Empty properties
+      encode as `[]`, unknown presence IDs keep `[id, null, []]`, and a later
+      AoE2 `setPresence(1)` emits no frame.
     messages:
       - $ref: '#/channels/notificationSocket/messages/presence'
   pushExtendInvitation:
@@ -375,7 +379,11 @@ components:
       summary: The presence of a player changed
       description: |
         Sent to every connected player by `setPresence`, `platformlogin` and
-        `logout`.
+        `logout`. The profile row has 17/18 fields and ends with
+        `presenceID`, `presenceLocalized`, `[[propertyID, value], ...]`.
+        `presenceLocalized` is null for titles with null labels and for unknown
+        IDs; properties are always an array (`[]` when empty) and may carry
+        empty-string values (AoE4).
       contentType: application/json
       x-games: [A1, A2, A3, A4, AoM]
       payload:

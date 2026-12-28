@@ -20,6 +20,7 @@ type PlatformLoginRequest struct {
 	GameId           string `schema:"title"`
 	MacAddress       string `schema:"macAddress"`
 	ClientLibVersion uint16 `schema:"clientLibVersion"`
+	Language         string `schema:"language"`
 }
 
 // connectionID is the fixed value sent in the platformlogin response.
@@ -82,9 +83,11 @@ func Platformlogin(w http.ResponseWriter, r *http.Request) {
 		sessions.Delete(sess.Id())
 	}
 	req := r.Context().Value("request").(PlatformLoginRequest)
+	u.SetLanguage(req.Language)
 	connectionToken := sessions.Create(u.GetId(), req.ClientLibVersion)
 	sess, _ = sessions.GetById(connectionToken)
 	sess.SetOfficial(loginIsOfficial(u.GetXbox(), u.SteamTicketPlaintext()))
+	sess.SetLanguage(req.Language)
 	presenceDefinitions := g.PresenceDefinitions()
 	relationship.ChangePresence(req.ClientLibVersion, sessions, users, u, presenceDefinitions, 1)
 	profile := u.EncodeProfileInfo(req.ClientLibVersion)

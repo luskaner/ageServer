@@ -67,8 +67,10 @@ func (f *fakeResources) Initialize(_ string, _ *models.ResourcesOpts) {
 	f.arrayFiles["leaderboards.json"] = i.A{i.A{}, i.A{}, i.A{}, i.A{}, i.A{}, i.A{}, i.A{}, i.A{}, i.A{}}
 	// itemLocations: empty list means no locations, loop does zero iterations -> safe
 	f.arrayFiles["itemLocations.json"] = i.A{}
-	// presenceData: empty
-	f.arrayFiles["presenceData.json"] = i.A{}
+	// presenceData: empty unless a test preloaded a catalog before CreateMainGame.
+	if _, exists := f.arrayFiles["presenceData.json"]; !exists {
+		f.arrayFiles["presenceData.json"] = i.A{}
+	}
 	if f.loginData == nil {
 		f.loginData = []i.A{}
 	}

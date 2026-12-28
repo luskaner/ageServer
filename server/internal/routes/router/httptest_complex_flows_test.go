@@ -229,17 +229,23 @@ func TestComplex_RelationshipFlow_Httptest(t *testing.T) {
 		t.Logf("✓ getRelationships vacío → %s", rr.Body.String())
 	})
 
-	// setPresence depende de input: presence=1 → [0], presence="" → [2] ?
+	// setPresence: AoE2 rechaza ID 1 en el endpoint tras el login; ID 2 se acepta.
 	t.Run("SetPresence_Input", func(t *testing.T) {
-		rr := doRequest(h, "POST", "/game/relationship/setPresence", g, sid1, "presence=1", nil)
+		rr := doRequest(h, "POST", "/game/relationship/setPresence", g, sid1, "presence_id=1", nil)
 		var arr i.A
 		_ = json.Unmarshal(rr.Body.Bytes(), &arr)
-		if int(arr[0].(float64)) != 0 {
-			t.Fatalf("setPresence valid want 0 got %v", arr[0])
+		if int(arr[0].(float64)) != 2 {
+			t.Fatalf("setPresence 1 want 2 got %v", arr[0])
 		}
 		t.Logf("✓ setPresence=1 → %s", rr.Body.String())
-		rr2 := doRequest(h, "POST", "/game/relationship/setPresence", g, sid1, "presence=9999", nil)
-		t.Logf("  setPresence inválido → %s", rr2.Body.String())
+		rr2 := doRequest(h, "POST", "/game/relationship/setPresence", g, sid1, "presence_id=2", nil)
+		_ = json.Unmarshal(rr2.Body.Bytes(), &arr)
+		if int(arr[0].(float64)) != 0 {
+			t.Fatalf("setPresence 2 want 0 got %v", arr[0])
+		}
+		t.Logf("✓ setPresence=2 → %s", rr2.Body.String())
+		rr3 := doRequest(h, "POST", "/game/relationship/setPresence", g, sid1, "presence_id=9999", nil)
+		t.Logf("  setPresence inválido → %s", rr3.Body.String())
 	})
 
 	// ignore depende de profileID existente: con u2.GetId() → debe crear relación

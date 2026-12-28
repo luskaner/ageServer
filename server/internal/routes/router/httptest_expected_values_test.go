@@ -189,7 +189,7 @@ func TestRouteExpectedValues_Httptest(t *testing.T) {
 			// relationship
 			{"getRelationships", game.AoE2, "GET", "/game/relationship/getRelationships", "", 0, nil},
 			{"getPresenceData", game.AoE2, "GET", "/game/relationship/getPresenceData?profileIDs=[1]", "", -1, nil},
-			{"setPresence", game.AoE2, "POST", "/game/relationship/setPresence", "presence=1", 0, nil},
+			{"setPresence", game.AoE2, "POST", "/game/relationship/setPresence", "presence_id=2", 0, nil},
 			{"ignore", game.AoE2, "POST", "/game/relationship/ignore", "profileID=1", 2, nil}, // expect 2 con perfil no existe? pero estructura 2
 			{"clearRelationship", game.AoE2, "POST", "/game/relationship/clearRelationship", "profileID=1", 2, nil},
 
