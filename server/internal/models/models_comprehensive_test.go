@@ -276,6 +276,91 @@ func TestAvatarStatsRoundTrip(t *testing.T) {
 	}
 }
 
+// newNamespaceTestUser builds a user whose account, profile and stat-group IDs
+// are deliberately distinct, with one stored avatar stat.
+func newNamespaceTestUser(t *testing.T, id, profileID, statGroupID int32) *MainUser {
+	t.Helper()
+	store := &memoryUserStore{values: map[string]StoredValue{}}
+	persistentMap, err := NewPersistentStringMap(store)
+	if err != nil {
+		t.Fatalf("NewPersistentStringMap: %v", err)
+	}
+	avatarStats, err := NewPersistentJsonData[*AvatarStats](
+		persistentMap,
+		"avatarStats",
+		NewAvatarStatsUpgradableDefaultData(game.AoE4, nil),
+	)
+	if err != nil {
+		t.Fatalf("NewPersistentJsonData: %v", err)
+	}
+	user := &MainUser{
+		id:             id,
+		profileId:      profileID,
+		statGroupID:    statGroupID,
+		alias:          "namespace-test",
+		platformUserId: 76561198000000099,
+		avatarStats:    avatarStats,
+	}
+	if err := avatarStats.WithReadWrite(func(stats *AvatarStats) error {
+		stats.AddStat(NewAvatarStat(7, 42))
+		return nil
+	}); err != nil {
+		t.Fatalf("seed avatar stats: %v", err)
+	}
+	return user
+}
+
+// The account namespace (GetProfileId, accountInfo.id), the profile namespace
+// (GetId, ProfileInfo.id) and the stat-group namespace (GetStatGroupID) are
+// distinct. ProfileInfo[1], EncodeStats row[1] and the avatar stat encoder must
+// all use the profile namespace.
+func TestUserEncodersUseProfileNamespace(t *testing.T) {
+	const (
+		profileNamespaceID int32 = 101
+		accountNamespaceID int32 = 202
+		statGroupID        int32 = 303
+	)
+	user := newNamespaceTestUser(t, profileNamespaceID, accountNamespaceID, statGroupID)
+
+	for _, tc := range []struct {
+		name       string
+		lib        uint16
+		statGroupI int
+	}{
+		{"lib162", 162, 6},
+		{"lib200", 200, 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			profile := user.EncodeProfileInfo(tc.lib)
+			if got := profile[1]; got != profileNamespaceID {
+				t.Fatalf("ProfileInfo[1] = %v, want the profile namespace id %d", got, profileNamespaceID)
+			}
+			if got := profile[tc.statGroupI]; got != statGroupID {
+				t.Fatalf("personalStatGroupID = %v, want %d", got, statGroupID)
+			}
+		})
+	}
+
+	stats := user.EncodeStats()
+	if len(stats) != 1 {
+		t.Fatalf("EncodeStats returned %d rows, want 1: %#v", len(stats), stats)
+	}
+	row, ok := stats[0].(i.A)
+	if !ok {
+		t.Fatalf("EncodeStats row is %T, want i.A", stats[0])
+	}
+	if got := row[0]; got != int32(7) {
+		t.Fatalf("stats row stat id = %v, want 7", got)
+	}
+	if got := row[1]; got != profileNamespaceID {
+		t.Fatalf("EncodeStats row[1] = %v, want the profile namespace id %d (account=%d, statGroup=%d)",
+			got, profileNamespaceID, accountNamespaceID, statGroupID)
+	}
+	if got := row[2]; got != int64(42) {
+		t.Fatalf("stats row value = %v, want 42", got)
+	}
+}
+
 func TestBattleServer(t *testing.T) {
 	bs := &MainBattleServer{
 		Base: battleServer.Base{

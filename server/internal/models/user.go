@@ -73,11 +73,13 @@ type MainUser struct {
 	rating             atomic.Int32
 }
 
-// EncodeStats encodes the value for the client's stats field.
+// EncodeStats encodes the value for the client's stats field. The profile slot
+// of every row is the profile namespace id (ProfileInfo.id, GetId), never the
+// account namespace id (accountInfo.id, GetProfileId).
 func (u *MainUser) EncodeStats() i.A {
 	var result i.A
 	_ = u.GetAvatarStats().WithReadOnly(func(data *AvatarStats) error {
-		result = data.Encode(u.GetProfileId())
+		result = data.Encode(u.GetId())
 		return nil
 	})
 	return result
@@ -88,8 +90,10 @@ type Users interface {
 	GetOrCreateUser(gameId string, itemDefinitions Items, avatarStatsDefinitions AvatarStatDefinitions, remoteAddr string, remoteMacAddress string, isXbox bool, platformUserId uint64, alias string) User
 	GetUserByStatGroupID(statGroupID int32) (User, bool)
 	GetUserById(id int32) (User, bool)
-	// GetUserByProfileId returns the user with the given profile ID, which is
-	// how the routes that take a profile_id identify a profile.
+	// GetUserByProfileId returns the user with the given account namespace ID
+	// (GetProfileId, emitted as accountInfo.id). It is not the lookup for the
+	// profile namespace (GetId, emitted as ProfileInfo.id): routes that take a
+	// profile_id resolve with GetUserById.
 	GetUserByProfileId(profileId int32) (User, bool)
 	// GetUserByAlias resolves a connected user by alias. GetUserIds only
 	// yields ids, so a lookup by alias would otherwise be O(n) calls to
@@ -357,8 +361,10 @@ func (users *MainUsers) GetUserById(id int32) (User, bool) {
 	return users.getFirst(func(u User) bool { return u.GetId() == id })
 }
 
-// GetUserByProfileId returns the user with the given profile ID. The client
-// identifies profiles by this ID in the routes that take a profile_id.
+// GetUserByProfileId returns the user with the given account namespace ID
+// (GetProfileId, emitted as accountInfo.id). It is not the lookup for the
+// profile namespace (GetId, emitted as ProfileInfo.id): routes that accept a
+// profile_id resolve with GetUserById.
 func (users *MainUsers) GetUserByProfileId(profileId int32) (User, bool) {
 	return users.getFirst(func(u User) bool { return u.GetProfileId() == profileId })
 }

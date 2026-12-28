@@ -79,7 +79,7 @@ func SetAvatarStatValues(w http.ResponseWriter, r *http.Request) {
 					avatarStat = models.NewAvatarStat(avatarStatId, value)
 					avatarStats.AddStat(avatarStat)
 				}
-				encodedAvatarStats = append(encodedAvatarStats, avatarStat.Encode(u.GetProfileId()))
+				encodedAvatarStats = append(encodedAvatarStats, avatarStat.Encode(u.GetId()))
 			}
 			return nil
 		})
