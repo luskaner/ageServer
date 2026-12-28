@@ -28,10 +28,16 @@ const (
 	dispatcherPeekLimit = 64 << 10
 )
 
-var gamePathPrefixes = []string{"/game/", "/community/", "/cloudfiles/", "/wss/", "/api/", "/poll", "/aoe/"}
+var gamePathPrefixes = []string{"/game/", "/community/", "/cloudfiles/", "/wss/", "/api/", "/poll", "/aoe/", "/aoe-mods/"}
 
 var playfabPathRoots = []string{
 	"/Client", "/Event", "/Inventory", "/MultiplayerServer", "/Party", "/Catalog", "/CloudScript",
+}
+
+// isCDNModsPath reports whether the path belongs to the official CDN mod
+// download tree. Only the CDN host serves it.
+func isCDNModsPath(urlPath string) bool {
+	return strings.HasPrefix(urlPath, "/aoe-mods/")
 }
 
 // isGamePath reports whether the path belongs to a game tree. The root routes
@@ -183,8 +189,19 @@ func (gr *GameResolver) enabledGames() []string {
 
 // cdnGame maps the CDN's game prefix to an enabled title. The host is shared
 // by every game, so the path is the only clue: 'athens' is AoM, 'rl' covers
-// the other titles and its handler is the same for all of them.
+// the other titles and its handler is the same for all of them. The
+// /aoe-mods/ download tree is shared by every title too, so any enabled game
+// allowed by the CDN host can serve it.
 func (gr *GameResolver) cdnGame(urlPath string) (string, bool) {
+	if isCDNModsPath(urlPath) {
+		host := common.NormalizeHost(common.CdnAgeOfEmpires)
+		for _, gameID := range gr.enabledGames() {
+			if gr.hostAllowed(host, gameID) {
+				return gameID, true
+			}
+		}
+		return "", false
+	}
 	if strings.HasPrefix(urlPath, "/aoe/athens-") {
 		if gr.GameSet.Contains(commonGame.AoM) {
 			return commonGame.AoM, true
@@ -248,7 +265,7 @@ func (gr *GameResolver) Resolve(r *http.Request, bodyGameID string) (gameID stri
 		}
 		return bodyGameID, 0
 	}
-	if host == common.NormalizeHost(common.CdnAgeOfEmpires) && strings.HasPrefix(r.URL.Path, "/aoe/") {
+	if host == common.NormalizeHost(common.CdnAgeOfEmpires) {
 		if gameID, ok := gr.cdnGame(r.URL.Path); ok {
 			if !gr.hostAllowed(host, gameID) {
 				return "", http.StatusBadRequest
@@ -367,10 +384,24 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	urlPath := r.URL.Path
+	if isCDNModsPath(urlPath) && host != common.NormalizeHost(common.CdnAgeOfEmpires) {
+		http.NotFound(w, r)
+		return
+	}
+	if host == common.NormalizeHost(common.CdnAgeOfEmpires) {
+		if strings.EqualFold(strings.TrimSuffix(urlPath, "/"), "/Poll/list") {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && isModsAPIPath(urlPath) {
+			cdnMethodNotAllowed(w)
+			return
+		}
+	}
 	if d.serveLibraryOps(w, r) {
 		return
 	}
-	urlPath := r.URL.Path
 	switch {
 	case isWssPath(urlPath):
 		d.serveWss(w, r)

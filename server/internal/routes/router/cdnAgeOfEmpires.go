@@ -12,6 +12,8 @@ import (
 
 type CdnAgeOfEmpires struct {
 	Proxy
+	// upstream overrides the configured official CDN proxy, for tests.
+	upstream http.Handler
 }
 
 func (c *CdnAgeOfEmpires) Name() string {
@@ -20,6 +22,36 @@ func (c *CdnAgeOfEmpires) Name() string {
 
 func (c *CdnAgeOfEmpires) Initialize(_ string) bool {
 	return true
+}
+
+func (c *CdnAgeOfEmpires) cdnUpstream() http.Handler {
+	if c.upstream != nil {
+		return c.upstream
+	}
+	return c.Upstream()
+}
+
+func cdnMethodNotAllowed(w http.ResponseWriter) {
+	w.Header().Set("Allow", "GET, HEAD")
+	http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+}
+
+// cdnModsHandler serves the /aoe-mods/... download tree. The files live on the
+// official CDN, so requests go to the bounded official upstream when it exists
+// and answer 404 otherwise. Response headers such as Content-Type, ETag and
+// Cache-Control are passed through unchanged from the upstream.
+func cdnModsHandler(upstream http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			cdnMethodNotAllowed(w)
+			return
+		}
+		if upstream == nil {
+			http.NotFound(w, r)
+			return
+		}
+		upstream.ServeHTTP(w, r)
+	})
 }
 
 func (c *CdnAgeOfEmpires) InitializeRoutes(gameId string, next http.Handler) http.Handler {
@@ -32,7 +64,22 @@ func (c *CdnAgeOfEmpires) InitializeRoutes(gameId string, next http.Handler) htt
 		}
 		aoeGroup := c.group.Subgroup("/aoe")
 		aoeGroup.HandleFunc("GET", fmt.Sprintf("/%s-server-status.json", prefix), serverStatus.ServerStatus)
-		return c.group.mux
+		// The official CDN download tree. The GET pattern also accepts HEAD;
+		// other methods answer 405 in the mux without reaching the upstream.
+		c.group.Handle("GET", "/aoe-mods/", cdnModsHandler(c.cdnUpstream()))
+		// The official CDN answers these poll paths with 404, not 405.
+		c.group.HandlePath("/Poll/list", http.HandlerFunc(serverStatus.ServerStatus))
+		c.group.HandlePath("/poll/list", http.HandlerFunc(serverStatus.ServerStatus))
+		mux := c.group.mux
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// The CDN is read-only: the captured Mods POSTs answer 405
+			// instead of being sent upstream or to the catch-all proxy.
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && isModsAPIPath(r.URL.Path) {
+				cdnMethodNotAllowed(w)
+				return
+			}
+			mux.ServeHTTP(w, r)
+		})
 	})
 	return c.Proxy.InitializeRoutes(gameId, next)
 }

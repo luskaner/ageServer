@@ -178,6 +178,20 @@ func isModsPath(urlPath string) bool {
 	return false
 }
 
+// isModsAPIPath reports whether the path belongs to the mods API trees. Poll
+// is excluded: the CDN answers /Poll/list with 404, not 405.
+func isModsAPIPath(urlPath string) bool {
+	for _, root := range []string{"/api/v4", "/api/v1"} {
+		if !hasPrefixFold(urlPath, root) {
+			continue
+		}
+		if hasRootOrSubtree(strings.ToLower(path.Clean(urlPath)), strings.ToLower(root)) {
+			return true
+		}
+	}
+	return false
+}
+
 // isMatchContentPath reports whether the path addresses the savegame endpoints.
 func isMatchContentPath(urlPath string) bool {
 	if !hasPrefixFold(urlPath, matchContentRoot) {
