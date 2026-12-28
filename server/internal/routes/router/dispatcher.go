@@ -28,7 +28,7 @@ const (
 	dispatcherPeekLimit = 64 << 10
 )
 
-var gamePathPrefixes = []string{"/game/", "/community/", "/cloudfiles/", "/wss/", "/api/", "/poll", "/aoe/"}
+var gamePathPrefixes = []string{"/game/", "/community/", "/cloudfiles/", "/wss/", "/api/", "/poll", "/aoe/", "/textmoderation"}
 
 var playfabPathRoots = []string{
 	"/Client", "/Event", "/Inventory", "/MultiplayerServer", "/Party", "/Catalog", "/CloudScript",
@@ -39,6 +39,12 @@ var playfabPathRoots = []string{
 // answered by the listener itself.
 func isGamePath(urlPath string) bool {
 	for _, prefix := range gamePathPrefixes {
+		if prefix == "/poll" || prefix == "/textmoderation" {
+			if hasPathRootFold(urlPath, prefix) {
+				return true
+			}
+			continue
+		}
 		trimmed := strings.TrimSuffix(prefix, "/")
 		if urlPath == trimmed || strings.HasPrefix(urlPath, prefix) {
 			return true
@@ -53,7 +59,26 @@ func isGamePath(urlPath string) bool {
 }
 
 func isAPIPath(urlPath string) bool {
-	return urlPath == "/api" || strings.HasPrefix(urlPath, "/api/") || urlPath == "/poll"
+	if urlPath == "/api" || strings.HasPrefix(urlPath, "/api/") {
+		return true
+	}
+	return isAPIHostOnlyPath(urlPath)
+}
+
+// isAPIHostOnlyPath reports whether the path belongs to the moderation or poll
+// tree, which only the Age of Empires API hosts serve. The CDN answers these
+// paths with 404.
+func isAPIHostOnlyPath(urlPath string) bool {
+	return hasPathRootFold(urlPath, "/poll") || hasPathRootFold(urlPath, "/textmoderation")
+}
+
+// hasPathRootFold reports whether urlPath is root itself or a subtree of it,
+// ignoring ASCII case.
+func hasPathRootFold(urlPath, root string) bool {
+	if !hasPrefixFold(urlPath, root) {
+		return false
+	}
+	return len(urlPath) == len(root) || urlPath[len(root)] == '/'
 }
 
 func isUploadPath(urlPath string) bool {
@@ -221,6 +246,9 @@ func (gr *GameResolver) Resolve(r *http.Request, bodyGameID string) (gameID stri
 	if gr.isUnserved(host) {
 		return "", http.StatusNotFound
 	}
+	if host == common.NormalizeHost(common.CdnAgeOfEmpires) && isAPIHostOnlyPath(r.URL.Path) {
+		return "", http.StatusNotFound
+	}
 	if title := requestValue(r, "title"); title != "" {
 		if !gr.GameSet.Contains(title) || !gr.hostAllowed(host, title) {
 			return "", http.StatusBadRequest
@@ -371,6 +399,10 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	urlPath := r.URL.Path
+	if host == common.NormalizeHost(common.CdnAgeOfEmpires) && isAPIHostOnlyPath(urlPath) {
+		http.NotFound(w, r)
+		return
+	}
 	switch {
 	case isWssPath(urlPath):
 		d.serveWss(w, r)

@@ -2,10 +2,14 @@ package router
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	ageAPIServer "github.com/luskaner/ageAPIServer"
 	"github.com/luskaner/ageServer/common/game"
 	i "github.com/luskaner/ageServer/server/internal"
 )
@@ -55,6 +59,10 @@ func TestApiAgeOfEmpiresHandsTheModsTreeToTheLibrary(t *testing.T) {
 		{http.MethodGet, "/api/v4/Mods/Detail/583126/"},
 		{http.MethodPost, "/api/v1/Mods/Detail/"},
 		{http.MethodGet, "/Poll/list"},
+		{http.MethodGet, "/poll/list"},
+		{http.MethodGet, "/Poll/11111111-1111-1111-1111-111111111111"},
+		{http.MethodGet, "/poll/11111111-1111-1111-1111-111111111111"},
+		{http.MethodPost, "/textmoderation"},
 	}
 	for _, tc := range cases {
 		recorder := httptest.NewRecorder()
@@ -62,6 +70,139 @@ func TestApiAgeOfEmpiresHandsTheModsTreeToTheLibrary(t *testing.T) {
 		if got := recorder.Body.String(); got != tc.path {
 			t.Fatalf("%s %s reached %q, want the mods API", tc.method, tc.path, got)
 		}
+	}
+}
+
+// recordingMods captures the request the API host hands to the library, so the
+// moderation method and the JSON body keys can be checked without the database.
+type recordingMods struct {
+	method string
+	path   string
+	body   string
+}
+
+func (m *recordingMods) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		m.method = r.Method
+		m.path = r.URL.Path
+		m.body = string(body)
+		_, _ = w.Write(body)
+	})
+}
+
+func (m *recordingMods) Shutdown(context.Context) error { return nil }
+
+// TestApiHostHandsModerationRequestIntact pins POST /textmoderation on the API
+// host: the method and body keys of the game request reach the library intact.
+func TestApiHostHandsModerationRequestIntact(t *testing.T) {
+	oldAPI := i.ModsAPI
+	oldEnabled := i.ModsEnabled
+	oldApiEnabled := i.ApiEnabled
+	capture := &recordingMods{}
+	i.ModsAPI = capture
+	i.ModsEnabled = true
+	i.ApiEnabled = true
+	t.Cleanup(func() {
+		i.ModsAPI = oldAPI
+		i.ModsEnabled = oldEnabled
+		i.ApiEnabled = oldApiEnabled
+	})
+
+	body := `{"conversationId":"conv-1","includeResponse":true,"language":"en-US","textContent":"hello","textType":"SanitisationUsername"}`
+	request := httptest.NewRequest(http.MethodPost, "/textmoderation", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	apiHandler().ServeHTTP(recorder, request)
+
+	if capture.method != http.MethodPost || capture.path != "/textmoderation" {
+		t.Fatalf("moderation reached %s %s, want POST /textmoderation", capture.method, capture.path)
+	}
+	if capture.body != body {
+		t.Fatalf("moderation body = %q, want %q", capture.body, body)
+	}
+}
+
+// TestApiHostServesRealModerationAndPollResponses exercises the embedded
+// library behind the API host: both poll casings answer 200, moderation
+// returns its full response envelope, its method is restricted to POST and the
+// library authentication still applies.
+func TestApiHostServesRealModerationAndPollResponses(t *testing.T) {
+	server, err := ageAPIServer.New(ageAPIServer.Config{})
+	if err != nil {
+		t.Fatalf("new library: %v", err)
+	}
+	t.Cleanup(func() { _ = server.Shutdown(context.Background()) })
+
+	oldAPI := i.ModsAPI
+	oldEnabled := i.ModsEnabled
+	oldApiEnabled := i.ApiEnabled
+	i.ModsAPI = server
+	i.ModsEnabled = true
+	i.ApiEnabled = true
+	t.Cleanup(func() {
+		i.ModsAPI = oldAPI
+		i.ModsEnabled = oldEnabled
+		i.ApiEnabled = oldApiEnabled
+	})
+
+	handler := apiHandler()
+	auth := "Steam1.0 " + modsSteamToken(76561198000000456)
+	for _, path := range []string{"/Poll/list", "/poll/list"} {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.Header.Set("Authorization", auth)
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d body=%s, want 200", path, recorder.Code, recorder.Body.String())
+		}
+		var polls []any
+		if err := json.Unmarshal(recorder.Body.Bytes(), &polls); err != nil {
+			t.Fatalf("GET %s body = %q, want a JSON array: %v", path, recorder.Body.String(), err)
+		}
+	}
+
+	body := `{"conversationId":"conv-1","includeResponse":true,"language":"en-US","textContent":"hello","textType":"SanitisationUsername"}`
+	moderation := func(method string, authenticated bool) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(method, "/textmoderation", strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		if authenticated {
+			request.Header.Set("Authorization", auth)
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder
+	}
+
+	recorder := moderation(http.MethodPost, true)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("POST /textmoderation = %d body=%s, want 200", recorder.Code, recorder.Body.String())
+	}
+	var response map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("moderation body is not JSON: %v", err)
+	}
+	wantKeys := []string{
+		"familyFriendlyResult", "filterResult", "language", "maturePlusResult",
+		"matureResult", "mediumResult", "moderatedText", "translationAvailable",
+	}
+	if len(response) != len(wantKeys) {
+		t.Fatalf("moderation response keys = %v, want %v", response, wantKeys)
+	}
+	for _, key := range wantKeys {
+		if _, ok := response[key]; !ok {
+			t.Fatalf("moderation response missing %q: %v", key, response)
+		}
+	}
+	if response["moderatedText"] != "hello" || response["language"] != "en" {
+		t.Fatalf("moderatedText/language = %v/%v, want hello/en", response["moderatedText"], response["language"])
+	}
+
+	if got := moderation(http.MethodGet, true).Code; got != http.StatusNotFound {
+		t.Fatalf("GET /textmoderation = %d, want 404", got)
+	}
+	if got := moderation(http.MethodPost, false).Code; got != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated POST /textmoderation = %d, want 401", got)
 	}
 }
 
@@ -134,15 +275,21 @@ func TestModsEnabledServesLocallyForEveryClient(t *testing.T) {
 		_, _ = w.Write([]byte("upstream"))
 	})
 	handler := withAgeAPIServer(http.NotFoundHandler(), game.AoE2, upstream, true)
-	for _, header := range []string{"", "Steam1.0 " + modsSteamToken(76561198000000456)} {
-		request := httptest.NewRequest(http.MethodGet, "/api/v4/Mods/Games", nil)
-		if header != "" {
-			request.Header.Set("Authorization", header)
-		}
-		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, request)
-		if got := recorder.Body.String(); got != "/api/v4/Mods/Games" {
-			t.Fatalf("Authorization %q reached %q, want the local mods API", header, got)
+	for _, path := range []string{"/api/v4/Mods/Games", "/Poll/list", "/Poll/11111111-1111-1111-1111-111111111111", "/textmoderation"} {
+		for _, header := range []string{"", "Steam1.0 " + modsSteamToken(76561198000000456)} {
+			request := httptest.NewRequest(http.MethodGet, path, nil)
+			if path == "/textmoderation" {
+				request = httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"textType":"SanitisationUsername","textContent":"hello"}`))
+				request.Header.Set("Content-Type", "application/json")
+			}
+			if header != "" {
+				request.Header.Set("Authorization", header)
+			}
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+			if got := recorder.Body.String(); got != path {
+				t.Fatalf("%s with Authorization %q reached %q, want the local mods API", path, header, got)
+			}
 		}
 	}
 }
@@ -157,7 +304,7 @@ func TestModsDisabledProxiesModsToUpstream(t *testing.T) {
 		_, _ = w.Write([]byte("upstream"))
 	})
 	handler := withAgeAPIServer(http.NotFoundHandler(), game.AoE2, upstream, true)
-	for _, path := range []string{"/api/v4/Mods/Games", "/api/v4/mods/Find/", "/api/v1/Mods/Detail/", "/Poll/list"} {
+	for _, path := range []string{"/api/v4/Mods/Games", "/api/v4/mods/Find/", "/api/v1/Mods/Detail/", "/Poll/list", "/Poll/11111111-1111-1111-1111-111111111111", "/textmoderation"} {
 		for _, ticket := range []string{"", modsSteamToken(76561198000000456)} {
 			request := httptest.NewRequest(http.MethodGet, path, nil)
 			if ticket != "" {
@@ -396,9 +543,14 @@ func TestApiTreeDisabledAnswers404WithoutForwarding(t *testing.T) {
 		_, _ = w.Write([]byte("upstream"))
 	})
 	handler := withAgeAPIServer(http.NotFoundHandler(), game.AoE1, upstream, true)
-	for _, path := range []string{"/api/v4/Mods/Games", "/api/v1/Mods/Detail/", "/Poll/list"} {
+	for _, path := range []string{"/api/v4/Mods/Games", "/api/v1/Mods/Detail/", "/Poll/list", "/Poll/11111111-1111-1111-1111-111111111111", "/textmoderation"} {
 		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		if path == "/textmoderation" {
+			request = httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"textType":"SanitisationUsername","textContent":"hello"}`))
+			request.Header.Set("Content-Type", "application/json")
+		}
+		handler.ServeHTTP(recorder, request)
 		if recorder.Code != http.StatusNotFound {
 			t.Fatalf("%s code = %d, want 404 with the API tree off", path, recorder.Code)
 		}

@@ -65,7 +65,7 @@ info:
     \ the two `*-server-status.json` placeholders.\n* `c15f9.playfabapi.com` (AoM)\
     \ and `ed603.playfabapi.com` (A4): PlayFab.\n\n## Delegated surface\n\nThe Age\
     \ of Empires hosts mount the embedded `github.com/luskaner/ageAPIServer`\nlibrary\
-    \ (published module `v1.1.0+`), which owns `/api/v4/**`,\n`/api/v1/**`, `/Poll/**`\
+    \ (published module `v1.1.0+`), which owns `/api/v4/**`,\n`/api/v1/**`, `/Poll/**`, `/textmoderation`\
     \ and `/api/MatchContent/**`. Its authoritative\nOpenAPI is `api_spec.yml` at\
     \ the root of that project, and a deployment\nexposes it at `GET /openapi.yml`;\
     \ this document does not repeat those\noperations or their schemas. When the `[Api]\
@@ -97,8 +97,9 @@ info:
     \ ticket, another scheme or an opaque\n  (genuine Steam) ticket is treated as\
     \ an official client and forwarded; without\n  internet the local library answers\
     \ instead. `/textmoderation`, captured in\
-    \ `api_aoe2` and\n  `api_unknown`, is **not** intercepted: it follows this general\
-    \ proxy\n  rule (upstream when the proxy exists, 404 otherwise).\n* `cdn.ageofempires.com`:\
+    \ `api_aoe2` and\n  `api_unknown`, follows the mods tree switch like `/Poll/**`:\
+    \ local\n  when `[Mods] Enabled` is true, upstream when it is false and `[Api] Enabled`\
+    \ is\ntrue, and 404 when the API tree is off or there is no upstream.\n* `cdn.ageofempires.com`:\
     \ the two `*-server-status.json` placeholders are\n  local; every other path goes\
     \ upstream when the proxy exists, and 404\n  otherwise.\n\n`Authentication` is\
     \ a separate decision: with `cached` or `online`, only\n`POST /game/login/platformlogin`\
