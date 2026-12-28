@@ -169,6 +169,10 @@ func TestAoE4GetChallengeProgressByProfileID(t *testing.T) {
 	if !ok {
 		t.Fatal("session user is missing")
 	}
+	if user.GetId() == user.GetProfileId() || user.GetId() == user.GetStatGroupID() || user.GetProfileId() == user.GetStatGroupID() {
+		t.Fatalf("test user namespaces collide: id=%d profile=%d statGroup=%d",
+			user.GetId(), user.GetProfileId(), user.GetStatGroupID())
+	}
 	rr := doRequest(h, "GET", "/game/Challenge/getChallengeProgressByProfileID?profile_id=1", g, sid, "", nil)
 	if rr.Code != 200 {
 		t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
@@ -176,16 +180,36 @@ func TestAoE4GetChallengeProgressByProfileID(t *testing.T) {
 	if entries := challengeProgressEntries(t, rr.Body.Bytes()); len(entries) != 0 {
 		t.Fatalf("unknown profile answered %d entries", len(entries))
 	}
-	rr = doRequest(h, "GET",
-		"/game/Challenge/getChallengeProgressByProfileID?profile_id="+strconv.FormatInt(int64(user.GetProfileId()), 10),
-		g, sid, "", nil)
-	entries := challengeProgressEntries(t, rr.Body.Bytes())
-	if len(entries) < 1000 {
-		t.Fatalf("known profile answered %d entries", len(entries))
-	}
-	for index, entry := range entries {
-		if entry[2].(float64) != 1 {
-			t.Fatalf("entry %d is not completed: %v", index, entry)
-		}
+	for _, tc := range []struct {
+		name string
+		id   int32
+	}{
+		{"profile namespace resolves", user.GetId()},
+		{"account namespace is rejected", user.GetProfileId()},
+		{"stat group namespace is rejected", user.GetStatGroupID()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rr := doRequest(h, "GET",
+				"/game/Challenge/getChallengeProgressByProfileID?profile_id="+strconv.FormatInt(int64(tc.id), 10),
+				g, sid, "", nil)
+			if rr.Code != 200 {
+				t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
+			}
+			entries := challengeProgressEntries(t, rr.Body.Bytes())
+			if tc.name == "profile namespace resolves" {
+				if len(entries) < 1000 {
+					t.Fatalf("known profile answered %d entries", len(entries))
+				}
+				for index, entry := range entries {
+					if entry[2].(float64) != 1 {
+						t.Fatalf("entry %d is not completed: %v", index, entry)
+					}
+				}
+				return
+			}
+			if len(entries) != 0 {
+				t.Fatalf("profile_id=%d answered %d entries, want none", tc.id, len(entries))
+			}
+		})
 	}
 }

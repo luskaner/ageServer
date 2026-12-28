@@ -10,9 +10,10 @@ import (
 )
 
 // GetChallengeProgressByProfileID answers with the progress of the requested
-// profile instead of the progress of the caller. A missing profile_id (or an
-// unknown profile) is answered with an empty list, as the client does not need
-// it to render its own progress.
+// profile instead of the progress of the caller. profile_id is the profile
+// namespace (ProfileInfo.id, GetId), not the account namespace (accountInfo.id,
+// GetProfileId). A missing profile_id (or an unknown profile) is answered with
+// an empty list, as the client does not need it to render its own progress.
 func GetChallengeProgressByProfileID(w http.ResponseWriter, r *http.Request) {
 	rawProfileID := r.URL.Query().Get("profile_id")
 	if rawProfileID == "" {
@@ -24,7 +25,7 @@ func GetChallengeProgressByProfileID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	game := models.G(r)
-	user, ok := game.Users().GetUserByProfileId(int32(profileID))
+	user, ok := game.Users().GetUserById(int32(profileID))
 	if !ok {
 		i.JSON(&w, i.A{0, i.A{}})
 		return

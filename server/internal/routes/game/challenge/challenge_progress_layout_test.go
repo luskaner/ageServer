@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/luskaner/ageServer/common/game"
@@ -222,6 +223,53 @@ func TestGetChallengeProgressSafeAoE3Lib162UsesSixFields(t *testing.T) {
 	}
 }
 
+func TestGetChallengeProgressByProfileIDRejectsAccountNamespace(t *testing.T) {
+	progress := newTestChallengeProgress(t, []models.ChallengeProgress{{
+		"progressID": int64(99),
+		models.ChallengeProgressFieldDefinitionID:    int64(888),
+		models.ChallengeProgressFieldCompletionCount: int64(1),
+		models.ChallengeProgressFieldProgress:        int64(0),
+		models.ChallengeProgressFieldAssignedTime:    int64(1700000050),
+	}})
+	const (
+		profileNamespaceID int32 = 2002
+		accountNamespaceID int32 = 4004
+		statGroupID        int32 = 6006
+	)
+	// Deliberately distinct namespaces: only the profile namespace resolves.
+	targetUser := stubChallengeUser{progress: progress}
+	g := stubChallengeGame{
+		title: game.AoE4,
+		users: stubChallengeUsers{
+			byUserID:    map[int32]models.User{profileNamespaceID: targetUser},
+			byProfileID: map[int32]models.User{accountNamespaceID: targetUser},
+		},
+	}
+	for _, tc := range []struct {
+		name string
+		id   int32
+		want int
+	}{
+		{"profile namespace resolves", profileNamespaceID, 1},
+		{"account namespace is rejected", accountNamespaceID, 0},
+		{"stat group namespace is rejected", statGroupID, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet,
+				"/game/challenge/getChallengeProgressByProfileID?profile_id="+strconv.FormatInt(int64(tc.id), 10), nil)
+			ctx := context.WithValue(req.Context(), models.GameContextKey, models.Game(g))
+			ctx = context.WithValue(ctx, "session", models.Session(stubChallengeSession{userID: 10, clientLibVersion: 200}))
+			req = req.WithContext(ctx)
+			w := httptest.NewRecorder()
+			GetChallengeProgressByProfileID(w, req)
+			rows := decodeChallengeResponseRows(t, w.Body.Bytes())
+			if len(rows) != tc.want {
+				t.Fatalf("profile_id=%d answered %d rows, want %d: %#v", tc.id, len(rows), tc.want, rows)
+			}
+		})
+	}
+}
+
 func TestGetChallengeProgressByProfileIDUsesCallerLibraryAndPreservesProfileResolution(t *testing.T) {
 	targetProgress := newTestChallengeProgress(t, []models.ChallengeProgress{
 		{
@@ -238,7 +286,7 @@ func TestGetChallengeProgressByProfileIDUsesCallerLibraryAndPreservesProfileReso
 	g := stubChallengeGame{
 		title: game.AoE3,
 		users: stubChallengeUsers{
-			byProfileID: map[int32]models.User{2002: targetUser},
+			byUserID: map[int32]models.User{2002: targetUser},
 		},
 	}
 
