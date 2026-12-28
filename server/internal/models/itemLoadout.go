@@ -8,6 +8,13 @@ import (
 	i "github.com/luskaner/ageServer/server/internal"
 )
 
+const (
+	// MaxItemLoadouts is the largest number of loadouts one profile can keep.
+	MaxItemLoadouts = 32
+	// MaxItemOrLocIDsPerLoadout bounds the entries stored in one loadout.
+	MaxItemOrLocIDsPerLoadout = 256
+)
+
 type ItemLoadout interface {
 	Encode(profileID int32) i.A
 	Update(loadoutName string, loadoutType int32, itemOrLocIds mapset.Set[int32])
@@ -64,6 +71,9 @@ func NewMainItemLoadoutFromRaw(row i.A) (*MainItemLoadout, bool) {
 }
 
 func (l *MainItemLoadout) Update(loadoutName string, loadoutType int32, itemOrLocIds mapset.Set[int32]) {
+	if itemOrLocIds != nil && itemOrLocIds.Cardinality() > MaxItemOrLocIDsPerLoadout {
+		return
+	}
 	l.LoadoutName = loadoutName
 	l.LoadoutType = loadoutType
 	l.ItemOrLocIDs = itemOrLocIds
@@ -82,6 +92,13 @@ func (l *MainItemLoadouts) Get(id int32) ItemLoadout {
 }
 
 func (l *MainItemLoadouts) NewItemLoadout(loadoutName string, loadoutType int32, itemOrLocIds mapset.Set[int32], profileID int32) i.A {
+	if l == nil || len(l.ItemLoadouts) >= MaxItemLoadouts ||
+		(itemOrLocIds != nil && itemOrLocIds.Cardinality() > MaxItemOrLocIDsPerLoadout) {
+		return nil
+	}
+	if l.ItemLoadouts == nil {
+		l.ItemLoadouts = make(map[int32]ItemLoadout)
+	}
 	var loadoutID int32
 	i.WithRng(func(rand *i.RandReader) {
 		for loadoutID = rand.Int32(); ; {

@@ -29,7 +29,6 @@ type getLeaderBoardRequest struct {
 // The three arrays are matched by index, so an entry is only emitted when all
 // three positions can be filled.
 func GetLeaderBoard(w http.ResponseWriter, r *http.Request) {
-	logger.Printf("leaderboard.getLeaderBoard: query=%s\n", r.URL.RawQuery)
 	game := models.G(r)
 
 	// Defaults are assigned before binding so a missing parameter keeps the

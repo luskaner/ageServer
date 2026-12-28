@@ -2803,8 +2803,11 @@ paths:
       - Game
       summary: Writes one profile property
       description: Stores the key/value pair on the caller's profile (the target is
-        always the session user); always answers `[0]`, even after a binding failure
-        — the value is then simply not stored.
+        always the session user). A binding failure still answers `[0]` and does
+        not store the value. An invalid `property_id` (empty, over 128 bytes or
+        containing control characters) or a write that would exceed the limits
+        (64 properties per profile or 64 KiB for the whole document) is rejected
+        with `[2]`.
       operationId: gameAddProfileProperty
       x-fidelity: Faithful
       x-games:
@@ -3481,11 +3484,11 @@ paths:
 
         filters on (e.g. AoE IV input_kbm). Name/value arrays must be the
 
-        same length. The captured A2 requests carry no tag fields at all —
+        same length and are capped at 64 numeric and 64 string tags. The
 
-        the local server then clears the tag set; the official behaviour of
+        captured A2 requests carry no tag fields at all — the local server then
 
-        that request is unverified.
+        clears the tag set; the official behaviour of that request is unverified.
 
         '
       operationId: gameAdvertisementUpdateTags
@@ -3496,8 +3499,8 @@ paths:
       - AoM
       x-response-positions:
       - name: resultCode
-        description: 0 on success; 2 on a binding/length mismatch or when the caller
-          is not the host.
+        description: 0 on success; 2 on a binding/length mismatch, when more than 64
+          numeric or 64 string tags are sent, or when the caller is not the host.
         value: 0
       security:
       - GameSession: []
@@ -8966,9 +8969,9 @@ paths:
       tags:
       - Game
       summary: Applies offline ladder progress (no-op)
-      description: Logs the form (avatarStat_ids/values/updateTypes) and answers `[0,
-        [], []]`; the offline deltas are discarded — the official capture answers
-        the same shape (applying them).
+      description: Discards the form without logging its body and answers `[0, [],
+        []]`; the offline deltas are discarded — the official capture answers the
+        same shape (applying them).
       operationId: gameApplyOfflineLeaderboardUpdates
       x-fidelity: Partial
       x-games:
@@ -9452,13 +9455,19 @@ paths:
 
         (A3 legacy) or `definition.definitionID` and merges them into the
 
-        stored progress (existing fields are never erased). Answers
+        stored progress (existing fields are never erased). The number of records
 
-        `[0, [], []]`; a decode/store failure answers `[2, [], []]`. A safe
+        per request is capped by the loaded challenge catalog (256 when no
 
-        session acknowledges without writing. The official capture echoes
+        catalog is loaded); excess records answer `[2, [], []]`. Records with an
 
-        the updated rows in the second slot.
+        unknown definition ID are dropped, and records with an unknown progress
+
+        ID are not appended. Answers `[0, [], []]`; a decode/store failure answers
+
+        `[2, [], []]`. A safe session acknowledges without writing. The official
+
+        capture echoes the updated rows in the second slot.
 
         '
       operationId: gameUpdateChallengeProgress
@@ -9468,7 +9477,7 @@ paths:
       x-response-positions:
       - name: resultCode
         description: 0 on success, or when no challenge record was in the payload;
-          2 on a decode/store failure.
+          2 on a decode/store failure or when the catalog record cap is exceeded.
         value: 0
       - name: updates
         value: []
@@ -10086,11 +10095,15 @@ paths:
       summary: Creates an item loadout
       description: 'Creates the loadout with a random id and answers `[0, [loadoutRow]]`.
 
-        Known defect: the `itemOrLocIDs` binder expects plain integers while
+        A profile can keep at most 32 loadouts and one loadout can hold at most
 
-        the official client sends a JSON array string — the real client
+        256 `itemOrLocIDs`; requests over either cap answer `[2, []]`. Known
 
-        payload always fails the binding and answers `[2, []]`.
+        defect: the `itemOrLocIDs` binder expects plain integers while the
+
+        official client sends a JSON array string — the real client payload
+
+        always fails the binding and answers `[2, []]`.
 
         '
       operationId: gameCreateItemLoadout
@@ -10103,7 +10116,8 @@ paths:
       x-response-positions:
       - name: resultCode
         description: 0 on creation; 2 on a binding failure, an unknown user, unknown
-          item ids or a missing store.
+          item ids, a missing store, or when the 32-loadout or 256-id cap is
+          exceeded.
         value: 0
       - name: loadout
         row: LoadoutRow
@@ -10224,11 +10238,11 @@ paths:
       tags:
       - Game
       summary: Updates an item loadout
-      description: 'Replaces the name, type and item ids. Same binding defect as
+      description: 'Replaces the name, type and item ids, capped at 256 `itemOrLocIDs`.
 
-        createItemLoadout (the official JSON array encoding never binds),
+        Same binding defect as createItemLoadout (the official JSON array
 
-        so a real client update answers `[2, []]`.
+        encoding never binds), so a real client update answers `[2, []]`.
 
         '
       operationId: gameUpdateItemLoadout
@@ -10240,8 +10254,8 @@ paths:
       - AoM
       x-response-positions:
       - name: resultCode
-        description: 0 on update; 2 on a binding failure, an unknown id or a missing
-          store.
+        description: 0 on update; 2 on a binding failure, an unknown id, a missing
+          store, or when the 256-id cap is exceeded.
         value: 0
       - name: loadout
         row: LoadoutRow

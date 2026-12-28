@@ -11,6 +11,10 @@ import (
 	"github.com/luskaner/ageServer/server/internal/models"
 )
 
+// maxChallengeProgressRecordsFallback bounds one request when the game has no
+// challenge catalog to derive the limit from.
+const maxChallengeProgressRecordsFallback = 256
+
 // decodeProgressPayload reads the progress document of a client. AoE IV sends
 // JSON, while other games post the same endpoint as form data, so both shapes
 // are accepted instead of failing the request on a content type mismatch.
@@ -45,24 +49,42 @@ func decodeProgressPayload(r *http.Request) (any, error) {
 // collectProgress extracts progress records from single records, arrays, and
 // nested envelopes used by different AoE IV client builds.
 func collectProgress(value any, out *[]models.ChallengeProgress) {
+	collectProgressLimited(value, out, int(^uint(0)>>1))
+}
+
+// collectProgressLimited is collectProgress with a record cap. It returns
+// false as soon as more than limit records are found, so an oversized payload
+// cannot allocate an unbounded slice or keep walking nested structures.
+func collectProgressLimited(value any, out *[]models.ChallengeProgress, limit int) bool {
 	switch v := value.(type) {
 	case map[string]any:
 		if _, ok := v["progressID"]; ok {
+			if len(*out) >= limit {
+				return false
+			}
 			*out = append(*out, models.ChallengeProgress(v))
-			return
+			return true
 		}
 		if _, ok := v["definition.definitionID"]; ok {
+			if len(*out) >= limit {
+				return false
+			}
 			*out = append(*out, models.ChallengeProgress(v))
-			return
+			return true
 		}
 		for _, child := range v {
-			collectProgress(child, out)
+			if !collectProgressLimited(child, out, limit) {
+				return false
+			}
 		}
 	case []any:
 		for _, child := range v {
-			collectProgress(child, out)
+			if !collectProgressLimited(child, out, limit) {
+				return false
+			}
 		}
 	}
+	return true
 }
 
 func updateProgress(w http.ResponseWriter, r *http.Request) {
@@ -71,8 +93,20 @@ func updateProgress(w http.ResponseWriter, r *http.Request) {
 		i.JSON(&w, i.A{2, i.A{}, i.A{}})
 		return
 	}
+	game := models.G(r)
+	// Validate definition IDs and bound one request by the game's challenges
+	// catalog so attacker-controlled payloads cannot grow or flood the
+	// persisted document.
+	targets := challengeTargets(game)
+	limit := len(targets)
+	if limit == 0 {
+		limit = maxChallengeProgressRecordsFallback
+	}
 	var incoming []models.ChallengeProgress
-	collectProgress(payload, &incoming)
+	if !collectProgressLimited(payload, &incoming, limit) || len(incoming) > limit {
+		i.JSON(&w, i.A{2, i.A{}, i.A{}})
+		return
+	}
 	if len(incoming) == 0 {
 		// Some builds send progress events rather than full records. Do not
 		// fabricate progress from an unknown event; acknowledge safely.
@@ -84,13 +118,13 @@ func updateProgress(w http.ResponseWriter, r *http.Request) {
 		i.JSON(&w, i.A{0, i.A{}, i.A{}})
 		return
 	}
-	game := models.G(r)
 	sess := models.SessionOrPanic(r)
 	user, ok := game.Users().GetUserById(sess.GetUserId())
 	if !ok || user.GetChallengeProgress() == nil {
 		i.JSON(&w, i.A{2, i.A{}, i.A{}})
 		return
 	}
+	hasCatalog := len(targets) > 0
 	err = user.GetChallengeProgress().WithReadWrite(func(data *[]models.ChallengeProgress) error {
 		if data == nil {
 			return nil
@@ -109,14 +143,34 @@ func updateProgress(w http.ResponseWriter, r *http.Request) {
 			indexRecord(idx, current)
 		}
 		for _, next := range incoming {
+			definitionValue, hasDefinition := next[models.ChallengeProgressFieldDefinitionID]
+			validDefinition := false
+			if hasDefinition {
+				definitionID, ok := models.ChallengeProgressDefinitionID(next)
+				if !ok {
+					continue
+				}
+				if hasCatalog {
+					if _, known := targets[definitionID]; !known {
+						// Drop records referencing a challenge that the loaded
+						// catalog does not declare.
+						continue
+					}
+				}
+				validDefinition = true
+			}
 			idx, found := -1, false
 			// The definition is stable across resource updates while progressID
 			// is reintroduced, so it takes precedence when both are present.
-			for _, field := range []string{"definition.definitionID", "progressID"} {
-				if id, exists := next[field]; exists {
-					if existing, ok := byID[field+":"+jsonKey(id)]; ok {
+			if hasDefinition {
+				if existing, ok := byID[models.ChallengeProgressFieldDefinitionID+":"+jsonKey(definitionValue)]; ok {
+					idx, found = existing, true
+				}
+			}
+			if !found {
+				if id, exists := next["progressID"]; exists {
+					if existing, ok := byID["progressID:"+jsonKey(id)]; ok {
 						idx, found = existing, true
-						break
 					}
 				}
 			}
@@ -127,10 +181,18 @@ func updateProgress(w http.ResponseWriter, r *http.Request) {
 				indexRecord(idx, (*data)[idx])
 				continue
 			}
-			if _, hasProgressID := next["progressID"]; !hasProgressID {
-				if _, hasDefinitionID := next["definition.definitionID"]; !hasDefinitionID {
-					continue
-				}
+			// Never append an unknown progressID or a record that cannot be
+			// backed by the challenge catalog. Without a catalog only existing
+			// records may be updated.
+			if !hasCatalog || !validDefinition {
+				continue
+			}
+			progressID, hasProgressID := models.ChallengeProgressID(next)
+			if !hasProgressID || progressID <= 0 || progressID > int64(len(targets)) {
+				continue
+			}
+			if len(*data) >= len(targets) {
+				continue
 			}
 			idx = len(*data)
 			copyRecord := make(models.ChallengeProgress, len(next))

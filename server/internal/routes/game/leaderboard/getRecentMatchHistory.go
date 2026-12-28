@@ -25,8 +25,6 @@ type getRecentMatchHistoryRequest struct {
 //	 observerTotal, matchHistoryReportResults, matchHistoryItems, matchUrls,
 //	 matchVersionInfo, matchHistoryMemberStats]
 func GetRecentMatchHistory(w http.ResponseWriter, r *http.Request) {
-	logger.Printf("leaderboard.getRecentMatchHistory: query=%s\n", r.URL.RawQuery)
-
 	var req getRecentMatchHistoryRequest
 	if err := i.Bind(r, &req); err != nil {
 		logger.Printf("leaderboard.getRecentMatchHistory: could not bind query: %s\n", err)

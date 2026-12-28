@@ -17,10 +17,18 @@ type createItemLoadoutRequest struct {
 	// RecurseLevels []int32 `schema:"recurseLevels"`
 }
 
+func loadoutItemIDsWithinLimit(ids []int32) bool {
+	return len(ids) <= models.MaxItemOrLocIDsPerLoadout
+}
+
 func CreateItemLoadout(w http.ResponseWriter, r *http.Request) {
 	var req createItemLoadoutRequest
 	game, u, ok := bindAndResolveUser(w, r, &req, i.A{2, i.A{}})
 	if !ok {
+		return
+	}
+	if !loadoutItemIDsWithinLimit(req.ItemOrLocIDs) {
+		i.JSON(&w, i.A{2, i.A{}})
 		return
 	}
 	items := game.Items()
@@ -49,8 +57,15 @@ func CreateItemLoadout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = loadouts.WithReadWrite(func(data *models.MainItemLoadouts) error {
+		if data == nil {
+			return nil
+		}
 		itemLoadoutEncoded = data.NewItemLoadout(req.Name, req.Type, mapset.NewThreadUnsafeSet(req.ItemOrLocIDs...), u.GetId())
 		return nil
 	})
+	if itemLoadoutEncoded == nil {
+		i.JSON(&w, i.A{2, i.A{}})
+		return
+	}
 	i.JSON(&w, i.A{0, itemLoadoutEncoded})
 }

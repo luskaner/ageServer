@@ -8,6 +8,15 @@ import (
 	"github.com/luskaner/ageServer/server/internal/routes/game/advertisement/shared"
 )
 
+const (
+	// MaxNumericTagsPerAdvertisement bounds the numeric tags stored on one
+	// advertisement.
+	MaxNumericTagsPerAdvertisement = 64
+	// MaxStringTagsPerAdvertisement bounds the string tags stored on one
+	// advertisement.
+	MaxStringTagsPerAdvertisement = 64
+)
+
 type tagRequest struct {
 	NumericTagNames  i.Json[[]string] `schema:"numericTagNames"`
 	NumericTagValues i.Json[[]int32]  `schema:"numericTagValues"`
@@ -21,6 +30,9 @@ func parseTags(r *http.Request) (ok bool, numericTags map[string]int32, stringTa
 		return
 	}
 	if (len(t.StringTagNames.Data) != len(t.StringTagValues.Data)) || (len(t.NumericTagNames.Data) != len(t.NumericTagValues.Data)) {
+		return
+	}
+	if len(t.NumericTagNames.Data) > MaxNumericTagsPerAdvertisement || len(t.StringTagNames.Data) > MaxStringTagsPerAdvertisement {
 		return
 	}
 	numericTags = make(map[string]int32, len(t.NumericTagNames.Data))
