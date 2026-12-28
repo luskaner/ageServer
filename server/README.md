@@ -87,6 +87,22 @@ directory.
 The few configuration options are available in the [`config.toml`](resources/config/config.toml) file. The file is
 self-explanatory and should be easy to understand.
 
+### Progression and avatar stats
+
+The opt-in `[Progression]` table defaults every key to `false`. `Enabled=false` is the master opt-out and keeps the
+legacy 2.1.0 behavior (including its seeded avatar stats); category keys have no effect while the master is off.
+With `Enabled=true`, `AvatarStats=true` allows server-validated lifetime stats from finalized match reports only:
+new profiles start from an empty/evidence-based state, existing profiles are upgraded without resetting or relocking
+any stored stat, and each match id is recorded atomically with the profile's stats so repeated reports cannot count
+the match twice. Supported derivations are the obvious match-result counters (`STAT_TOTAL_GAMES`,
+`STAT_NUM_WINS`, the AoE3 ranked equivalents) and the documented career/score counter aliases; formulas without
+capture evidence (per-civ victories, ELO/offline stats, event/achievement stats, AoE4/AoM match derivations and the
+AoM `STAT_GAUNTLET_REWARD_XP`/`_FAVOUR` stats owned by the Gauntlet progression writer) stay disabled.
+`[Safe]` remains an independent per-session guard and takes precedence; match history is still stored when
+`AvatarStats` is disabled. Client `setAvatarStatValues` writes are not treated as official progression in
+progressive mode, and `/game/leaderboard/applyOfflineUpdates` stays an evidence-gated no-op because only a
+local-only capture exists. See the `[Progression]` section of [`config.toml`](resources/config/config.toml).
+
 ### Login
 
 The configuration file sent to the client upon login is `login.json` inside the game subdirectory in `resources/config`.

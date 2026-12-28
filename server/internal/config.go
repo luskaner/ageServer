@@ -156,6 +156,25 @@ type SafeConfig struct {
 	PlatformUserIdExceptions []string
 }
 
+// Progression configures opt-in, server-validated persistent progression.
+// Every key is false by default and Enabled is the master opt-out: category
+// keys have no effect while it is false, preserving the legacy server policy.
+type Progression struct {
+	Enabled          bool
+	XP               bool
+	Ratings          bool
+	Achievements     bool
+	Challenges       bool
+	Items            bool
+	Currency         bool
+	AvatarStats      bool
+	PlayFabStory     bool
+	PlayFabDaily     bool
+	PlayFabGauntlet  bool
+	PlayFabInventory bool
+	PlayFabPunchCard bool
+}
+
 type Configuration struct {
 	Log                    bool
 	GeneratePlatformUserId bool
@@ -171,6 +190,7 @@ type Configuration struct {
 	Api                    Api
 	Sign                   SignConfig
 	Safe                   SafeConfig
+	Progression            Progression
 	Automatch              Automatch
 }
 

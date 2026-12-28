@@ -405,6 +405,21 @@ func ReportMatch(w http.ResponseWriter, r *http.Request) {
 		rated,
 		strings.Join(updates, " "),
 	)
+	// Server-validated avatar-stat progression runs only after the match is
+	// persisted, only when [Progression] Enabled/AvatarStats is on, and never
+	// for a safe profile. The updates are atomic and idempotent per match id,
+	// so repeated client reports cannot count the same match twice.
+	avatarStatChanges := models.ApplyMatchAvatarStats(models.G(r), result)
+	for _, change := range avatarStatChanges {
+		session, found := models.G(r).Sessions().GetByUserId(change.ProfileID)
+		if !found {
+			continue
+		}
+		for _, stat := range change.Stats {
+			row := stat.Encode(change.ProfileID)
+			wss.SendOrStoreMessage(session, "AvatarStatsUpdatedMessage", i.A{i.A{row}})
+		}
+	}
 	// The official service answers every completed report with the result
 	// notification, rated or not: the post-game screen waits for it and stays on
 	// "Retrieving…" until it arrives. An unrated match simply carries the
