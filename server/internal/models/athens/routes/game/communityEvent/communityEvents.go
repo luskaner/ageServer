@@ -58,8 +58,8 @@ func Initialize() {
 	}
 }
 
-func generateMonthlyEvents() (events []CommunityEvent) {
-	now := time.Now().In(dailyCelestialChallengeStart.Location())
+func generateMonthlyEvents(now time.Time) (events []CommunityEvent) {
+	now = now.In(dailyCelestialChallengeStart.Location())
 	currentEvent := time.Date(
 		now.Year(),
 		now.Month(),
@@ -73,7 +73,7 @@ func generateMonthlyEvents() (events []CommunityEvent) {
 	// Generate events for 2 months just in case
 	for months := range 2 {
 		eventStart := currentEvent.AddDate(0, months, 0)
-		eventEnd := eventStart.AddDate(0, months, 0).Add(-time.Hour)
+		eventEnd := eventStart.AddDate(0, 1, 0).Add(-time.Hour)
 		expiryTime := eventStart.AddDate(1, 0, 0)
 		eventName := fmt.Sprintf("%s%s", strings.ToLower(eventStart.Month().String()), "_pantheon_pinup")
 		event := CommunityEvent{
@@ -111,8 +111,8 @@ func generateMonthlyEvents() (events []CommunityEvent) {
 	return
 }
 
-func generateDailyChallengeEvents() (events []CommunityEvent) {
-	now := time.Now().In(dailyCelestialChallengeStart.Location())
+func generateDailyChallengeEvents(now time.Time) (events []CommunityEvent) {
+	now = now.In(dailyCelestialChallengeStart.Location())
 	timeSince := now.Sub(dailyCelestialChallengeStart)
 	daysSince := timeSince.Truncate(dayDuration)
 	currentEventStart := dailyCelestialChallengeStart.Add(daysSince)
@@ -160,8 +160,13 @@ func generateDailyChallengeEvents() (events []CommunityEvent) {
 // /community API can build its objects from the typed values instead of parsing
 // the positional encoding, which is reserved for the game client.
 func Events() []CommunityEvent {
-	events := generateDailyChallengeEvents()
-	return append(events, generateMonthlyEvents()...)
+	return EventsAt(time.Now())
+}
+
+// EventsAt is Events at a given clock.
+func EventsAt(now time.Time) []CommunityEvent {
+	events := generateDailyChallengeEvents(now)
+	return append(events, generateMonthlyEvents(now)...)
 }
 
 func CommunityEventsEncoded() i.A {

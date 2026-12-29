@@ -1,7 +1,6 @@
 package communityEvent
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -49,13 +48,11 @@ func TestAoMCommunityEvents_TypedEventsMatchTheEncoding(t *testing.T) {
 		if event.Start.IsZero() || event.End.IsZero() {
 			t.Errorf("event %q has an empty window", event.Name)
 		}
-		// NOTE: a pre-existing generator quirk makes the first monthly pantheon
-		// event end an hour before it starts (generateMonthlyEvents computes
-		// eventEnd from the already-shifted start). It is reported, not fixed
-		// here: changing it would alter /game/CommunityEvent/getAvailableCommunityEvents,
-		// which is outside the scope of the public API.
-		if event.End.Before(event.Start) && !strings.Contains(event.Name, "pantheon") {
-			t.Errorf("event %q ends before it starts", event.Name)
+		if !event.End.After(event.Start) {
+			t.Errorf("event %q ends at %v, not after its start %v", event.Name, event.End, event.Start)
+		}
+		if event.ExpiryTime.Before(event.End) {
+			t.Errorf("event %q expires at %v, before its end %v", event.Name, event.ExpiryTime, event.End)
 		}
 	}
 
@@ -75,7 +72,7 @@ func TestAoMCommunityEvents_TypedEventsMatchTheEncoding(t *testing.T) {
 	now := time.Now()
 	for index, raw := range rawEvents {
 		entry, ok := raw.([]any)
-		if !ok || len(entry) < 5 {
+		if !ok || len(entry) < 6 {
 			t.Fatalf("encoded event %d has an unexpected shape: %v", index, raw)
 		}
 		if id, _ := entry[4].(uint64); id != typed[index].Id {
@@ -84,6 +81,105 @@ func TestAoMCommunityEvents_TypedEventsMatchTheEncoding(t *testing.T) {
 		if start, _ := entry[1].(int64); start != typed[index].Start.Unix() {
 			t.Errorf("event %d start mismatch: encoded %v, typed %d", index, entry[1], typed[index].Start.Unix())
 		}
+		// Slot 5 is the wire event type, not the event state.
+		if eventType, ok := entry[5].(int); !ok || eventType != typed[index].EventType {
+			t.Errorf("event %d slot 5 = %v, want the eventtype %d", index, entry[5], typed[index].EventType)
+		}
 	}
 	_ = now
+}
+
+// TestAoMCommunityEvents_EncodeWritesTheEventTypeInSlot5 reproduces the defect of
+// issue #744: a monthly event typed EventType=3 with EventState=2 was encoded
+// with slot 5 equal to 2.
+func TestAoMCommunityEvents_EncodeWritesTheEventTypeInSlot5(t *testing.T) {
+	event := communityEvent.CommunityEvent{Name: "january_pantheon_pinup", EventState: 2, EventType: 3}
+	for _, marshalCustomData := range []bool{false, true} {
+		entry := event.Encode(marshalCustomData)
+		if len(entry) != 8 {
+			t.Fatalf("encoded event has %d fields, want 8", len(entry))
+		}
+		if eventType, ok := entry[5].(int); !ok || eventType != 3 {
+			t.Errorf("slot 5 = %v, want the eventtype 3", entry[5])
+		}
+		if entry[6] != nil {
+			t.Errorf("slot 6 = %v, want nil", entry[6])
+		}
+	}
+}
+
+// TestAoMCommunityEvents_Windows checks the window of every generated event at
+// fixed clocks, including month ends, a leap February, a year change, both
+// daylight-saving changes of America/Los_Angeles and a clock in another zone.
+func TestAoMCommunityEvents_Windows(t *testing.T) {
+	communityEvent.Initialize()
+	loc, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Fatalf("load location: %v", err)
+	}
+	tests := []struct {
+		name string
+		now  time.Time
+	}{
+		{"31 January", time.Date(2026, time.January, 31, 12, 0, 0, 0, loc)},
+		{"28 February", time.Date(2026, time.February, 28, 12, 0, 0, 0, loc)},
+		{"leap 29 February", time.Date(2028, time.February, 29, 12, 0, 0, 0, loc)},
+		{"spring daylight-saving change", time.Date(2026, time.March, 15, 12, 0, 0, 0, loc)},
+		// The October window ends after the change of 1 November at 02:00.
+		{"autumn daylight-saving change", time.Date(2026, time.October, 15, 12, 0, 0, 0, loc)},
+		{"31 December", time.Date(2026, time.December, 31, 23, 59, 59, 0, loc)},
+		{"31 January there, 1 February in UTC", time.Date(2026, time.February, 1, 3, 0, 0, 0, time.UTC)},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var monthly []communityEvent.CommunityEvent
+			for _, event := range communityEvent.EventsAt(test.now) {
+				if !event.End.After(event.Start) {
+					t.Errorf("event %q ends at %v, not after its start %v", event.Name, event.End, event.Start)
+				}
+				if event.ExpiryTime.Before(event.End) {
+					t.Errorf("event %q expires at %v, before its end %v", event.Name, event.ExpiryTime, event.End)
+				}
+				if eventType, ok := event.Encode(false)[5].(int); !ok || eventType != event.EventType {
+					t.Errorf("event %q slot 5 = %v, want the eventtype %d", event.Name, eventType, event.EventType)
+				}
+				switch event.EventType {
+				case 2:
+					// The daily window and expiry match the official rows and must not move.
+					if window := event.End.Sub(event.Start); window != 86399*time.Second {
+						t.Errorf("daily event %q lasts %v, want 86399s", event.Name, window)
+					}
+					if expiry := event.ExpiryTime.Sub(event.End); expiry != 604800*time.Second {
+						t.Errorf("daily event %q expires %v after its end, want 604800s", event.Name, expiry)
+					}
+				case 3:
+					monthly = append(monthly, event)
+				}
+			}
+			if len(monthly) != 2 {
+				t.Fatalf("monthly events = %d, want 2", len(monthly))
+			}
+			// The month is the one of America/Los_Angeles, whatever zone the clock has.
+			local := test.now.In(loc)
+			for index, event := range monthly {
+				month := local.Month() + time.Month(index)
+				wantStart := time.Date(local.Year(), month, 1, 7, 55, 0, 0, loc)
+				wantEnd := time.Date(local.Year(), month+1, 1, 6, 55, 0, 0, loc)
+				if !event.Start.Equal(wantStart) {
+					t.Errorf("monthly event %q starts at %v, want %v", event.Name, event.Start, wantStart)
+				}
+				if !event.End.Equal(wantEnd) {
+					t.Errorf("monthly event %q ends at %v, want %v", event.Name, event.End, wantEnd)
+				}
+				if wantExpiry := wantStart.AddDate(1, 0, 0); !event.ExpiryTime.Equal(wantExpiry) {
+					t.Errorf("monthly event %q expires at %v, want %v", event.Name, event.ExpiryTime, wantExpiry)
+				}
+			}
+			// The next window opens one hour after the previous one closes, as the
+			// second window already did before the fix.
+			if gap := monthly[1].Start.Sub(monthly[0].End); gap != time.Hour {
+				t.Errorf("monthly windows are %v apart, want 1h", gap)
+			}
+		})
+	}
 }

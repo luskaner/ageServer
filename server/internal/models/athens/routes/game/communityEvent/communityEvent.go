@@ -67,9 +67,8 @@ type CommunityEvent struct {
 	EventState int
 	// EventType is the community-event kind the public API reports as
 	// eventtype. It has no shared enum across titles: AoM uses 2, 3 and 5,
-	// while AoE4 uses 6, 0 and 7. It is deliberately not written into Encode:
-	// the game client's positional layout keeps that slot nil and changing it
-	// is a client-visible change this server has no capture to justify.
+	// while AoE4 uses 6, 0 and 7. Encode writes it into slot 5 of the game
+	// client's positional layout, independently of EventState.
 	EventType    int
 	Leaderboards []EventLeaderBoard
 }
@@ -95,7 +94,7 @@ func (c *CommunityEvent) Encode(marshalCustomData bool) i.A {
 		c.End.Unix(),
 		c.ExpiryTime.Unix(),
 		c.Id,
-		c.EventState,
+		c.EventType,
 		nil,
 	}
 	if marshalCustomData {
