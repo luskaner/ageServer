@@ -1,6 +1,7 @@
 package playfab
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"strings"
 	"time"
@@ -8,20 +9,39 @@ import (
 	"github.com/luskaner/ageServer/server/internal/models/playfab"
 )
 
+// itemGUID returns a stable, deterministic GUID for an item name.
+// Official AoM Catalog/GetItems requests supply item GUIDs in Ids and
+// expect the same GUID back in Id (issue #766). Deriving the GUID from
+// the name via SHA-256 keeps it stable across restarts without storing
+// any additional state.
+func itemGUID(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	hex := fmt.Sprintf("%x", sum[:16])
+	return fmt.Sprintf(
+		"%s-%s-%s-%s-%s",
+		hex[0:8],
+		hex[8:12],
+		hex[12:16],
+		hex[16:20],
+		hex[20:32],
+	)
+}
+
 func addItem(name string, catalogItems map[string]playfab.CatalogItem, inventoryItems *[]playfab.InventoryItem) {
+	guid := itemGUID(name)
 	*inventoryItems = append(
 		*inventoryItems,
 		playfab.InventoryItem{
-			Id:      name,
+			Id:      guid,
 			StackId: "default",
 			Amount:  1,
 			Type:    "catalogItem",
 		},
 	)
 	dateFormatted := time.Date(2024, 5, 2, 3, 34, 0, 0, time.UTC).Format(playfab.Iso8601Layout)
-	catalogItems[name] =
+	catalogItems[guid] =
 		playfab.CatalogItem{
-			Id:   name,
+			Id:   guid,
 			Type: "catalogItem",
 			AlternateIds: []playfab.CatalogItemAlternativeId{
 				{
