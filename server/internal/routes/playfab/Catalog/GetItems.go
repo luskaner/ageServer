@@ -36,7 +36,7 @@ func GetItems(w http.ResponseWriter, r *http.Request) {
 	}
 	game := athensGame
 	catalogItemsMap := game.CatalogItems
-	var catalogItems []playfab.CatalogItem
+	catalogItems := make([]playfab.CatalogItem, 0, len(req.Ids))
 	for _, id := range req.Ids {
 		catalogItem, ok := catalogItemsMap[id]
 		if ok {
