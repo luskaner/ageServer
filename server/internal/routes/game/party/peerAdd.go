@@ -9,7 +9,12 @@ import (
 )
 
 func PeerAdd(w http.ResponseWriter, r *http.Request) {
-	parseError, advId, length, profileIds, raceIds, teamIds := shared.ParseParameters(r)
+	// statGroup_ids is now bound by ParseParameters (issue #759). All 142
+	// evaluable captured peerAdd requests match the canonical ProfileInfo stat
+	// group with zero mismatches, so the canonical u.GetStatGroupID() remains
+	// the value used for the peer. Switching to the received value is deferred
+	// until a mismatch is observed.
+	parseError, advId, length, profileIds, raceIds, teamIds, _ := shared.ParseParameters(r)
 	if parseError {
 		i.JSON(&w, i.A{2})
 		return

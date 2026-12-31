@@ -19,6 +19,11 @@ type searchQuery struct {
 	ModName        string  `schema:"modName"`
 	ModVersion     string  `schema:"modVersion"`
 	VersionFlags   uint32  `schema:"versionFlags"`
+	// withPartySessionID is bound since issue #759. Captures show sentinel -1
+	// in 16/17 requests and one non-sentinel AoE4 value, all returning 0.
+	// The value is not yet used for filtering or authorization; that requires
+	// an ID-linked party flow. Do not extrapolate AoE4 semantics to other titles.
+	WithPartySessionID *int64 `schema:"withPartySessionID"`
 }
 
 type wanQuery struct {

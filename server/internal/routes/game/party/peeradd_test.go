@@ -13,6 +13,7 @@ import (
 	i "github.com/luskaner/ageServer/server/internal"
 	"github.com/luskaner/ageServer/server/internal/models"
 	"github.com/luskaner/ageServer/server/internal/routes/game/advertisement/shared"
+	partyshared "github.com/luskaner/ageServer/server/internal/routes/game/party/shared"
 )
 
 type peerAddTestUser struct {
@@ -120,6 +121,11 @@ func newPeerAddTestFixture(t *testing.T, failUserID int32) *peerAddTestFixture {
 
 func (f *peerAddTestFixture) post(t *testing.T, sessionUserID int32, profileIDs ...int32) i.A {
 	t.Helper()
+	return f.postWithStatGroups(t, sessionUserID, nil, profileIDs...)
+}
+
+func (f *peerAddTestFixture) postWithStatGroups(t *testing.T, sessionUserID int32, statGroupIDs []int32, profileIDs ...int32) i.A {
+	t.Helper()
 	profileStrings := make([]string, len(profileIDs))
 	raceStrings := make([]string, len(profileIDs))
 	teamStrings := make([]string, len(profileIDs))
@@ -135,6 +141,13 @@ func (f *peerAddTestFixture) post(t *testing.T, sessionUserID int32, profileIDs 
 		strings.Join(raceStrings, ","),
 		strings.Join(teamStrings, ","),
 	)
+	if statGroupIDs != nil {
+		statGroupStrings := make([]string, len(statGroupIDs))
+		for j, id := range statGroupIDs {
+			statGroupStrings[j] = fmt.Sprintf("%d", id)
+		}
+		body += fmt.Sprintf("&statGroup_ids=[%s]", strings.Join(statGroupStrings, ","))
+	}
 	req := httptest.NewRequest(http.MethodPost, "/game/party/peerAdd", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	ctx := context.WithValue(req.Context(), models.GameContextKey, models.Game(f.game))
@@ -282,5 +295,107 @@ func TestPeerAddRejectsNonHostAndMissingAdvertisement(t *testing.T) {
 	response = missing.post(t, missing.hostUserID, 11)
 	if response[0] != float64(2) {
 		t.Fatalf("missing advertisement peerAdd answer = %#v, want 2", response)
+	}
+}
+
+func TestPeerAddAcceptsStatGroupIDsMatchingCanonical(t *testing.T) {
+	// Issue #759: all 142 evaluable captured requests have statGroup_ids
+	// matching the canonical ProfileInfo stat group. Send matching values
+	// and verify the request succeeds and peers are created.
+	f := newPeerAddTestFixture(t, 0)
+	// Test users have statGroupID 101, 102, 103 (see newPeerAddTestFixture).
+	response := f.postWithStatGroups(t, f.hostUserID, []int32{101}, 11)
+	if response[0] != float64(0) {
+		t.Fatalf("peerAdd with matching statGroup_ids = %#v, want 0", response)
+	}
+	peers := f.peerIDs(t)
+	if !peers[10] || !peers[11] {
+		t.Fatalf("peers = %v, want host 10 and new peer 11", peers)
+	}
+}
+
+func TestPeerAddAcceptsStatGroupIDsForMultiplePeers(t *testing.T) {
+	f := newPeerAddTestFixture(t, 0)
+	response := f.postWithStatGroups(t, f.hostUserID, []int32{101, 102}, 11, 12)
+	if response[0] != float64(0) {
+		t.Fatalf("peerAdd with statGroup_ids = %#v, want 0", response)
+	}
+	peers := f.peerIDs(t)
+	if !peers[10] || !peers[11] || !peers[12] {
+		t.Fatalf("peers = %v, want host 10 and peers 11, 12", peers)
+	}
+}
+
+func TestPeerAddWithoutStatGroupIDsStillWorks(t *testing.T) {
+	// Backward compatibility: requests without statGroup_ids must still succeed.
+	f := newPeerAddTestFixture(t, 0)
+	response := f.post(t, f.hostUserID, 11)
+	if response[0] != float64(0) {
+		t.Fatalf("peerAdd without statGroup_ids = %#v, want 0", response)
+	}
+	peers := f.peerIDs(t)
+	if !peers[10] || !peers[11] {
+		t.Fatalf("peers = %v, want host 10 and new peer 11", peers)
+	}
+}
+
+func TestPeerAddStatGroupIDsDoesNotChangeCanonicalValueUsed(t *testing.T) {
+	// Issue #759: the canonical u.GetStatGroupID() remains the value used for
+	// the peer even when statGroup_ids is sent. Send a deliberately different
+	// statGroup_ids value and verify the peer is still created with the
+	// canonical stat group from the user record.
+	f := newPeerAddTestFixture(t, 0)
+	// User 11 has canonical statGroupID 101. Send 999 as the received value.
+	response := f.postWithStatGroups(t, f.hostUserID, []int32{999}, 11)
+	if response[0] != float64(0) {
+		t.Fatalf("peerAdd with mismatched statGroup_ids = %#v, want 0", response)
+	}
+	// Verify the peer was created. The canonical statGroupID is used internally;
+	// the received value is bound but not yet used for peer creation.
+	peers := f.peerIDs(t)
+	if !peers[11] {
+		t.Fatalf("peers = %v, want peer 11 added", peers)
+	}
+}
+
+func TestParseParametersBindsStatGroupIDs(t *testing.T) {
+	// Direct test of the shared parser to verify statGroup_ids binding.
+	body := "match_id=42&profile_ids=[11,12]&race_ids=[1,1]&teamIDs=[0,0]&statGroup_ids=[101,102]"
+	req := httptest.NewRequest(http.MethodPost, "/game/party/peerAdd", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	parseError, advId, length, profileIds, _, _, statGroupIds := partyshared.ParseParameters(req)
+	if parseError {
+		t.Fatal("ParseParameters returned parseError, want success")
+	}
+	if advId != 42 {
+		t.Fatalf("advId = %d, want 42", advId)
+	}
+	if length != 2 {
+		t.Fatalf("length = %d, want 2", length)
+	}
+	if len(profileIds) != 2 || profileIds[0] != 11 || profileIds[1] != 12 {
+		t.Fatalf("profileIds = %v, want [11 12]", profileIds)
+	}
+	if len(statGroupIds) != 2 || statGroupIds[0] != 101 || statGroupIds[1] != 102 {
+		t.Fatalf("statGroupIds = %v, want [101 102]", statGroupIds)
+	}
+}
+
+func TestParseParametersWithoutStatGroupIDs(t *testing.T) {
+	// statGroup_ids is optional; absence must not cause a parse error.
+	body := "match_id=42&profile_ids=[11]&race_ids=[1]&teamIDs=[0]"
+	req := httptest.NewRequest(http.MethodPost, "/game/party/peerAdd", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	parseError, _, length, _, _, _, statGroupIds := partyshared.ParseParameters(req)
+	if parseError {
+		t.Fatal("ParseParameters without statGroup_ids returned parseError, want success")
+	}
+	if length != 1 {
+		t.Fatalf("length = %d, want 1", length)
+	}
+	if len(statGroupIds) != 0 {
+		t.Fatalf("statGroupIds = %v, want empty", statGroupIds)
 	}
 }

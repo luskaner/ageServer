@@ -10,7 +10,7 @@ import (
 
 func PeerUpdate(w http.ResponseWriter, r *http.Request) {
 	// What about isNonParticipants[]? observers? ai players?
-	parseError, advId, length, profileIds, raceIds, teamIds := shared.ParseParameters(r)
+	parseError, advId, length, profileIds, raceIds, teamIds, _ := shared.ParseParameters(r)
 	if parseError {
 		i.JSON(&w, i.A{2})
 		return
