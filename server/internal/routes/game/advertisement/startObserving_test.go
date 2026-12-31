@@ -316,3 +316,56 @@ func TestStartObservingRejectsMissingBattleServer(t *testing.T) {
 		assertObserveTestRejected(t, f, response, 2)
 	})
 }
+
+func TestStartObservingBindsWithPartySessionIDSentinel(t *testing.T) {
+	// Issue #759: 16/17 captured requests carry the sentinel value -1.
+	// The field must be bound without affecting the accept/reject decision.
+	f := newObserveTestFixture(t, nil, nil)
+	_, response := observeTestRequest(t, f.game, f.adv.GetId(), 42, map[string]string{
+		"withPartySessionID": "-1",
+	})
+	if response[0] != float64(0) {
+		t.Fatalf("startObserving with sentinel withPartySessionID = %#v, want 0", response)
+	}
+	if count := observeTestObserverCount(t, f); count != 1 {
+		t.Fatalf("observer count = %d, want 1", count)
+	}
+}
+
+func TestStartObservingBindsWithPartySessionIDNonSentinel(t *testing.T) {
+	// Issue #759: one AoE4 capture carries a non-sentinel party session ID
+	// and still returns 0. The value is bound but not yet used for filtering
+	// or authorization; that requires an ID-linked party flow.
+	f := newObserveTestFixture(t, nil, nil)
+	_, response := observeTestRequest(t, f.game, f.adv.GetId(), 42, map[string]string{
+		"withPartySessionID": "12345678901234567",
+	})
+	if response[0] != float64(0) {
+		t.Fatalf("startObserving with non-sentinel withPartySessionID = %#v, want 0", response)
+	}
+	if count := observeTestObserverCount(t, f); count != 1 {
+		t.Fatalf("observer count = %d, want 1", count)
+	}
+}
+
+func TestStartObservingWithoutWithPartySessionID(t *testing.T) {
+	// Backward compatibility: requests without withPartySessionID must still succeed.
+	f := newObserveTestFixture(t, nil, nil)
+	_, response := observeTestRequest(t, f.game, f.adv.GetId(), 42, nil)
+	if response[0] != float64(0) {
+		t.Fatalf("startObserving without withPartySessionID = %#v, want 0", response)
+	}
+	if count := observeTestObserverCount(t, f); count != 1 {
+		t.Fatalf("observer count = %d, want 1", count)
+	}
+}
+
+func TestStartObservingWithPartySessionIDDoesNotOverrideRejection(t *testing.T) {
+	// withPartySessionID is bound but must not bypass compatibility checks.
+	f := newObserveTestFixture(t, nil, nil)
+	_, response := observeTestRequest(t, f.game, f.adv.GetId(), 42, map[string]string{
+		"withPartySessionID": "12345678901234567",
+		"appBinaryChecksum":  "999",
+	})
+	assertObserveTestRejected(t, f, response, 1)
+}
