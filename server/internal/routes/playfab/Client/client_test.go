@@ -451,3 +451,47 @@ func mustMarshal(t *testing.T, v any) []byte {
 	}
 	return b
 }
+
+func TestLoginWithCustomIDNestsInfoResultPayload(t *testing.T) {
+	// Issue #765: InfoResultPayload must be nested under its own key, not
+	// flattened at the top level. The login payload has exactly UserInventory,
+	// UserDataVersion, UserReadOnlyDataVersion and CharacterInventories -
+	// no UserReadOnlyData and no UserData.
+	resp := loginWithCustomIDResponse{
+		InfoResultPayload: loginInfoResultPayload{
+			UserInventory:           []any{},
+			UserDataVersion:         0,
+			UserReadOnlyDataVersion: 0,
+			CharacterInventories:    []any{},
+		},
+	}
+	data := mustMarshal(t, resp)
+	var decoded map[string]any
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	// InfoResultPayload must be present as a nested object.
+	payload, ok := decoded["InfoResultPayload"].(map[string]any)
+	if !ok {
+		t.Fatalf("InfoResultPayload missing or not an object: %s", data)
+	}
+	// The payload must contain exactly the four expected fields.
+	for _, field := range []string{"UserInventory", "UserDataVersion", "UserReadOnlyDataVersion", "CharacterInventories"} {
+		if _, ok := payload[field]; !ok {
+			t.Errorf("InfoResultPayload missing field %q: %s", field, data)
+		}
+	}
+	// UserReadOnlyData and UserData must NOT be in the login payload.
+	if _, ok := payload["UserReadOnlyData"]; ok {
+		t.Errorf("InfoResultPayload must not contain UserReadOnlyData: %s", data)
+	}
+	if _, ok := payload["UserData"]; ok {
+		t.Errorf("InfoResultPayload must not contain UserData: %s", data)
+	}
+	// The flattened fields must NOT appear at the top level.
+	for _, field := range []string{"UserInventory", "UserDataVersion", "UserReadOnlyData", "UserReadOnlyDataVersion", "CharacterInventories"} {
+		if _, ok := decoded[field]; ok {
+			t.Errorf("field %q leaked to top level (flattened): %s", field, data)
+		}
+	}
+}

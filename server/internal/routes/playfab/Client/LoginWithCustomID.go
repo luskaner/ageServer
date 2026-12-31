@@ -8,9 +8,22 @@ import (
 	"github.com/luskaner/ageServer/server/internal/routes/playfab/Client/shared"
 )
 
+// loginInfoResultPayload is the InfoResultPayload shape returned by
+// LoginWithCustomID. Official AoE4 captures nest it under InfoResultPayload
+// and contain exactly UserInventory, UserDataVersion, UserReadOnlyDataVersion
+// and CharacterInventories - no UserReadOnlyData and no UserData
+// (issue #765). This is intentionally separate from the GetPlayerCombinedInfo
+// payload, which has a different field set.
+type loginInfoResultPayload struct {
+	UserInventory           []any
+	UserDataVersion         uint32
+	UserReadOnlyDataVersion uint32
+	CharacterInventories    []any
+}
+
 type loginWithCustomIDResponse struct {
 	loginWithSteamResponse
-	infoResultPayload
+	InfoResultPayload loginInfoResultPayload `json:"InfoResultPayload"`
 }
 
 type loginWithCustomIDRequest struct {
@@ -28,11 +41,12 @@ func LoginWithCustomID(w http.ResponseWriter, r *http.Request) {
 		return new(sessions.CreateWithUserId(game.Users(), int32(userId)))
 	}); response != nil {
 		shared.RespondOK(&w, loginWithCustomIDResponse{
-			*response,
-			infoResultPayload{
-				UserInventory:        []any{},
-				UserReadOnlyData:     map[string]any{},
-				CharacterInventories: []any{},
+			loginWithSteamResponse: *response,
+			InfoResultPayload: loginInfoResultPayload{
+				UserInventory:           []any{},
+				UserDataVersion:         0,
+				UserReadOnlyDataVersion: 0,
+				CharacterInventories:    []any{},
 			},
 		})
 	}

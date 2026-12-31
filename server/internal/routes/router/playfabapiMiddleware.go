@@ -47,7 +47,11 @@ func PlayfabMiddleware(next http.Handler) http.Handler {
 				var exists bool
 				sessions := g.PlayfabSessions()
 				if sess, exists = sessions.GetById(token); exists {
-					sessions.ResetExpiry(sess.Token())
+					// Issue #765: the session store is keyed by playfabId
+					// (the same value the client sends in the auth header),
+					// not by sess.Token() (a separate UUID). ResetExpiry must
+					// use the storage key or the renewal silently misses.
+					sessions.ResetExpiry(sess.PlayfabId())
 					ctx := context.WithValue(r.Context(), "session", sess)
 					next.ServeHTTP(w, r.WithContext(ctx))
 					return
