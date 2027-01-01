@@ -9,6 +9,12 @@ import (
 	"github.com/luskaner/ageServer/server/internal/models"
 )
 
+// maxLeaderboardProfileIds bounds the client-supplied profile/stat id array
+// (the profileids/statsids query). Official clients page through leaderboards
+// in small pages; the bound stops the per-id lookup amplification reported in
+// GHSA-3hqp-x2p8-g3vr while leaving ample headroom for legitimate pages.
+const maxLeaderboardProfileIds = 1000
+
 // GetStatGroups builds the response shared by the Leaderboard endpoints:
 //
 //	[0, [statGroup...], [profileInfo...], [leaderboardStat...]]
@@ -19,7 +25,7 @@ import (
 // requested ladder.
 func GetStatGroups(r *http.Request, idsQuery string, isProfileId bool, includeLeaderboardStats bool) i.A {
 	var ids []int32
-	if err := json.Unmarshal([]byte(idsQuery), &ids); err != nil {
+	if err := json.Unmarshal([]byte(idsQuery), &ids); err != nil || len(ids) > maxLeaderboardProfileIds {
 		return nil
 	}
 	game := models.G(r)
@@ -37,7 +43,7 @@ func GetStatGroups(r *http.Request, idsQuery string, isProfileId bool, includeLe
 // have never played still produce data.
 func GetPersonalStat(r *http.Request, idsQuery string) i.A {
 	var ids []int32
-	if err := json.Unmarshal([]byte(idsQuery), &ids); err != nil {
+	if err := json.Unmarshal([]byte(idsQuery), &ids); err != nil || len(ids) > maxLeaderboardProfileIds {
 		return nil
 	}
 	game := models.G(r)
