@@ -909,10 +909,12 @@ components:
       - type: integer
         description: 'eventID (A4: 1000+(season-1)*count+index; AoM catalogue id).'
       - type: integer
-        description: eventState (local always 2; officially the running state 1).
+        description: 'wire event type, not the event state (A4: rolling season 6,
+          menu background 0; AoM catalogue per #744: lib187 rows carry 1, lib191/193
+          rows carry 2, 3 or 5; this server emits daily 2, pantheon 3).'
       - type: 'null'
-        description: extra slot (officially event type varies; the capture of aom
-          never carries a type slot).
+        description: 'extra slot, null in the captured AoM rows (#744); A4 carries
+          its description string in this position.'
       - type: string
         description: 'customdata: JSON string (A4 season metadata; AoM daily challenge
           config; empty for pantheon).'
