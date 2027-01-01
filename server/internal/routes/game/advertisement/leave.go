@@ -17,6 +17,13 @@ func Leave(w http.ResponseWriter, r *http.Request) {
 	game := models.G(r)
 	advertisements := game.Advertisements()
 	sess := models.SessionOrPanic(r)
+	// GHSA-gvf5-63fm-9mhw: check the advertisement exists before taking the
+	// per-ID write lock, so client-supplied IDs of nonexistent lobbies never
+	// create lock entries.
+	if _, ok := advertisements.GetAdvertisement(q.AdvertisementId); !ok {
+		i.JSON(&w, i.A{2})
+		return
+	}
 	var success bool
 	advertisements.WithWriteLock(q.AdvertisementId, func() {
 		adv, ok := advertisements.GetAdvertisement(q.AdvertisementId)
