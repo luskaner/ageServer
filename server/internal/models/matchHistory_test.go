@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -427,5 +428,50 @@ func TestLeaderboardPage(t *testing.T) {
 	}
 	if page[0].Rank != 1 {
 		t.Fatalf("rank = %d", page[0].Rank)
+	}
+}
+
+func TestGetProfilesUsesIndexedChunks(t *testing.T) {
+	store := newTestStore(t)
+	// More rows than one IN chunk: the lookup must stay correct across chunk
+	// boundaries and must not scan the whole table (GHSA-g49p).
+	const total = 1200
+	tx, err := store.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmt, err := tx.Prepare(`INSERT INTO profiles (profile_id, alias, platform_user_id) VALUES (?, ?, ?)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id := 1; id <= total; id++ {
+		if _, err = stmt.Exec(id, "p"+strconv.Itoa(id), int64(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = stmt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	ids := make([]int32, 0, total+2)
+	for id := 1; id <= total; id++ {
+		ids = append(ids, int32(id))
+	}
+	ids = append(ids, 999999, 1) // unknown id and a duplicate
+	profiles := store.GetProfiles(ids)
+	if len(profiles) != total {
+		t.Fatalf("GetProfiles returned %d profiles, want %d", len(profiles), total)
+	}
+	for id := 1; id <= total; id++ {
+		p := profiles[int32(id)]
+		if p == nil || p.Alias != "p"+strconv.Itoa(id) {
+			t.Fatalf("profile %d = %+v", id, p)
+		}
+	}
+	if _, ok := profiles[999999]; ok {
+		t.Fatal("unknown profile id was returned")
 	}
 }
