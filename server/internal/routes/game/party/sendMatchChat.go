@@ -26,6 +26,12 @@ type profileId struct {
 	Id int32 `schema:"to_profile_id"`
 }
 
+// maxMatchChatRecipients bounds the client-supplied recipient list. It is far
+// above any real match size (at most ~12 players), so it only stops
+// amplification (GHSA-q442-m4m5-4qwg: one request amplifying into repeated
+// store lookups and duplicate message deliveries).
+const maxMatchChatRecipients = 128
+
 func SendMatchChat(w http.ResponseWriter, r *http.Request) {
 	// FIXME: AoE3 duplicate messages/wrong total
 	var req request
@@ -71,6 +77,22 @@ func SendMatchChat(w http.ResponseWriter, r *http.Request) {
 	if g.Title() == game.AoM {
 		toProfileIds.Ids.Data = slices.DeleteFunc(toProfileIds.Ids.Data, func(id int32) bool { return id == currentUserId })
 	}
+	if len(toProfileIds.Ids.Data) > maxMatchChatRecipients {
+		i.JSON(&w, i.A{2})
+		return
+	}
+	// Deduplicate recipients so one request cannot amplify into repeated store
+	// lookups and duplicate message deliveries (GHSA-q442-m4m5-4qwg).
+	seenRecipients := make(map[int32]struct{}, len(toProfileIds.Ids.Data))
+	deduped := toProfileIds.Ids.Data[:0]
+	for _, id := range toProfileIds.Ids.Data {
+		if _, duplicate := seenRecipients[id]; duplicate {
+			continue
+		}
+		seenRecipients[id] = struct{}{}
+		deduped = append(deduped, id)
+	}
+	toProfileIds.Ids.Data = deduped
 	receivers := make([]models.User, len(toProfileIds.Ids.Data))
 
 	for j, profId := range toProfileIds.Ids.Data {
