@@ -2,7 +2,6 @@ package serverKill
 
 import (
 	"crypto/tls"
-	"fmt"
 	"net/http"
 	"time"
 
@@ -11,30 +10,31 @@ import (
 )
 
 func Do(path string) error {
-	tr := &http.Transport{
-		TLSClientConfig: &tls.Config{
-			InsecureSkipVerify: true,
-		},
-	}
-	client := &http.Client{
-		Transport: tr,
-		Timeout:   time.Second,
-	}
-	ips := common.ResolveUnspecifiedIps()
-	if len(ips) == 0 {
-		return fmt.Errorf("could not resolve local IPs")
-	}
-	for _, ip := range ips {
-		req, err := http.NewRequest("POST", fmt.Sprintf("https://%s/shutdown", ip), nil)
-		if err != nil {
-			continue
+	// GHSA-p7g6-2gq9-353m: /shutdown now requires a loopback peer and the
+	// shared token, so ask once over loopback with the token instead of
+	// spraying every local interface address. When no token is available (the
+	// server was not started by this launcher and minted none) the request is
+	// skipped and the process fallback below still stops the server.
+	if token := common.ShutdownToken(path); token != "" {
+		tr := &http.Transport{
+			TLSClientConfig: &tls.Config{
+				InsecureSkipVerify: true,
+			},
 		}
-		req.Header.Set("Content-Type", "")
-		req.Header.Set("User-Agent", common.UserAgent())
-		//goland:noinspection ALL
-		resp, err := client.Do(req)
-		if err == nil && resp.StatusCode == http.StatusOK {
-			break
+		client := &http.Client{
+			Transport: tr,
+			Timeout:   time.Second,
+		}
+		req, err := http.NewRequest("POST", "https://127.0.0.1/shutdown", nil)
+		if err == nil {
+			req.Header.Set(common.ShutdownTokenHeader, token)
+			req.Header.Set("Content-Type", "")
+			req.Header.Set("User-Agent", common.UserAgent())
+			//goland:noinspection ALL
+			resp, err := client.Do(req)
+			if err == nil {
+				_ = resp.Body.Close()
+			}
 		}
 	}
 	pid, proc, err := process.Process(path)
