@@ -646,3 +646,68 @@ func TestLoginWithCustomIDSuccessKeepsIds(t *testing.T) {
 		t.Fatalf("known user got empty ids: %+v (body %s)", resp.Data, rr.Body.String())
 	}
 }
+
+// TestLoginContractLanDeviations pins the intentional LAN login contract
+// (issue #765, maintainer decision): the identity quirks are a documented
+// design deviation from the official captures, not an oversight. If any of
+// these assertions change, the api_spec.yml deviations sections must change
+// with them.
+func TestLoginContractLanDeviations(t *testing.T) {
+	store := &mapStore{values: map[string]models.StoredValue{}}
+	persistentMap, err := models.NewPersistentStringMap(store)
+	if err != nil {
+		t.Fatalf("NewPersistentStringMap: %v", err)
+	}
+	mu := &models.MainUsers{}
+	mu.Initialize()
+	u := mu.Generate(game.AoE4, persistentMap, nil, nil, "/steam/2", false, 76561198000000002, "aoe4Player")
+	users := &singleUserUsers{Users: mu, u: u}
+	sessions := &playfab.MainSessions{}
+	sessions.Initialize()
+	g := &stubGame{title: game.AoE4, sessions: sessions, users: users}
+
+	body, err := json.Marshal(map[string]string{"CustomId": strconv.FormatInt(int64(u.GetId()), 10)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr := postLogin(t, LoginWithCustomID, g, string(body))
+	var resp struct {
+		Code int32 `json:"code"`
+		Data struct {
+			SessionTicket string `json:"SessionTicket"`
+			PlayFabId     string `json:"PlayFabId"`
+			NewlyCreated  bool   `json:"NewlyCreated"`
+			LastLoginTime string `json:"LastLoginTime"`
+			EntityToken   struct {
+				EntityToken     string `json:"EntityToken"`
+				TokenExpiration string `json:"TokenExpiration"`
+				Entity          struct {
+					Id string `json:"Id"`
+				} `json:"Entity"`
+			} `json:"EntityToken"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v body=%s", err, rr.Body.String())
+	}
+	if resp.Code != 200 {
+		t.Fatalf("code = %d, want 200 (body %s)", resp.Code, rr.Body.String())
+	}
+	if !resp.Data.NewlyCreated {
+		t.Error("NewlyCreated must stay true (LAN contract, issue #765)")
+	}
+	if resp.Data.SessionTicket != resp.Data.PlayFabId || resp.Data.SessionTicket != resp.Data.EntityToken.EntityToken {
+		t.Errorf("SessionTicket, PlayFabId and EntityToken must carry the same local id (LAN contract): %q / %q / %q",
+			resp.Data.SessionTicket, resp.Data.PlayFabId, resp.Data.EntityToken.EntityToken)
+	}
+	if len(resp.Data.EntityToken.Entity.Id) != 36 {
+		t.Errorf("Entity.Id = %q, want a 36-character UUID (LAN contract)", resp.Data.EntityToken.Entity.Id)
+	}
+	if resp.Data.LastLoginTime != "2025-11-12T03:34:00.000Z" {
+		t.Errorf("LastLoginTime = %q, want the constant (LAN contract)", resp.Data.LastLoginTime)
+	}
+	if _, err := time.Parse("2006-01-02T15:04:05.000Z", resp.Data.EntityToken.TokenExpiration); err != nil {
+		t.Errorf("TokenExpiration = %q, want the fixed millisecond format (LAN contract): %v",
+			resp.Data.EntityToken.TokenExpiration, err)
+	}
+}

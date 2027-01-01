@@ -12058,9 +12058,12 @@ paths:
         \  entity token blob.\n* NewlyCreated is always true (officially it is false\
         \ once the account\n  exists).\n* LastLoginTime is the constant '2025-11-12T03:34:00.000Z'.\n\
         * Entity.Id is a fresh UUID v4 (officially a 16-hex uppercase id).\n* An unknown\
-        \ CustomId answers 200 OK with every id field empty\n  instead of an error\
-        \ envelope.\n* A malformed body or a non-numeric CustomId gets the generic\
-        \ parse\n  envelope, officially a styled PlayFab error.\n"
+        \ CustomId answers the generic 400 error envelope (the official\
+        \ unknown-user response was not captured; issue #765).\n* A malformed body or a non-numeric CustomId gets the generic\
+        \ parse\n  envelope, officially a styled PlayFab error.\n\nThe identity\
+        \ quirks above (shared 16-hex id, NewlyCreated true, constant LastLoginTime,\
+        \ UUID Entity.Id) are an intentional LAN design decision (issue #765),\
+        \ documented here rather than treated as official-compatible.\n"
       operationId: playfabLoginWithCustomID
       x-fidelity: Partial
       x-games:
@@ -12081,7 +12084,7 @@ paths:
                     failure).
                 CreateAccount:
                   type: boolean
-                  description: ignored (an unknown user still produces the empty-id
+                  description: ignored (an unknown user gets the generic 400 error
                     envelope).
                 InfoRequestParameters:
                   type: object
@@ -12427,15 +12430,23 @@ paths:
 
         EntityToken are all the same 16-hex local id (officially a real
 
-        5-segment ticket); an unparseable ticket answers the generic parse
+        5-segment ticket); an unparseable ticket answers PlayFab''s
 
-        envelope instead of PlayFab''s InvalidSteamTicket (errorCode 1010);
+        InvalidSteamTicket envelope (HTTP 400, errorCode 1010; the official
 
-        an unknown Steam user answers 200 OK with empty id fields; and the
+        errorMessage text was not captured, a detailed message stands in);
 
-        remaining login quirks of LoginWithCustomID (NewlyCreated true,
+        an unknown Steam user answers the generic 400 error envelope (the
 
-        constant LastLoginTime) apply.
+        official unknown-user response was not captured); and the remaining
+
+        login quirks of LoginWithCustomID (NewlyCreated true, constant
+
+        LastLoginTime) apply. Those identity quirks are an intentional LAN
+
+        design decision (issue #765), documented here rather than treated as
+
+        official-compatible.
 
         '
       operationId: playfabLoginWithSteam
