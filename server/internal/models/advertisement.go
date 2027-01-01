@@ -607,12 +607,9 @@ func (adv *MainAdvertisement) UnsafeEncode(gameId string, clientLibVersion uint1
 		adv.platformSessionId, // platform session ID
 	}
 	if gameId == game.AoE2 || i.SinceTheBalticPowers(gameId, clientLibVersion) || gameId == game.AoM || gameId == game.AoE4 {
-		// goodolggameslobbyid (GoG lobby ID), always 0
-		if gameId == game.AoE4 {
-			response = append(response, 0)
-		} else {
-			response = append(response, "0")
-		}
+		// goodolggameslobbyid (GoG lobby ID), always 0. Official captures for
+		// AoE2, AoE4 and AoM all encode it as a JSON number, not a string.
+		response = append(response, 0)
 		response = append(
 			response,
 			"", // platform session ID (empty)
@@ -640,7 +637,7 @@ func (adv *MainAdvertisement) UnsafeEncode(gameId string, clientLibVersion uint1
 		adv.matchType,               // match type ID
 		adv.EncodePeers(),           // match members
 		adv.observers.userIds.Len(), // observer count
-		0,                           // observermax, can it be 0 so it means without limit?
+		512,                         // observermax: official captures for AoE2, AoE3, AoE4 and AoM all send 512
 		i.NewBoolMappedNumberFromBool(adv.observers.enabled), // observers enabled (bool as 0/1)
 		adv.observers.delay, // observer delay
 		i.NewBoolMappedNumberFromBool(adv.observers.password != ""), // observers password set (bool as 0/1)
