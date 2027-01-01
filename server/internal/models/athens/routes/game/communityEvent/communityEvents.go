@@ -70,14 +70,18 @@ func generateMonthlyEvents(now time.Time) (events []CommunityEvent) {
 		0,
 		dailyCelestialChallengeStart.Location(),
 	)
-	// Generate events for 2 months just in case
-	for months := range 2 {
+	// Generate events for 2 months just in case, and the previous month while
+	// its window is still open
+	for id, months := range []int{0, 1, -1} {
 		eventStart := currentEvent.AddDate(0, months, 0)
 		eventEnd := eventStart.AddDate(0, 1, 0).Add(-time.Hour)
+		if !eventEnd.After(now) {
+			continue
+		}
 		expiryTime := eventStart.AddDate(1, 0, 0)
 		eventName := fmt.Sprintf("%s%s", strings.ToLower(eventStart.Month().String()), "_pantheon_pinup")
 		event := CommunityEvent{
-			Id:         uint64(months),
+			Id:         uint64(id),
 			Name:       eventName,
 			Start:      eventStart,
 			End:        eventEnd,
