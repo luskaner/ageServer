@@ -46,3 +46,28 @@ func TestNextExpirationNoSessionsUsesDefault(t *testing.T) {
 	sessions := NewBaseSessions[string, string](defaultExpiry)
 	_, _ = sessions.nextExpiration()
 }
+
+// GHSA-8mpf-77gc-39vh: Get must not return a session whose expiry timestamp
+// has passed, even if the sweeper has not deleted it yet.
+func TestGetRejectsExpiredSession(t *testing.T) {
+	sessions := NewBaseSessions[string, string](5 * time.Minute)
+	sessions.store.Store("expired", &BaseSession[string, string]{
+		id:     "expired",
+		expiry: time.Now().UTC().Add(-time.Minute),
+	}, nil)
+	sessions.store.Store("valid", &BaseSession[string, string]{
+		id:     "valid",
+		expiry: time.Now().UTC().Add(5 * time.Minute),
+	}, nil)
+
+	if _, ok := sessions.Get("expired"); ok {
+		t.Fatal("Get returned an expired session")
+	}
+	if _, ok := sessions.Get("valid"); !ok {
+		t.Fatal("Get rejected a valid session")
+	}
+	// The expired entry is deleted at lookup time, not left for the sweeper.
+	if _, ok := sessions.store.Load("expired"); ok {
+		t.Fatal("expired session was not deleted at lookup")
+	}
+}
