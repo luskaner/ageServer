@@ -24,12 +24,12 @@ func GetTempCredentials(w http.ResponseWriter, r *http.Request) {
 		if file.Key != key {
 			continue
 		}
-		cred := models.CreateCredential(cloudfiles.Credentials, &key)
+		cred := models.CreateCredential(cloudfiles.Credentials, &key, models.ScopeDownload)
 		expiry := cred.Expiry()
 		i.JSON(&w, i.A{
 			0,
 			expiry.Unix(),
-			models.SasQuery(cred.Id(), expiry, file.Version, "r"),
+			models.SasQuery(cred.Id(), expiry, file.Version, models.ScopeDownload),
 			fullKey,
 		})
 		return

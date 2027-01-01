@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"net/url"
+	"strings"
 	"time"
 
 	i "github.com/luskaner/ageServer/server/internal"
@@ -23,16 +24,51 @@ func generateSignature() string {
 }
 
 type credentialKey = string
-type credentialValue = string
+
+// CredentialValue is what a cloud-file credential binds to its signature: the
+// blob key it was issued for and the operation scope (the SAS sp) it may be
+// used for. The scope is bound at issuance (GHSA-hr2j-6m95-qwcj) because the
+// signature does not cover the client-supplied sp query parameter: without
+// this, a download credential could be replayed as an upload to the same key
+// and vice versa.
+type CredentialValue struct {
+	Key   string
+	Scope string
+}
+
+const (
+	// ScopeDownload is the SAS sp of a read credential.
+	ScopeDownload = "r"
+	// ScopeUpload is the SAS sp of a write credential.
+	ScopeUpload = "cw"
+)
+
+// AllowsDownload reports whether the credential scope permits reading the blob.
+func (v *CredentialValue) AllowsDownload() bool {
+	return v != nil && strings.ContainsRune(v.Scope, 'r')
+}
+
+// AllowsUpload reports whether the credential scope permits writing the blob.
+func (v *CredentialValue) AllowsUpload() bool {
+	return v != nil && (strings.ContainsRune(v.Scope, 'c') || strings.ContainsRune(v.Scope, 'w'))
+}
+
+type credentialValue = CredentialValue
 type Credentials = *BaseSessions[credentialKey, credentialValue]
 type Credential = *BaseSession[credentialKey, credentialValue]
 
 func NewCredentials() Credentials {
-	return NewBaseSessions[string, string](credentialsExpiry)
+	return NewBaseSessions[credentialKey, credentialValue](credentialsExpiry)
 }
 
-func CreateCredential(creds Credentials, key *string) Credential {
-	return creds.CreateSession(generateSignature, key)
+// CreateCredential issues a credential for key bound to the given operation
+// scope. A nil key issues a credential that matches no blob.
+func CreateCredential(creds Credentials, key *string, scope string) Credential {
+	var value *credentialValue
+	if key != nil {
+		value = &credentialValue{Key: *key, Scope: scope}
+	}
+	return creds.CreateSession(generateSignature, value)
 }
 
 // CredentialExpiry is when a credential issued now would expire. Callers that

@@ -47,14 +47,26 @@ func Cloudfiles(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	if *info.Data() != key {
+	cred := info.Data()
+	if cred == nil || cred.Key != key {
 		http.Error(w, "Incorrect signature", http.StatusForbidden)
 		return
 	}
+	// GHSA-hr2j-6m95-qwcj: the operation scope bound at issuance decides what
+	// the signature may do. The client-supplied sp query parameter is not
+	// trusted because the signature does not cover it.
 	switch r.Method {
 	case http.MethodPut, http.MethodPost:
+		if !cred.AllowsUpload() {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
 		upload(w, r, store, key)
 	default:
+		if !cred.AllowsDownload() {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
 		download(w, r, store, key)
 	}
 }

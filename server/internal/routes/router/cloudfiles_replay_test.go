@@ -30,6 +30,15 @@ func testCredential(t *testing.T, g models.Game, key string) string {
 	return id
 }
 
+// testDownloadCredential issues a read-scoped credential the way
+// getTempCredentials does, for the GET side of the round trips.
+func testDownloadCredential(t *testing.T, g models.Game, key string) string {
+	t.Helper()
+	store := g.Resources().CloudFiles()
+	cred := models.CreateCredential(store.Credentials, &key, models.ScopeDownload)
+	return cred.Id()
+}
+
 func TestCloudfilesReplayPutGetRoundTrip(t *testing.T) {
 	g := newTestGame(t, game.AoE2)
 	h := gameHandler(game.AoE2)
@@ -45,7 +54,7 @@ func TestCloudfilesReplayPutGetRoundTrip(t *testing.T) {
 		t.Fatalf("PUT headers missing: %v", rr.Header())
 	}
 
-	rr = doRequest(h, "GET", path, g, "", "", nil)
+	rr = doRequest(h, "GET", uploadPath(key)+"?sig="+url.QueryEscape(testDownloadCredential(t, g, key)), g, "", "", nil)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("GET got %d body=%q", rr.Code, rr.Body.String())
 	}
@@ -264,7 +273,7 @@ func TestCloudfilesServesBuiltinAssetByBlobKey(t *testing.T) {
 		Length:  len(content),
 	}
 	h := gameHandler(game.AoE2)
-	sig := testCredential(t, g, "game/abc123")
+	sig := testDownloadCredential(t, g, "game/abc123")
 	rr := doRequest(h, "GET", "/cloudfiles/game/abc123?sig="+url.QueryEscape(sig), g, "", "", nil)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("GET got %d, want 200 (body %q)", rr.Code, rr.Body.String())
@@ -274,5 +283,35 @@ func TestCloudfilesServesBuiltinAssetByBlobKey(t *testing.T) {
 	}
 	if got := rr.Header().Get("x-ms-meta-filename"); got != "_data.txt" {
 		t.Fatalf("x-ms-meta-filename = %q, want _data.txt", got)
+	}
+}
+
+// TestCloudfilesScopeEnforcement guards GHSA-hr2j-6m95-qwcj: a credential is
+// bound to the operation scope it was issued for, so an upload signature
+// cannot download and a download signature cannot upload. The client-supplied
+// sp parameter is deliberately varied here to show it is not trusted: the
+// signature does not cover it.
+func TestCloudfilesScopeEnforcement(t *testing.T) {
+	g := newTestGame(t, game.AoE2)
+	h := gameHandler(game.AoE2)
+	key := "replays/77/0/scope.gz"
+	uploadSig := testCredential(t, g, key)
+	downloadSig := testDownloadCredential(t, g, key)
+
+	rr := doRequest(h, "PUT", uploadPath(key)+"?sig="+url.QueryEscape(uploadSig)+"&sp=cw", g, "", "bytes", nil)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("PUT with upload sig got %d, want 201 (body %q)", rr.Code, rr.Body.String())
+	}
+	rr = doRequest(h, "GET", uploadPath(key)+"?sig="+url.QueryEscape(uploadSig)+"&sp=r", g, "", "", nil)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("GET with upload sig got %d, want 403", rr.Code)
+	}
+	rr = doRequest(h, "GET", uploadPath(key)+"?sig="+url.QueryEscape(downloadSig)+"&sp=r", g, "", "", nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET with download sig got %d, want 200 (body %q)", rr.Code, rr.Body.String())
+	}
+	rr = doRequest(h, "PUT", uploadPath(key)+"?sig="+url.QueryEscape(downloadSig)+"&sp=cw", g, "", "bytes", nil)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("PUT with download sig got %d, want 403", rr.Code)
 	}
 }
