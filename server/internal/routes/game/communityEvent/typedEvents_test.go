@@ -69,7 +69,6 @@ func TestAoMCommunityEvents_TypedEventsMatchTheEncoding(t *testing.T) {
 
 	// The encoding and the typed list agree on the window of each event, which is
 	// what proves they come from the same source.
-	now := time.Now()
 	for index, raw := range rawEvents {
 		entry, ok := raw.([]any)
 		if !ok || len(entry) < 6 {
@@ -86,7 +85,6 @@ func TestAoMCommunityEvents_TypedEventsMatchTheEncoding(t *testing.T) {
 			t.Errorf("event %d slot 5 = %v, want the eventtype %d", index, entry[5], typed[index].EventType)
 		}
 	}
-	_ = now
 }
 
 // TestAoMCommunityEvents_EncodeWritesTheEventTypeInSlot5 reproduces the defect of
@@ -161,6 +159,8 @@ func TestAoMCommunityEvents_Windows(t *testing.T) {
 			}
 			// The month is the one of America/Los_Angeles, whatever zone the clock has.
 			local := test.now.In(loc)
+			// The fixed 07:55 / 06:55 offset is provisional: the official monthly
+			// windows vary (#744), so these expectations change with the real schedule.
 			for index, event := range monthly {
 				month := local.Month() + time.Month(index)
 				wantStart := time.Date(local.Year(), month, 1, 7, 55, 0, 0, loc)
@@ -179,6 +179,64 @@ func TestAoMCommunityEvents_Windows(t *testing.T) {
 			// second window already did before the fix.
 			if gap := monthly[1].Start.Sub(monthly[0].End); gap != time.Hour {
 				t.Errorf("monthly windows are %v apart, want 1h", gap)
+			}
+		})
+	}
+}
+
+// TestAoMCommunityEvents_PreviousMonthlyWindow checks that the previous month's
+// event stays listed, after the two current ones, until its window closes on the
+// 1st at 06:55.
+func TestAoMCommunityEvents_PreviousMonthlyWindow(t *testing.T) {
+	communityEvent.Initialize()
+	loc, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Fatalf("load location: %v", err)
+	}
+	tests := []struct {
+		name string
+		now  time.Time
+		want []string
+	}{
+		{
+			"1 January at 03:00, December still open",
+			time.Date(2027, time.January, 1, 3, 0, 0, 0, loc),
+			[]string{"january_pantheon_pinup", "february_pantheon_pinup", "december_pantheon_pinup"},
+		},
+		{
+			"1 January at 06:55, December closed",
+			time.Date(2027, time.January, 1, 6, 55, 0, 0, loc),
+			[]string{"january_pantheon_pinup", "february_pantheon_pinup"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var monthly []communityEvent.CommunityEvent
+			for _, event := range communityEvent.EventsAt(test.now) {
+				if event.EventType == 3 {
+					monthly = append(monthly, event)
+				}
+			}
+			if len(monthly) != len(test.want) {
+				t.Fatalf("monthly events = %d, want %d", len(monthly), len(test.want))
+			}
+			for index, event := range monthly {
+				if event.Name != test.want[index] || event.Id != uint64(index) {
+					t.Errorf("monthly event %d = %q with id %d, want %q with id %d",
+						index, event.Name, event.Id, test.want[index], index)
+				}
+			}
+			if len(monthly) == 3 {
+				previous := monthly[2]
+				wantStart := time.Date(2026, time.December, 1, 7, 55, 0, 0, loc)
+				wantEnd := time.Date(2027, time.January, 1, 6, 55, 0, 0, loc)
+				if !previous.Start.Equal(wantStart) || !previous.End.Equal(wantEnd) {
+					t.Errorf("previous monthly event runs from %v to %v, want %v to %v",
+						previous.Start, previous.End, wantStart, wantEnd)
+				}
+				if !previous.End.After(test.now) {
+					t.Errorf("previous monthly event ended at %v, not after %v", previous.End, test.now)
+				}
 			}
 		})
 	}
