@@ -153,8 +153,8 @@ func TestGetTempCredentialsSuccess(t *testing.T) {
 		t.Errorf("SAS query = %q", sas)
 	}
 	cred, ok := g.Resources().CloudFiles().Credentials.Get(query.Get("sig"))
-	if !ok || *cred.Data() != testCloudFileKey {
-		t.Errorf("sig %q does not grant %s", query.Get("sig"), testCloudFileKey)
+	if !ok || cred.Data() == nil || cred.Data().Key != testCloudFileKey || cred.Data().Scope != models.ScopeDownload {
+		t.Errorf("sig %q does not grant %s with the download scope", query.Get("sig"), testCloudFileKey)
 	}
 	if response[3] != fullKey {
 		t.Errorf("key = %v, want %s", response[3], fullKey)

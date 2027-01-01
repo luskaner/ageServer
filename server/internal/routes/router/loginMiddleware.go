@@ -14,8 +14,18 @@ import (
 func LoginUserMiddleware(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t := time.Now().UTC()
+		// GHSA-9xjp-cg89-5cv8: bound how fast one source can mint identities
+		// before authentication, and bound the alias that feeds user creation.
+		if !loginLimiter.allow(r.RemoteAddr) {
+			login.PlatformLoginError(t, w)
+			return
+		}
 		var req login.PlatformLoginRequest
 		if err := i.Bind(r, &req); err != nil {
+			login.PlatformLoginError(t, w)
+			return
+		}
+		if len(req.Alias) > maxLoginAliasLength {
 			login.PlatformLoginError(t, w)
 			return
 		}

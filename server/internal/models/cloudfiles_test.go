@@ -431,3 +431,46 @@ func TestReplaysDisabledRejectsWritesButKeepsAssets(t *testing.T) {
 		t.Fatalf("builtin asset became unreadable: %q, %v", data, err)
 	}
 }
+
+func TestFindReplayIndexFollowsMutations(t *testing.T) {
+	store, _ := newTestCloudStore(t)
+	for _, key := range []string{"replays/42/0/a.gz", "replays/42/0/b.gz", "replays/42/1/c.gz"} {
+		if _, err := writeReplay(store, key, "x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Two artifacts of the same kind: both stay findable while present.
+	first, _, ok := store.FindReplay(42, 0)
+	if !ok {
+		t.Fatal("FindReplay did not find the uploaded artifacts")
+	}
+	store.Delete(first)
+	if _, _, ok := store.FindReplay(42, 0); !ok {
+		t.Fatal("FindReplay lost the sibling artifact of the same kind")
+	}
+	store.Delete("replays/42/0/a.gz")
+	store.Delete("replays/42/0/b.gz")
+	if _, _, ok := store.FindReplay(42, 0); ok {
+		t.Fatal("FindReplay found a deleted artifact")
+	}
+	if _, _, ok := store.FindReplay(42, 1); !ok {
+		t.Fatal("FindReplay lost the other kind")
+	}
+}
+
+func TestFindReplayAfterReopen(t *testing.T) {
+	base := t.TempDir()
+	folder := filepath.Join(base, "replays/11/0")
+	if err := os.MkdirAll(folder, os.ModePerm); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "abc.gz"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reopened := BuildCloudfilesIndex(t.TempDir(), base)
+	t.Cleanup(reopened.Close)
+	key, entry, ok := reopened.FindReplay(11, 0)
+	if !ok || key != "replays/11/0/abc.gz" || entry.Length != len("hello") {
+		t.Fatalf("FindReplay after reopen = %q, %+v, %t", key, entry, ok)
+	}
+}

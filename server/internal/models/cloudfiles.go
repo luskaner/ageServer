@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"hash"
 	"io"
 	"io/fs"
@@ -16,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -80,6 +80,10 @@ type CloudFiles struct {
 	Value       map[string]CloudfilesIndex
 	Credentials Credentials
 	replayOpts  CloudFilesReplayOpts
+	// replayIndex maps (matchID, kind) to the replay artifact keys, so
+	// FindReplay stays O(1) instead of scanning every cloud file entry
+	// (GHSA-g49p). Maintained at every Value mutation point.
+	replayIndex map[int64]map[int][]string
 	stop        chan struct{}
 	stopped     chan struct{}
 	closeOnce   sync.Once
@@ -236,7 +240,8 @@ func (m *CloudFiles) Open(key string) (*CloudfilesIndex, io.ReadCloser, bool) {
 
 // Credential issues an upload credential for key, reusing the shared
 // Credentials store. It does not reserve anything: the handler validates the
-// signature before Put writes.
+// signature before Put writes. The credential is bound to the upload scope
+// (GHSA-hr2j-6m95-qwcj), so it cannot be replayed as a download.
 func (m *CloudFiles) Credential(key string) (string, time.Time, bool) {
 	if m == nil {
 		return "", time.Time{}, false
@@ -247,26 +252,102 @@ func (m *CloudFiles) Credential(key string) (string, time.Time, bool) {
 	if m.root == nil || !m.replayOpts.Enabled || m.Credentials == nil {
 		return "", time.Time{}, false
 	}
-	cred := CreateCredential(m.Credentials, &key)
+	cred := CreateCredential(m.Credentials, &key, ScopeUpload)
 	return cred.Id(), cred.Expiry(), true
 }
 
 // FindReplay finds the stored replay of a match. With the deterministic key
 // used by the upload flow this is equivalent to Get(replayKey(matchID, kind));
 // it still works for files uploaded under another naming scheme.
+// FindReplay returns the indexed replay artifact of a match and kind. The
+// (matchID, kind) index is maintained at every Value mutation point, so the
+// lookup only walks the artifacts of that one match instead of scanning every
+// cloud file entry on each call (GHSA-g49p: getReplayFiles calls this twice
+// per requested match id on the unauthenticated community API).
 func (m *CloudFiles) FindReplay(matchID int64, kind int) (string, *CloudfilesIndex, bool) {
 	if m == nil {
 		return "", nil, false
 	}
-	prefix := fmt.Sprintf("%s/%d/%d/", replaysSubfolder, matchID, kind)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	for key, entry := range m.Value {
-		if strings.HasPrefix(key, prefix) && strings.HasSuffix(key, ".gz") {
+	for _, key := range m.replayIndex[matchID][kind] {
+		if entry, ok := m.Value[key]; ok {
 			return key, &entry, true
 		}
 	}
 	return "", nil, false
+}
+
+// replayKeyParts parses a replay artifact key of the form
+// replays/<matchID>/<kind>/<name>.gz, the same shape FindReplay used to match
+// by prefix and suffix. Nested names are allowed.
+func replayKeyParts(key string) (matchID int64, kind int, ok bool) {
+	rest, found := strings.CutPrefix(key, replaysSubfolder+"/")
+	if !found {
+		return 0, 0, false
+	}
+	matchPart, rest, found := strings.Cut(rest, "/")
+	if !found {
+		return 0, 0, false
+	}
+	kindPart, name, found := strings.Cut(rest, "/")
+	if !found || !strings.HasSuffix(name, ".gz") {
+		return 0, 0, false
+	}
+	matchID, err := strconv.ParseInt(matchPart, 10, 64)
+	if err != nil {
+		return 0, 0, false
+	}
+	kind, err = strconv.Atoi(kindPart)
+	if err != nil {
+		return 0, 0, false
+	}
+	return matchID, kind, true
+}
+
+// indexReplayLocked records key in the (matchID, kind) replay index when key
+// is a replay artifact. Caller must hold m.mu.
+func (m *CloudFiles) indexReplayLocked(key string) {
+	matchID, kind, ok := replayKeyParts(key)
+	if !ok {
+		return
+	}
+	if m.replayIndex == nil {
+		m.replayIndex = make(map[int64]map[int][]string)
+	}
+	kinds := m.replayIndex[matchID]
+	if kinds == nil {
+		kinds = make(map[int][]string)
+		m.replayIndex[matchID] = kinds
+	}
+	if !slices.Contains(kinds[kind], key) {
+		kinds[kind] = append(kinds[kind], key)
+	}
+}
+
+// unindexReplayLocked drops key from the replay index. Caller must hold m.mu.
+func (m *CloudFiles) unindexReplayLocked(key string) {
+	matchID, kind, ok := replayKeyParts(key)
+	if !ok {
+		return
+	}
+	kinds := m.replayIndex[matchID]
+	if kinds == nil {
+		return
+	}
+	keys := kinds[kind]
+	for i, k := range keys {
+		if k == key {
+			kinds[kind] = append(keys[:i], keys[i+1:]...)
+			break
+		}
+	}
+	if len(kinds[kind]) == 0 {
+		delete(kinds, kind)
+	}
+	if len(kinds) == 0 {
+		delete(m.replayIndex, matchID)
+	}
 }
 
 // Put streams write into a unique temporary file next to its destination,
@@ -346,6 +427,7 @@ func (m *CloudFiles) Put(key string, write func(io.Writer) error) (*CloudfilesIn
 		Checksum: base64.StdEncoding.EncodeToString(hasher.Sum(nil)),
 	}
 	m.Value[key] = entry
+	m.indexReplayLocked(key)
 	m.evictLocked()
 	return &entry, nil
 }
@@ -447,7 +529,10 @@ func (m *CloudFiles) loadStatic(configFolder string) {
 		fileInfo.Checksum = base64.StdEncoding.EncodeToString(sum[:])
 		resolved[storagePath] = fileInfo
 	}
+	// loadStatic only indexes builtin assets, never replays; resetting the
+	// replay index keeps it consistent with the replaced Value map.
 	m.Value = resolved
+	m.replayIndex = nil
 }
 
 // loadExisting rebuilds the replay index from disk. Temporary uploads found on
@@ -485,6 +570,7 @@ func (m *CloudFiles) loadExisting() {
 			Created: info.ModTime().UTC().Format(http.TimeFormat),
 			Length:  int(info.Size()),
 		}
+		m.indexReplayLocked(name)
 		return nil
 	})
 }
@@ -495,6 +581,7 @@ func (m *CloudFiles) removeLocked(key string) {
 		logger.Detail("Could not delete cloud replay %s: %s", key, err)
 	}
 	delete(m.Value, key)
+	m.unindexReplayLocked(key)
 	parent := path.Dir(key)
 	for parent != replaysSubfolder && parent != "." {
 		// Remove fails with ENOTEMPTY when the sibling artifact is still there.

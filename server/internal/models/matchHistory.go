@@ -299,6 +299,7 @@ func migrate(db *sql.DB) error {
 			region           INTEGER NOT NULL DEFAULT 0,
 			updated_at       INTEGER NOT NULL DEFAULT 0
 		)`,
+		`CREATE INDEX IF NOT EXISTS idx_profiles_platform ON profiles(platform_user_id, is_xbox)`,
 		`CREATE INDEX IF NOT EXISTS idx_match_players_profile ON match_players(profile_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_matches_finished ON matches(finished_at DESC)`,
 		`CREATE TABLE IF NOT EXISTS single_player_matches (
@@ -1556,44 +1557,63 @@ func (s *MatchHistoryStore) BackfillProfiles(userDataDir string) {
 
 // GetProfiles returns the stored identity of the requested profiles. Profiles
 // that were never seen are absent from the map.
+//
+// The lookup is a set of indexed primary-key queries (GHSA-g49p): selecting
+// the whole profiles table and filtering in Go turned every requested profile
+// into a full table scan, so one anonymous community request cost
+// O(requested ids × table size). The IN clause is chunked to stay under
+// SQLite's bound-variable limit.
 func (s *MatchHistoryStore) GetProfiles(profileIDs []int32) map[int32]*StoredProfile {
 	out := make(map[int32]*StoredProfile, len(profileIDs))
 	if len(profileIDs) == 0 {
 		return out
 	}
 	wanted := make(map[int32]struct{}, len(profileIDs))
+	ids := make([]int32, 0, len(profileIDs))
 	for _, id := range profileIDs {
+		if _, duplicate := wanted[id]; duplicate {
+			continue
+		}
 		wanted[id] = struct{}{}
+		ids = append(ids, id)
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.db == nil {
 		return out
 	}
-	rows, err := s.db.Query(
-		`SELECT profile_id, stat_group_id, alias, platform_user_id, is_xbox, avatar_metadata, xp, level, region
-		 FROM profiles`,
-	)
-	if err != nil {
-		return out
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		p := &StoredProfile{}
-		var platformUserID, xp, level, region int64
-		var isXbox int
-		if err = rows.Scan(&p.ProfileID, &p.StatGroupID, &p.Alias, &platformUserID, &isXbox, &p.AvatarMetadata, &xp, &level, &region); err != nil {
+	const chunkSize = 500
+	for start := 0; start < len(ids); start += chunkSize {
+		chunk := ids[start:min(start+chunkSize, len(ids))]
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		rows, err := s.db.Query(
+			`SELECT profile_id, stat_group_id, alias, platform_user_id, is_xbox, avatar_metadata, xp, level, region
+			 FROM profiles WHERE profile_id IN (`+placeholders+`)`, args...)
+		if err != nil {
 			continue
 		}
-		if _, ok := wanted[p.ProfileID]; !ok {
-			continue
+		for rows.Next() {
+			p := &StoredProfile{}
+			var platformUserID, xp, level, region int64
+			var isXbox int
+			if err = rows.Scan(&p.ProfileID, &p.StatGroupID, &p.Alias, &platformUserID, &isXbox, &p.AvatarMetadata, &xp, &level, &region); err != nil {
+				continue
+			}
+			if _, ok := wanted[p.ProfileID]; !ok {
+				continue
+			}
+			p.PlatformUserID = uint64(platformUserID)
+			p.IsXbox = isXbox != 0
+			p.XP = uint32(xp)
+			p.Level = uint16(level)
+			p.Region = uint8(region)
+			out[p.ProfileID] = p
 		}
-		p.PlatformUserID = uint64(platformUserID)
-		p.IsXbox = isXbox != 0
-		p.XP = uint32(xp)
-		p.Level = uint16(level)
-		p.Region = uint8(region)
-		out[p.ProfileID] = p
+		_ = rows.Close()
 	}
 	return out
 }
