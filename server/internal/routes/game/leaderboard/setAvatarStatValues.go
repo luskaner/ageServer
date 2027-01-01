@@ -24,9 +24,15 @@ type setAvatarStatValuesRequest struct {
 	UpdateTypes i.Json[[]int32] `schema:"updateTypes"`
 }
 
+// maxAvatarStatIdsPerRequest bounds the client-supplied avatarStat_ids array.
+// The official avatar-stat catalog has ~703 definitions per game, so no
+// legitimate request needs anywhere near this many entries (GHSA-fpfj-2vp6-gfm6:
+// an unbounded array caused quadratic CPU/memory in this handler).
+const maxAvatarStatIdsPerRequest = 1024
+
 func SetAvatarStatValues(w http.ResponseWriter, r *http.Request) {
 	var req setAvatarStatValuesRequest
-	if err := i.Bind(r, &req); err != nil || len(req.Values.Data) < 1 || len(req.AvatarStatIds.Data) != len(req.Values.Data) || len(req.UpdateTypes.Data) != len(req.Values.Data) {
+	if err := i.Bind(r, &req); err != nil || len(req.Values.Data) < 1 || len(req.AvatarStatIds.Data) != len(req.Values.Data) || len(req.UpdateTypes.Data) != len(req.Values.Data) || len(req.AvatarStatIds.Data) > maxAvatarStatIdsPerRequest {
 		i.JSON(&w, i.A{2})
 		return
 	}
