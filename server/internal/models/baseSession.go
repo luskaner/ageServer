@@ -61,7 +61,21 @@ func (sessions *BaseSessions[T, D]) CreateSession(idGenFun func() T, data *D) (s
 }
 
 func (sessions *BaseSessions[T, D]) Get(id T) (*BaseSession[T, D], bool) {
-	return sessions.store.Load(id)
+	session, ok := sessions.store.Load(id)
+	if !ok {
+		return nil, false
+	}
+	// GHSA-8mpf-77gc-39vh: enforce the expiry timestamp at lookup time, so an
+	// expired token is not usable during the interval before the sweeper
+	// deletes the session (and renewal cannot resurrect it).
+	session.expiryLock.RLock()
+	expired := !session.expiry.After(time.Now().UTC())
+	session.expiryLock.RUnlock()
+	if expired {
+		sessions.store.Delete(id)
+		return nil, false
+	}
+	return session, true
 }
 
 func (sessions *BaseSessions[T, D]) Values() iter.Seq[*BaseSession[T, D]] {
