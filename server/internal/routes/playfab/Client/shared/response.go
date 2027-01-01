@@ -58,6 +58,21 @@ func RespondBadRequest(w *http.ResponseWriter) {
 	)
 }
 
+// RespondInvalidSteamTicket answers the official invalid-ticket shape
+// (issue #765): HTTP 400 with errorCode 1010 and error "InvalidSteamTicket"
+// instead of the generic body-parse error. The official errorMessage text was
+// not captured; this detailed message stands in for it.
+func RespondInvalidSteamTicket(w *http.ResponseWriter) {
+	RespondError(
+		w,
+		400,
+		"BadRequest",
+		1010,
+		"InvalidSteamTicket",
+		"The Steam ticket is invalid or has expired.",
+	)
+}
+
 func RespondNotAvailable(w *http.ResponseWriter) {
 	RespondError(
 		w,

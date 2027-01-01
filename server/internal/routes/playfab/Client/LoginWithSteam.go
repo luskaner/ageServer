@@ -68,7 +68,10 @@ func login[R any](w http.ResponseWriter, r *http.Request, reqToPlayfabID func(re
 	}
 	id := reqToPlayfabID(req, playfabGame)
 	if id == nil {
-		shared.RespondBadRequest(&w)
+		// Issue #765: the closure owns the error response (invalid ticket,
+		// unknown user). Answering again here would write a second body, and
+		// treating an empty creation result as success produced a 200 with
+		// empty ids.
 		return nil
 	}
 	return &loginWithSteamResponse{
@@ -93,7 +96,9 @@ func LoginWithSteam(w http.ResponseWriter, r *http.Request) {
 	if response := login(w, r, func(req loginWithSteamRequest, game playfab.Game) *playfab.SessionKey {
 		steamId, err := playfab.ParseSteamIDHex(req.SteamTicket)
 		if err != nil {
-			shared.RespondBadRequest(&w)
+			// Issue #765: the official invalid-ticket answer is HTTP 400 with
+			// errorCode 1010, not the generic body-parse error.
+			shared.RespondInvalidSteamTicket(&w)
 			return nil
 		}
 		users := game.Users()
@@ -110,7 +115,15 @@ func LoginWithSteam(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		sessions := game.PlayfabSessions()
-		return new(sessions.CreateWithSteamUserId(users, steamId))
+		key := sessions.CreateWithSteamUserId(users, steamId)
+		if key == "" {
+			// Issue #765: unknown user. The official response was not
+			// captured; the generic bad request stands in until one exists.
+			// What must not happen is a 200 with empty ids.
+			shared.RespondBadRequest(&w)
+			return nil
+		}
+		return &key
 	}); response != nil {
 		shared.RespondOK(&w, response)
 	}

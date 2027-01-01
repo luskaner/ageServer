@@ -38,7 +38,14 @@ func LoginWithCustomID(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 		sessions := game.PlayfabSessions()
-		return new(sessions.CreateWithUserId(game.Users(), int32(userId)))
+		key := sessions.CreateWithUserId(game.Users(), int32(userId))
+		if key == "" {
+			// Issue #765: unknown user. No official capture yet; answer the
+			// generic bad request instead of a 200 with empty ids.
+			shared.RespondBadRequest(&w)
+			return nil
+		}
+		return &key
 	}); response != nil {
 		shared.RespondOK(&w, loginWithCustomIDResponse{
 			loginWithSteamResponse: *response,

@@ -2,11 +2,14 @@ package Client
 
 import (
 	"context"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +42,7 @@ type stubGame struct {
 	models.Game
 	title    string
 	sessions *playfab.MainSessions
+	users    models.Users
 }
 
 func (s *stubGame) Title() string {
@@ -47,6 +51,10 @@ func (s *stubGame) Title() string {
 
 func (s *stubGame) PlayfabSessions() *playfab.MainSessions {
 	return s.sessions
+}
+
+func (s *stubGame) Users() models.Users {
+	return s.users
 }
 
 func TestMain(m *testing.M) {
@@ -493,5 +501,148 @@ func TestLoginWithCustomIDNestsInfoResultPayload(t *testing.T) {
 		if _, ok := decoded[field]; ok {
 			t.Errorf("field %q leaked to top level (flattened): %s", field, data)
 		}
+	}
+}
+
+// noUsers is a Users stub that finds nobody, for the unknown-user login paths
+// (issue #765).
+type noUsers struct{ models.Users }
+
+func (noUsers) GetUserById(int32) (models.User, bool) { return nil, false }
+
+func (noUsers) GetUserByPlatformUserId(bool, uint64) (models.User, bool) { return nil, false }
+
+// validTicketHex builds the minimal plaintext ticket layout ParseSteamIDHex
+// accepts: ownership length, version, steamID.
+func validTicketHex(steamID uint64) string {
+	buf := make([]byte, 16)
+	binary.LittleEndian.PutUint32(buf[0:4], 16)
+	binary.LittleEndian.PutUint32(buf[4:8], 1)
+	binary.LittleEndian.PutUint64(buf[8:16], steamID)
+	return hex.EncodeToString(buf)
+}
+
+func postLogin(t *testing.T, handler func(http.ResponseWriter, *http.Request), g models.Game, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/Client/Login", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req = withPlayfabContext(req, g, nil)
+	rr := httptest.NewRecorder()
+	handler(rr, req)
+	return rr
+}
+
+// TestLoginWithSteamInvalidTicket guards issue #765: an unparseable ticket
+// answers the official HTTP 400 / errorCode 1010 / InvalidSteamTicket shape,
+// written exactly once.
+func TestLoginWithSteamInvalidTicket(t *testing.T) {
+	sessions := &playfab.MainSessions{}
+	sessions.Initialize()
+	g := &stubGame{title: game.AoE4, sessions: sessions, users: noUsers{}}
+	rr := postLogin(t, LoginWithSteam, g, `{"SteamTicket":"not-hex-at-all"}`)
+	var resp struct {
+		Code      int32  `json:"code"`
+		ErrorCode int32  `json:"errorCode"`
+		Error     string `json:"error"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v body=%s", err, rr.Body.String())
+	}
+	if resp.Code != 400 || resp.ErrorCode != 1010 || resp.Error != "InvalidSteamTicket" {
+		t.Fatalf("invalid ticket = code %d errorCode %d error %q, want 400/1010/InvalidSteamTicket (body %s)",
+			resp.Code, resp.ErrorCode, resp.Error, rr.Body.String())
+	}
+	if strings.Count(rr.Body.String(), "errorCode") != 1 {
+		t.Fatalf("the error body was written more than once: %s", rr.Body.String())
+	}
+}
+
+// TestLoginWithSteamUnknownUser guards issue #765: a well-formed ticket of a
+// user the server does not know must not produce a 200 with empty ids.
+func TestLoginWithSteamUnknownUser(t *testing.T) {
+	sessions := &playfab.MainSessions{}
+	sessions.Initialize()
+	g := &stubGame{title: game.AoE4, sessions: sessions, users: noUsers{}}
+	body, err := json.Marshal(map[string]string{"SteamTicket": validTicketHex(76561198099999999)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr := postLogin(t, LoginWithSteam, g, string(body))
+	var resp struct {
+		Code      int32 `json:"code"`
+		ErrorCode int32 `json:"errorCode"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v body=%s", err, rr.Body.String())
+	}
+	if resp.Code != 400 {
+		t.Fatalf("unknown user = code %d, want 400 (body %s)", resp.Code, rr.Body.String())
+	}
+	if strings.Contains(rr.Body.String(), "SessionTicket") {
+		t.Fatalf("unknown user got a login payload with (empty) ids: %s", rr.Body.String())
+	}
+}
+
+// TestLoginWithCustomIDUnknownUser guards issue #765 on the CustomID path: an
+// id that parses but names no user answers 400, not a 200 with empty ids.
+func TestLoginWithCustomIDUnknownUser(t *testing.T) {
+	sessions := &playfab.MainSessions{}
+	sessions.Initialize()
+	g := &stubGame{title: game.AoE4, sessions: sessions, users: noUsers{}}
+	rr := postLogin(t, LoginWithCustomID, g, `{"CustomId":"12345"}`)
+	var resp struct {
+		Code int32 `json:"code"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v body=%s", err, rr.Body.String())
+	}
+	if resp.Code != 400 {
+		t.Fatalf("unknown CustomID = code %d, want 400 (body %s)", resp.Code, rr.Body.String())
+	}
+	if strings.Contains(rr.Body.String(), "SessionTicket") {
+		t.Fatalf("unknown CustomID got a login payload with (empty) ids: %s", rr.Body.String())
+	}
+}
+
+// TestLoginWithCustomIDSuccessKeepsIds is the regression counterpart: a known
+// user still gets a 200 whose SessionTicket, PlayFabId and EntityToken are
+// non-empty and agree with each other.
+func TestLoginWithCustomIDSuccessKeepsIds(t *testing.T) {
+	store := &mapStore{values: map[string]models.StoredValue{}}
+	persistentMap, err := models.NewPersistentStringMap(store)
+	if err != nil {
+		t.Fatalf("NewPersistentStringMap: %v", err)
+	}
+	mu := &models.MainUsers{}
+	mu.Initialize()
+	u := mu.Generate(game.AoE4, persistentMap, nil, nil, "/steam/2", false, 76561198000000002, "aoe4Player")
+	users := &singleUserUsers{Users: mu, u: u}
+	sessions := &playfab.MainSessions{}
+	sessions.Initialize()
+	g := &stubGame{title: game.AoE4, sessions: sessions, users: users}
+
+	body, err := json.Marshal(map[string]string{"CustomId": strconv.FormatInt(int64(u.GetId()), 10)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr := postLogin(t, LoginWithCustomID, g, string(body))
+	var resp struct {
+		Code int32 `json:"code"`
+		Data struct {
+			SessionTicket string `json:"SessionTicket"`
+			PlayFabId     string `json:"PlayFabId"`
+			EntityToken   struct {
+				EntityToken string `json:"EntityToken"`
+			} `json:"EntityToken"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v body=%s", err, rr.Body.String())
+	}
+	if resp.Code != 200 {
+		t.Fatalf("known user = code %d, want 200 (body %s)", resp.Code, rr.Body.String())
+	}
+	if resp.Data.SessionTicket == "" || resp.Data.PlayFabId == "" || resp.Data.EntityToken.EntityToken == "" {
+		t.Fatalf("known user got empty ids: %+v (body %s)", resp.Data, rr.Body.String())
 	}
 }
