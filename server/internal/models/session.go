@@ -57,9 +57,17 @@ func (s *SessionData) AddMessage(message internal.A) {
 	}
 }
 
+// waitForMessagesTimeout is how long readSession long-polls for a message
+// before returning whatever it has (possibly nothing).
+const waitForMessagesTimeout = 19 * time.Second
+
 func (s *SessionData) WaitForMessages(ackNum uint) (uint, []internal.A) {
+	return s.waitForMessages(ackNum, waitForMessagesTimeout)
+}
+
+func (s *SessionData) waitForMessages(ackNum uint, timeout time.Duration) (uint, []internal.A) {
 	var results []internal.A
-	timer := time.NewTimer(19 * time.Second)
+	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 
 	for {
@@ -71,14 +79,13 @@ func (s *SessionData) WaitForMessages(ackNum uint) (uint, []internal.A) {
 				case msg = <-s.messageChan:
 					results = append(results, msg)
 				default:
-					if len(results) > 0 {
-						ackNum++
-					}
-					return ackNum, results
+					// The acknowledgement advances once per message
+					// handed to the client, not once per batch.
+					return ackNum + uint(len(results)), results
 				}
 			}
 		case <-timer.C:
-			return ackNum, results
+			return ackNum + uint(len(results)), results
 		}
 	}
 }
