@@ -57,7 +57,7 @@ func newReplayDescriptor(r *http.Request, matchID int64, kind int, single bool) 
 		r.Host,
 		storagePath,
 		single,
-		models.SasQuery(id, expiry, cloudfilesVersion, "cw"),
+		models.SasQuery(id, expiry, cloudfilesVersion, models.ScopeUpload),
 	), true
 }
 

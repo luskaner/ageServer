@@ -240,7 +240,8 @@ func (m *CloudFiles) Open(key string) (*CloudfilesIndex, io.ReadCloser, bool) {
 
 // Credential issues an upload credential for key, reusing the shared
 // Credentials store. It does not reserve anything: the handler validates the
-// signature before Put writes.
+// signature before Put writes. The credential is bound to the upload scope
+// (GHSA-hr2j-6m95-qwcj), so it cannot be replayed as a download.
 func (m *CloudFiles) Credential(key string) (string, time.Time, bool) {
 	if m == nil {
 		return "", time.Time{}, false
@@ -251,7 +252,7 @@ func (m *CloudFiles) Credential(key string) (string, time.Time, bool) {
 	if m.root == nil || !m.replayOpts.Enabled || m.Credentials == nil {
 		return "", time.Time{}, false
 	}
-	cred := CreateCredential(m.Credentials, &key)
+	cred := CreateCredential(m.Credentials, &key, ScopeUpload)
 	return cred.Id(), cred.Expiry(), true
 }
 
