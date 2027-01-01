@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/luskaner/ageServer/common/game"
 	"github.com/luskaner/ageServer/server/internal/logger"
 )
 
@@ -417,8 +418,35 @@ func unlockChallengeProgress(entry ChallengeProgress, now int64) ChallengeProgre
 //	 rewardOrderID, rewardXP]
 const challengeTargetIndex = 7
 
-// EncodeChallengeProgressEntry returns the positional form of a record the
-// client expects:
+// ChallengeProgressWireLayout identifies the positional row width of a
+// ChallengeProgress entry for a given game and client library version.
+// AoE3 lib162 expects six fields (omitting slot 6 assignedTime); AoE3 lib194
+// and the other observed games (AoE2, AoE4, AoM) expect seven fields.
+type ChallengeProgressWireLayout uint8
+
+const (
+	// ChallengeProgressLayoutFull emits the standard seven-field row
+	// [progressID, definitionID, completionCount, progress, expiryTime,
+	// lastCompletedTime, assignedTime].
+	ChallengeProgressLayoutFull ChallengeProgressWireLayout = iota
+	// ChallengeProgressLayoutAoE3Lib162 emits the six-field AoE3 lib162 row
+	// [progressID, definitionID, completionCount, progress, expiryTime,
+	// lastCompletedTime], omitting slot 6 assignedTime.
+	ChallengeProgressLayoutAoE3Lib162
+)
+
+// ChallengeProgressLayoutFor returns the wire layout for the given game title
+// and client library version. Only AoE3 lib162 uses the six-field layout;
+// AoE3 lib194 and the other observed titles use the seven-field layout.
+func ChallengeProgressLayoutFor(gameTitle string, clientLibVersion uint16) ChallengeProgressWireLayout {
+	if gameTitle == game.AoE3 && clientLibVersion == 162 {
+		return ChallengeProgressLayoutAoE3Lib162
+	}
+	return ChallengeProgressLayoutFull
+}
+
+// EncodeChallengeProgressEntry returns the default seven-field positional form
+// of a record:
 //
 //	[progressID, definitionID, completionCount, progress, expiryTime,
 //	 lastCompletedTime, assignedTime]
@@ -427,6 +455,18 @@ const challengeTargetIndex = 7
 // service does; an expiry of -1 is translated because the client reads it as an
 // already expired challenge.
 func EncodeChallengeProgressEntry(entry ChallengeProgress) []any {
+	return EncodeChallengeProgressEntryWithLayout(entry, ChallengeProgressLayoutFull)
+}
+
+// EncodeChallengeProgressEntryFor encodes a record for the given game title
+// and client library version.
+func EncodeChallengeProgressEntryFor(entry ChallengeProgress, gameTitle string, clientLibVersion uint16) []any {
+	return EncodeChallengeProgressEntryWithLayout(entry, ChallengeProgressLayoutFor(gameTitle, clientLibVersion))
+}
+
+// EncodeChallengeProgressEntryWithLayout encodes a record using the specified
+// positional wire layout.
+func EncodeChallengeProgressEntryWithLayout(entry ChallengeProgress, layout ChallengeProgressWireLayout) []any {
 	expiry := entry[ChallengeProgressFieldExpiryTime]
 	if value, ok := challengeInt64(expiry); ok && value < 0 {
 		expiry = nil
@@ -441,6 +481,16 @@ func EncodeChallengeProgressEntry(entry ChallengeProgress) []any {
 	if progress == nil {
 		progress = int64(0)
 	}
+	if layout == ChallengeProgressLayoutAoE3Lib162 {
+		return []any{
+			entry["progressID"],
+			entry[ChallengeProgressFieldDefinitionID],
+			completionCount,
+			progress,
+			expiry,
+			entry[ChallengeProgressFieldLastCompletedTime],
+		}
+	}
 	return []any{
 		entry["progressID"],
 		entry[ChallengeProgressFieldDefinitionID],
@@ -452,16 +502,28 @@ func EncodeChallengeProgressEntry(entry ChallengeProgress) []any {
 	}
 }
 
-// EncodeChallengeProgress returns the positional form of every record, which is
-// what the challenge endpoints answer with. Records without a definition ID are
-// skipped: they cannot be matched to a challenge by the client.
+// EncodeChallengeProgress returns the default seven-field positional form of
+// every record. Records without a definition ID are skipped: they cannot be
+// matched to a challenge by the client.
 func EncodeChallengeProgress(progress []ChallengeProgress) []any {
+	return EncodeChallengeProgressWithLayout(progress, ChallengeProgressLayoutFull)
+}
+
+// EncodeChallengeProgressFor returns the positional form of every record
+// encoded for the given game title and client library version.
+func EncodeChallengeProgressFor(progress []ChallengeProgress, gameTitle string, clientLibVersion uint16) []any {
+	return EncodeChallengeProgressWithLayout(progress, ChallengeProgressLayoutFor(gameTitle, clientLibVersion))
+}
+
+// EncodeChallengeProgressWithLayout returns the positional form of every
+// record using the specified wire layout.
+func EncodeChallengeProgressWithLayout(progress []ChallengeProgress, layout ChallengeProgressWireLayout) []any {
 	encoded := make([]any, 0, len(progress))
 	for _, entry := range progress {
 		if _, ok := ChallengeProgressDefinitionID(entry); !ok {
 			continue
 		}
-		encoded = append(encoded, EncodeChallengeProgressEntry(entry))
+		encoded = append(encoded, EncodeChallengeProgressEntryWithLayout(entry, layout))
 	}
 	return encoded
 }

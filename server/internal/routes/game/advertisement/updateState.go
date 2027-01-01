@@ -7,7 +7,6 @@ import (
 
 	i "github.com/luskaner/ageServer/server/internal"
 	"github.com/luskaner/ageServer/server/internal/models"
-	challengeShared "github.com/luskaner/ageServer/server/internal/routes/game/challenge/shared"
 	"github.com/luskaner/ageServer/server/internal/routes/wss"
 )
 
@@ -50,7 +49,8 @@ func UpdateState(w http.ResponseWriter, r *http.Request) {
 		var userIds []i.A
 		var userIdStr []i.A
 		var races []i.A
-		var challengeProgress []i.A
+		var peerUserIDStrs []string
+		var peerUsers []models.User
 		var sessions []models.Session
 		gameSessions := game.Sessions()
 		for userId, peer := range peers {
@@ -67,11 +67,12 @@ func UpdateState(w http.ResponseWriter, r *http.Request) {
 			userIdStr = append(userIdStr, i.A{userIdSingleStr, i.A{}})
 			peerMutable := peer.GetMutable()
 			races = append(races, i.A{userIdSingleStr, strconv.Itoa(int(peerMutable.RaceID))})
-			challengeProgress = append(challengeProgress, i.A{userIdSingleStr, challengeShared.GetChallengeProgressData(user)})
+			peerUserIDStrs = append(peerUserIDStrs, userIdSingleStr)
+			peerUsers = append(peerUsers, user)
 			sessions = append(sessions, sess)
 		}
 		for index, session := range sessions {
-			progress := matchStartProgress(gameTitle, index, challengeProgress)
+			progress := matchStartProgressForRecipient(gameTitle, index, session.GetClientLibVersion(), peerUserIDStrs, peerUsers)
 			wss.SendOrStoreMessage(
 				session,
 				"MatchStartMessage",

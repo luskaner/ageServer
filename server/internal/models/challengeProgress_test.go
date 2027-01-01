@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/luskaner/ageServer/common/game"
 )
 
 // testChallengeDefinitionsPath points at the resources of the repository, as
@@ -452,5 +454,87 @@ func TestEncodeChallengeProgressEntryMigratesLegacyFields(t *testing.T) {
 	}
 	if fields[4] != nil {
 		t.Fatalf("expiryTime = %v, want null", fields[4])
+	}
+}
+
+func TestEncodeChallengeProgressEntryAoE3Lib162VsLib194(t *testing.T) {
+	completed := ChallengeProgress{
+		"progressID":                              int64(10),
+		ChallengeProgressFieldDefinitionID:        int64(561),
+		ChallengeProgressFieldCompletionCount:     int64(1),
+		ChallengeProgressFieldProgress:            int64(0),
+		ChallengeProgressFieldExpiryTime:          int64(-1),
+		ChallengeProgressFieldLastCompletedTime:   int64(1700000100),
+		ChallengeProgressFieldAssignedTime:        int64(1700000000),
+	}
+	pending := ChallengeProgress{
+		"progressID":                              int64(11),
+		ChallengeProgressFieldDefinitionID:        int64(562),
+		ChallengeProgressFieldCompletionCount:     int64(0),
+		ChallengeProgressFieldProgress:            int64(3),
+		ChallengeProgressFieldExpiryTime:          nil,
+		ChallengeProgressFieldLastCompletedTime:   nil,
+		ChallengeProgressFieldAssignedTime:        int64(1700000050),
+	}
+
+	for name, entry := range map[string]ChallengeProgress{
+		"completed": completed,
+		"pending":   pending,
+	} {
+		t.Run(name+"/lib162", func(t *testing.T) {
+			fields := EncodeChallengeProgressEntryFor(entry, game.AoE3, 162)
+			if len(fields) != 6 {
+				t.Fatalf("got %d fields for AoE3 lib162, want 6: %#v", len(fields), fields)
+			}
+			if fields[0] != entry["progressID"] || fields[1] != entry[ChallengeProgressFieldDefinitionID] {
+				t.Fatalf("unexpected id slots: %#v", fields)
+			}
+			if fields[2] != entry[ChallengeProgressFieldCompletionCount] || fields[3] != entry[ChallengeProgressFieldProgress] {
+				t.Fatalf("unexpected status/progress slots: %#v", fields)
+			}
+			if fields[4] != nil {
+				t.Fatalf("expiryTime = %v, want nil", fields[4])
+			}
+			if fields[5] != entry[ChallengeProgressFieldLastCompletedTime] {
+				t.Fatalf("lastCompletedTime = %v, want %v", fields[5], entry[ChallengeProgressFieldLastCompletedTime])
+			}
+		})
+
+		t.Run(name+"/lib194", func(t *testing.T) {
+			fields := EncodeChallengeProgressEntryFor(entry, game.AoE3, 194)
+			if len(fields) != 7 {
+				t.Fatalf("got %d fields for AoE3 lib194, want 7: %#v", len(fields), fields)
+			}
+			if fields[6] != entry[ChallengeProgressFieldAssignedTime] {
+				t.Fatalf("assignedTime = %v, want %v", fields[6], entry[ChallengeProgressFieldAssignedTime])
+			}
+		})
+	}
+}
+
+func TestEncodeChallengeProgressForOtherGamesRetainsSevenFields(t *testing.T) {
+	entry := ChallengeProgress{
+		"progressID":                              int64(1),
+		ChallengeProgressFieldDefinitionID:        int64(100),
+		ChallengeProgressFieldCompletionCount:     int64(1),
+		ChallengeProgressFieldProgress:            int64(0),
+		ChallengeProgressFieldExpiryTime:          nil,
+		ChallengeProgressFieldLastCompletedTime:   int64(1700000100),
+		ChallengeProgressFieldAssignedTime:        int64(1700000000),
+	}
+	cases := []struct {
+		title string
+		lib   uint16
+	}{
+		{game.AoE2, 185}, {game.AoE2, 190}, {game.AoE2, 192}, {game.AoE2, 193}, {game.AoE2, 194},
+		{game.AoE4, 190}, {game.AoE4, 191}, {game.AoE4, 195}, {game.AoE4, 197},
+		{game.AoM, 191}, {game.AoM, 193},
+		{game.AoE2, 162}, {game.AoE4, 162}, {game.AoM, 162},
+	}
+	for _, tc := range cases {
+		fields := EncodeChallengeProgressEntryFor(entry, tc.title, tc.lib)
+		if len(fields) != 7 {
+			t.Errorf("%s lib%d: got %d fields, want 7", tc.title, tc.lib, len(fields))
+		}
 	}
 }
