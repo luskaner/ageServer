@@ -242,6 +242,16 @@ func runRoot(fs *pflag.FlagSet) (err error, exitCode int) {
 	}
 	var servers []*http.Server
 	internal.InitializeStopSignal()
+	// GHSA-p7g6-2gq9-353m: mint the shutdown token the launcher presents to
+	// /shutdown (a Windows-only route). Best effort: without it the endpoint
+	// refuses every call and the launcher falls back to killing the process.
+	if runtime.GOOS == "windows" {
+		if exe, err := os.Executable(); err == nil {
+			if err := common.EnsureShutdownToken(exe); err != nil {
+				logger.Warn("Could not mint the shutdown token: %s", err)
+			}
+		}
+	}
 
 	// Start embedded battle servers for each game before initializing the game.
 	// Auto-enable embedded battle server if no other battle server (config or discovered) exists.
