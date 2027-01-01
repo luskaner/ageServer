@@ -52,3 +52,39 @@ func TestKeyRWMutexSequentialLockUnlock(t *testing.T) {
 	kl.Lock(42)
 	kl.Unlock(42)
 }
+
+// GHSA-gvf5-63fm-9mhw: entries are evicted once no goroutine holds or waits
+// on them, so client-supplied keys cannot grow the map without bound.
+func TestKeyRWMutexEvictsUnusedEntries(t *testing.T) {
+	kl := NewKeyRWMutex[int]()
+	for i := range 1000 {
+		kl.Lock(i)
+		kl.Unlock(i)
+	}
+	kl.mu.Lock()
+	remaining := len(kl.mutexes)
+	kl.mu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("mutexes = %d after all unlocks, want 0 (entries not evicted)", remaining)
+	}
+}
+
+// An entry must survive while a goroutine holds it, even if every other
+// goroutine has released: eviction may only happen at zero references.
+func TestKeyRWMutexKeepsHeldEntry(t *testing.T) {
+	kl := NewKeyRWMutex[string]()
+	kl.Lock("held")
+	kl.Lock("other")
+	kl.Unlock("other")
+	kl.mu.Lock()
+	_, heldPresent := kl.mutexes["held"]
+	_, otherPresent := kl.mutexes["other"]
+	kl.mu.Unlock()
+	if !heldPresent {
+		t.Fatal("held entry was evicted while still locked")
+	}
+	if otherPresent {
+		t.Fatal("released entry was not evicted")
+	}
+	kl.Unlock("held")
+}
